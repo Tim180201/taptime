@@ -18,7 +18,7 @@ concurrency:
 jobs:
   web-layout:
     name: Web layouts and accessibility (${{ matrix.shard }}/3)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -55,7 +55,7 @@ jobs:
 
   quality:
     name: Typecheck, test, and build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
@@ -211,7 +211,7 @@ jobs:
 
   physical-pitr:
     name: PostgreSQL physical point-in-time recovery
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
@@ -225,7 +225,7 @@ jobs:
 
   backend-b3-schema:
     name: Backend B3 PostgreSQL schema security
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     services:
@@ -282,7 +282,7 @@ jobs:
 
   backend-b4-identity:
     name: Backend B4 identity and Membership security
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     services:
@@ -344,7 +344,7 @@ jobs:
 
   backend-b5-read-model:
     name: Backend B5 tenant-safe read model
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     services:
@@ -407,7 +407,7 @@ jobs:
 
   backend-b6-lifecycle:
     name: Backend B6 server-canonical lifecycle
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     services:
@@ -482,7 +482,7 @@ jobs:
 
   backend-c2-api:
     name: Backend C2/C3C/C3E1/C3E2/offline API and Mobile transport
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     services:
@@ -585,7 +585,7 @@ jobs:
 
   backend-c3b-bootstrap:
     name: Backend C3B secure Organization bootstrap
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     services:
@@ -652,7 +652,7 @@ jobs:
 
   backend-c3c-administration:
     name: Backend C3C/C3E1/C3E2 administration, enrollment, and reassignment security
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     services:
@@ -730,7 +730,7 @@ jobs:
 
   backend-da2-time-export:
     name: Backend DA2 tenant-safe TimeEntry export
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     services:
@@ -804,7 +804,7 @@ jobs:
 
   backend-da2-time-export-boundary:
     name: Backend DA2 isolated TimeEntry export size boundaries
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     services:
@@ -863,7 +863,7 @@ jobs:
 
   backend-da3-time-review:
     name: Backend DA3 append-only correction and Human review
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     services:
