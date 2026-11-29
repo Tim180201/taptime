@@ -556,6 +556,9 @@ jobs:
           npm run migrate --workspace=@taptime/backend-schema
           npm run verify-migrations --workspace=@taptime/backend-schema
 
+      - name: Pull the pinned PostgreSQL image for the physical restore tests
+        run: docker pull postgres:17.10-bookworm
+
       - name: Typecheck and test complete offline synchronization against direct PostgreSQL 17
         run: |
           npm run typecheck --workspace=@taptime/backend-offline-sync
