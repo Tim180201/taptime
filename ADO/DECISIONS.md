@@ -2140,3 +2140,32 @@ Gerät, das nie zurückkommt, bleibt als unvollständig sichtbar. Keine neue Lea
 **Warum:** Der Entwurf T-055 zeigt, dass eine erneute Bewertung anders entscheiden kann als gezeigt: zwei Geräte, späte
 Übertragung, geänderte Rechte. Ehrliche Prüfung ist sicherer als eine falsche Automatik (PO 11.11.). Lease nach
 Archivnachweis, abgeleitetes Zeitfenster und signierte Kette folgen nach dem Pilotstart (T-055e).
+
+## D-163 · Eigene Zeiten ändern und nachtragen, nur im laufenden Monat · 29.11.2026 · Tim (PO), Claude (TL)
+Jede Person darf ihre eigenen abgeschlossenen Zeiten ändern und Zeiten nachtragen, aber nur im laufenden Kalendermonat
+(Europe/Berlin). Für beides gilt dieselbe Grenze; das ersetzt den Vormonat aus D-067. Jede Änderung bleibt als Revision
+nachvollziehbar und erscheint Standortleitung und Verwaltung als Hinweis, ohne Freigabepflicht. Ältere Monate ändert nur
+die Verwaltung, wie bisher mit Grund. Umsetzung in T-147 vor dem Pilot.
+**Warum:** Lehrkräfte berichtigen Tippfehler selbst, statt die Verwaltung zu belasten (PO im November). Die Monatsgrenze
+verhindert, dass eine späte Änderung dem Monatsabschluss am Ersten widerspricht.
+
+## D-164 · Online oder vor Ort ist eine Angabe am Zeiteintrag · 29.11.2026 · Tim (PO), Claude (TL)
+Je Betrieb zuschaltbar; ohne Schalter bleibt alles wie heute. Eine Erfassung mit Karte gilt immer als „vor Ort“. Beim
+manuellen Starten und beim Nachtragen wählt man „Vor Ort“ oder „Online“, in App und Web, ohne Vorauswahl. Die Angabe
+gehört zum Zeiteintrag und lässt sich später mit Protokoll ändern; alte manuelle Einträge und alte Apps bleiben „nicht
+angegeben“. Der Export bekommt eine eigene Spalte in den Einzelzeiten (neue Version, die alte bleibt), getrennte Summen
+in der Monatsübersicht und dasselbe Feld für Business Central (T-124). Taptura rechnet keine Preise oder Löhne;
+Lohnarten je Art folgen mit T-123b. Umsetzung in T-148.
+**Warum:** frogs rechnet Online- und Präsenzstunden getrennt ab (PO 29.11.). Die zusätzliche Auswahl entsteht nur dort,
+wo sie Geld betrifft, und nur für Betriebe, die sie brauchen (Vision-Check 1).
+
+## D-165 · White Label: Logo und Farben je Betrieb, eingerichtet vom Betreiber · 29.11.2026 · Tim (PO), Claude (TL)
+Nach der Anmeldung zeigen App und Web Logo und Farben des Betriebs; „von Taptura“ bleibt klein sichtbar. Store-Name,
+App-Symbol, Anmeldeseite, Einladungsmail und Sperrbildschirm bleiben Taptura. Nur der Betreiber richtet das ein, als
+Einmalleistung bei der Einführung. Zwei Stufen: „Marke“ (Logo und eine Akzentfarbe, T-149) und „Marke Plus“ (ganzes
+Farbschema für hell und dunkel, erst mit dem ersten Auftrag). Unlesbare Kombinationen lehnt das System ab; die
+Statusfarben „läuft“ und „braucht dich“ sind nur in „Marke Plus“ änderbar. Die Preise legt der PO fest (Vorschlag TL:
+790 € und 1.490 € einmalig). Eine eigene Store-App gibt es nur auf Anfrage nach dem Pilot.
+**Warum:** Wunsch von frogs und an alle Kunden verkaufbar (PO 29.11.). Apple lässt Vorlagen-Apps nur vom Inhaltsanbieter
+einreichen (Richtlinie 4.2.6), und vor der Anmeldung kennt die App den Betrieb nicht. Die Einrichtung durch den
+Betreiber spart den Datei-Upload für Kunden und hält die Lesbarkeit in einer Hand.

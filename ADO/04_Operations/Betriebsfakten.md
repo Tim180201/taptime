@@ -5,6 +5,8 @@ nicht anhängen. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
 
 - „Taptura“ ist der Arbeitsname; Code, Pakete und Abbilder heißen weiter `taptime`, der sichtbare Name kommt aus
   `shared/product.json`.
+- Server-Betriebssystem (PO 29.11.): Ubuntu 24.04.4 LTS mit GNU coreutils. Die CI läuft fest auf `ubuntu-24.04`. Vor
+  einem Upgrade auf 26.04 erst T-153 (anderes `timeout`).
 - Orte (PO 22.10.): Server `taptime-prod` (CX23) in Nürnberg, Storage Box in Falkenstein, Supabase Central EU
   (Frankfurt). Hetzner Cloud Backups aktiv: täglich gegen 10:45 UTC, sieben Plätze, je etwa 2,5 GB, ganze Platte samt
   Zugangsdaten (D-151); keine Hetzner Cloud Snapshots. AVV mit Hetzner und Brevo offen; bei Supabase ist der Vertrag zur

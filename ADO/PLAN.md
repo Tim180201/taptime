@@ -5,9 +5,9 @@
 **Team:** Tim (Product Owner) · Claude (Technical Lead) · Codex (Development)
 **Leitentscheidung:** Erst das System vollständig fertig, dann Firma, Recht und Store (D-007), mit getrennten Uhren für
 reine Wartezeiten (D-011). Grundlage: Anforderungsprüfung gegen den Code (D-012) und Code-Analyse 28.09. (D-103).
-**Stand 31.10.2026:** Produktion und Auslieferungsstand siehe STATUS. Erledigte Aufgaben stehen in Git und DECISIONS;
+**Stand 29.11.2026:** Produktion und Auslieferungsstand siehe STATUS. Erledigte Aufgaben stehen in Git und DECISIONS;
 die Aufgabentabelle bis 05.10. mit allen Begründungen: `git show 1043011:ADO/PLAN.md`, die erledigten Zeilen bis T-140:
-`git show b50e85a:ADO/PLAN.md`.
+`git show b50e85a:ADO/PLAN.md`, bis T-055c: `git show 32ff849:ADO/PLAN.md`.
 
 ---
 
@@ -15,18 +15,18 @@ die Aufgabentabelle bis 05.10. mit allen Begründungen: `git show 1043011:ADO/PL
 
 | | Aufgabe | Inhalt | Wer |
 |---|---|---|---|
-| **T-141 ✓** | Sperrbildschirm mit Initialen (D-160), „Erfassen“ nur mit aktuellem Stand (T-140c, PO 31.10.) — APPROVED 31.10. | Außerhalb der App erscheint ein Kunde nur mit Initialen, gebildet auf dem Gerät vor der Übergabe an das System; Projekte und allgemeine Arbeit behalten ihren Namen. „Erfassen“ zeigt ohne Netz nur laufende Zeit, Pause oder die gerade beendete Zeit; der Verlauf bleibt in „Meine Zeiten“. Rechtstexte im selben Commit. Danach ein App-Build. Brief in TASK. | Codex |
-| **T-143 ✓** | iPhone: Sperrbildschirm-Knöpfe öffnen seit Build 12 nur die App (PO 31.10. und 09.11., P1) — APPROVED 09.11. | Mit Netz zeigt die Live-Aktivität „Läuft seit …“, Pause und Beenden öffnen aber nur die App; mit Build 11 ging es, Android ist nicht betroffen. Erst im Integrationstest mit iOS-Semantik nachstellen, dann die Ursache aus T-140 beheben, ohne den Schutz vor veralteten Tipps zu lockern. Brief in TASK. | Codex |
-| **T-142 ✓** | „Meine Zeiten“ schnell (PO 31.10. und 09.11.: iPhone 1–3 s, Android 3–5 s, bei jedem Öffnen) — APPROVED 09.11. | Erst mit Pilotgrößen messen: Anfragen, Serverzeit, Datenmenge, Rechenzeit in der App, was die Nutzerin sieht. Heute kommen eigene Zeiten in Seiten zu 20 nacheinander, jedes Öffnen liest alle Seiten neu, und Bestätigungsabrufe (T-140) und der Durchlauf aus T-143 lösen weitere Abrufe aus. Hebel: bekannte Daten sofort zeigen, gleichzeitige Abrufe bündeln, nicht unnötig neu laden, größere Seiten nur bei Bedarf (dann mit Deploy vor dem App-Build). Ziel: bekannte Inhalte sofort, bei Pilotgröße in unter 1 s aktuell. Brief in TASK. | Codex |
-| **T-145 ✓** | iPhone gesperrt: Sperrbildschirm-Knöpfe verlangen Face ID und buchen nichts (PO 09.11. und 10.11., iOS 26.5, P1) — APPROVED 10.11. | Entsperrt über die Mitteilungszentrale wirken sie. Apple-Dokumentation zu iOS 26 prüfen (`supportedModes`, abgekündigtes `ForegroundContinuableIntent`, gesperrtes Gerät), den Aktions-Intent nur im Hintergrund laufen lassen und eine Diagnose des letzten Tipps unter „Übertragung“ zeigen. Brief in TASK. | Codex |
-| **T-144 ✓** | WAL-Fehlalarm bei Wiederanlauf (PO 09.11.), Rechtstexte zu D-160 und D-161 — APPROVED 11.11. | Durchläufe mit Upload dauern etwa 60 s, davon rund 48 s Basisphase. Darin liest `latest_base_has_offsite_start_wal` in jedem Durchlauf drei Werte der unveränderlichen neuesten Basis per `borg extract` und prüft mit `borg info`. Die Wartegrenze ist 2 × 60 s, daher der Fehlalarm „WAL-Segment wartet seit 2 min“ (09.11. 13:48 UTC, ohne Datenverlust). Messen, die Werte einmal je Basis lesen, sonst die Grenze aus Intervall und gemessener Dauer ableiten. Dazu Rechtstexte: iPhone-Knöpfe nur entsperrt (D-161), Initialen auch in den AVV-Anlagen (D-160). Brief in TASK. | Codex |
-| **T-055a ✓** | Wiederaufnahmevorgang nach einem Restore (D-055, D-162) — APPROVED 11.11. | Die Aktivierung legt vor dem Öffnen der Schreibwege einen Vorgang an: Cluster, Timeline, erreichter WAL-Punkt mit Zeitgrundlage, Ziel (letzter Stand oder Zeitpunkt), Aktivierungszeit. Versionierter Lesevertrag für die App. Noch keine geänderte Entscheidung. Entwurf T-055 Teil 1 (`.t055-review/entwurf.md`, Abschnitt 4) ist die Grundlage. Brief in TASK. | Codex |
-| **T-055b ✓** | Erhaltene Belege nach einem Restore zur Prüfung (D-162) — APPROVED 11.11. | Unbekannte, schon bestätigte Belege und Belege mit fehlender Lease oder Installation kommen mit Original-IDs in einen Wiederaufnahme-Eingang, mit benanntem Grund (verlorene Herkunft, Reihenfolge, spät übertragen, Berechtigung geändert). Ihre Gerätesequenz gilt als belegt. Offene Fälle wirken wie ein offener Prüffall: neue Taps der Person gehen zur Prüfung, Sperrbildschirm-Schlüssel werden nicht ausgestellt. Keine automatische Buchung, keine neue Lease-ID. | Codex |
-| **T-055c ✓** | Prüfung der Wiederaufnahme im Web (D-162) — APPROVED 29.11. | Standortleitung (eigener Standort) und Verwaltung sehen Originalbeleg und Grund und schließen mit Grund; ein Gerät, das nie zurückkommt, bleibt als unvollständig sichtbar. Buchung nur über die bestehende Prüfung, erkennbar als Prüfentscheidung, nie als ursprünglicher Tap. Dazu die übrigen Schreibwege: Web-Erfassung eigener Zeiten (`/v1/lifecycle-events/manual`, `manual-break`) und die direkten Routen (`/v1/lifecycle-events`, `/deferred`) buchen für eine Person mit offenem Fall nicht, mit neuem versioniertem Zustand im Web (TL zu T-055b). | Codex |
+| **T-055a–c ✓** | Wiederaufnahme nach einem Restore auf dem Server und im Web (D-162) — APPROVED 11.11. und 29.11. | Vorgang bei der Aktivierung (069), Eingang für erhaltene Belege (070), Prüfung und Abschluss in „Zeiten prüfen“ (071). Offene Fälle sperren neue Buchungen der Person auf allen Wegen. | Codex |
 | **T-055d** | App: Wiederaufnahme erkennen und Belege erneut anbieten (D-162) | Die App erkennt einen neuen Vorgang, bietet erhaltene Belege unverändert in Gerätefolge an, zeigt „wird nach Wiederherstellung geprüft“ und löscht erst nach exaktem Archivnachweis. Alte App-Versionen bekommen einen klaren Update-Weg. Danach App-Build und ein Deploy mit T-144. | Codex |
 | **T-055e** | Nach dem Pilotstart: Vorbeugung und Automatik | Lease erst nach Archivnachweis (L1), Bewertungsfenster aus belegter Ausfallzeit (W1), signierte Entscheidungskette für eine automatische Wiederaufnahme (O2). Entwurf T-055 Teil 1, Abschnitt 5. | Codex |
+| **T-148** | Online oder vor Ort (D-164) | Schalter je Betrieb. Karte gilt als vor Ort; beim manuellen Starten und Nachtragen wählt man ohne Vorauswahl, in App und Web. Feld am Zeiteintrag, später mit Protokoll änderbar. Neue Version der Einzelzeiten-CSV mit eigener Spalte, getrennte Summen in der Monatsübersicht, dasselbe Feld für T-124. Brief folgt vom TL. | Codex |
+| **T-149** | White Label, Stufe „Marke“ (D-165) | Logo und eine Akzentfarbe je Betrieb, eingerichtet vom Betreiber im Betreiber-Bereich; „von Taptura“ bleibt klein sichtbar. Kontrastprüfung beim Speichern. Anmeldeseite, Store, Einladungsmail und Sperrbildschirm bleiben Taptura. Brief folgt vom TL. | Codex |
+| **T-150** | Strenge Zuordnung (Wunsch frogs, D-135) | Schalter je Betrieb: Lehrkräfte sehen und erfassen nur zugeordnete Schüler. Vorher klären: Vertretung, Karte eines nicht zugeordneten Schülers (abweisen oder zur Prüfung). | Codex |
+| **T-151** | Gruppenstunden (Wunsch frogs) | Zuerst ein Entwurf wie bei T-055: mehrere Schüler an einer Stunde, die Lehrkraft zählt einmal, jeder Schüler einmal mit Gruppengröße. Taptura speichert die Fakten und rechnet keine Preise oder Löhne; das tun Lohnprogramm und Business Central über Lohnart und Artikel. Braucht die Antworten von frogs. | Codex |
+| **T-147** | Eigene Zeiten ändern (D-163) | Jede Person ändert und trägt eigene abgeschlossene Zeiten nach, nur im laufenden Monat, mit Revision und Hinweisliste für die Leitung. `acceptance.yml` LK-10 passt der PO an. | Codex |
+| **T-152** | Monatsabschluss | Sperre des abgeschlossenen Monats und Korrekturliste. Zuschnitt nach den Antworten von frogs. | Codex |
+| **T-153** | Betriebsskripte unter Ubuntu 26.04 | `timeout` aus uutils beendet mit `--kill-after` sofort hart (137 statt 124); `retention_command` anpassen (etwa `gnutimeout`) und die Betriebstests auf 26.04 laufen lassen. Vor einem Server-Upgrade und vor dem Ende des 24.04-Runners; nicht vor dem Pilot nötig. | Codex |
 | **T-146** | Abnahmekriterien mit Tests verknüpfen (`acceptance.yml`, PO 10.11.) | 18 der 34 Kriterien sind `automatic`: Für jedes muss am abgenommenen Commit ein Test mit dieser ID bestehen. Heute trägt kein Test eine ID. Vorhandene Tests zuordnen, Lücken mit neuen Tests schließen, Nachweis als Liste ID → Test. Nur Tests und Nachweis, keine Laufzeitänderung, darum nicht im Deploy. Brief folgt vom TL. | Codex |
-| **Pilot** | Betrieb frogs | Betrieb anlegen, Standortleitungen einladen, Tags verteilen. Voraussetzung: App-Build mit T-141 bis T-145 und T-055d sowie Deploy mit T-055 und T-144 ausgeliefert, grüne Wochenprobe (D-152), Gewerbeanmeldung, AVV/TOM nach B15, Haftpflicht mit Cyber-Baustein (D-116), Supabase Pro mit der Gewerbeanmeldung (D-130), Aussperr-Test bestanden, Abnahme nach `acceptance.yml` (T-146). | PO |
+| **Pilot** | Betrieb frogs | Betrieb anlegen, Standortleitungen einladen, Tags verteilen. Voraussetzung: T-055d, T-147 bis T-152 und T-123b ausgeliefert (App-Build und Deploy), grüne Wochenprobe (D-152), Gewerbeanmeldung, AVV/TOM nach B15, Haftpflicht mit Cyber-Baustein (D-116), Supabase Pro mit der Gewerbeanmeldung (D-130), Aussperr-Test bestanden, Abnahme nach `acceptance.yml` (T-146). | PO |
 
 ---
 
@@ -133,13 +133,16 @@ Paket, wenn es startet; große Pakete werden dann geteilt.
 | B23 | Aufbewahrung und Wachstum | F-051, F-119 | mit T-016 |
 | B24 | Kalender und Zeitzone | F-023, F-072, F-141, F-159 | nach Pilotstart |
 
-**Offene Fragen an frogs (CEO-Termin):** Umsatzsteuerbefreiung von frogs (D-116), Startumfang, Chips gleich als NTAG 424
-DNA (D-111), Tags je Schüler oder Raum, Ablauf einer Stunde, Gruppennachhilfe (Vorschlag: Teilnehmer an einem
-Zeiteintrag, Lehrer zählt einmal, jeder Schüler einmal mit Gruppengröße), Kontingente, Geräte, Termine. **Lohn:**
-Welches Lohnsystem, und in welcher Form bekommt es heute die Stunden (Personalnummer plus Monatssumme oder je Tag; Excel,
-CSV oder DATEV-Import)? **Business Central (T-124):** Soll BC die Stunden je Mitarbeiter, je Schüler oder beides
-bekommen, und welche Nummern verwendet BC dafür? Schiebt Taptura oder holt BC? Standard-Zeiterfassung oder eigene
-Schnittstelle des BC-Partners? Was passiert mit Korrekturen nach der Übergabe? Gibt es eine Sandbox für uns?
+**Offene Fragen an frogs (Folgetermin, der Pilot ist zugesagt):** Start als Ganzes oder in Stufen, erster Standort,
+Ansprechpartner; Umsatzsteuerbefreiung (D-116); Karten je Schüler oder Raum, gleich als NTAG 424 DNA (D-111).
+**Gruppen (T-151):** Welche Gruppengrößen haben eigenen Preis und eigenen Lohn? Zählt die angemeldete oder die anwesende
+Zahl, und was gilt bei Fehlen, Zuspätkommen, früherem Gehen? Feste oder wechselnde Gruppen? **Online (T-148):** Kostet
+und zahlt eine Online-Stunde anders, gibt es gemischte Gruppen? **Zuordnung (T-150):** Wie läuft eine Vertretung?
+**White Label (T-149):** Reicht Logo plus eine Farbe, oder ein ganzes Farbschema? Logo-Dateien und Farbcodes. **Lohn
+(T-123b):** Welches Lohnsystem, rechnet es über Lohnarten, und in welcher Form bekommt es heute die Stunden (Beispieldatei)?
+**Business Central (T-124):** Stunden je Mitarbeiter, je Schüler oder beides, mit welchen Nummern; eigener Artikel oder
+Preis je Gruppengröße; schiebt Taptura oder holt BC; Korrekturen nach der Übergabe; Sandbox. **Monatsabschluss (T-152):**
+Wer schließt wann ab? **Identity Provider:** welcher Anbieter, haben alle Lehrkräfte dort ein Konto (nach dem Pilot)?
 
 **Offene PO-Fragen:** F-069 (Reaktivieren gelöschter Kunden, Projekte, Standorte), F-146 (Leerlauf-Abmeldung im Web),
 F-148 (eigene laufende Zeit beenden je Rolle). F-153 ist mit D-141 entschieden (T-125). F-021 liegt in T-055; F-179 ist mit

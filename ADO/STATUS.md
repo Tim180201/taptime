@@ -1,12 +1,12 @@
 # TapTim.e — Status
 
-**Stand 11.11.2026.** Höchstens eine Seite, überschreiben statt anhängen (AGENTS 6). Frühere Fassung mit allen
+**Stand 29.11.2026.** Höchstens eine Seite, überschreiben statt anhängen (AGENTS 6). Frühere Fassung mit allen
 Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Jetzt
 
 - **Produktion:** `05bcf51` seit dem gemeinsamen Deploy am 29.10. (Migrationen bis 068). Seither nur App-Änderungen,
-  also kein Deploy nötig.
+  also kein Deploy nötig. Der Server läuft mit Ubuntu 24.04.
 - **Sicherung:** Aufräumen täglich `ok` (09.11.: 53 Basen, 2 Marker). WAL wächst weiter bis zur ältesten
   aufbewahrten Basis, das ist gewollt. Die Wochenprobe ist grün, seit dem 01.11. kommt keine Morgenmeldung mehr.
   Am 09.11. um 13:48 UTC kam ein Fehlalarm „WAL-Segment wartet seit 2 min“ ohne Datenverlust; der Status war danach
@@ -17,15 +17,20 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
   - „Meine Zeiten“ am iPhone sofort, am Android 0,85–1,5 s.
 
   Lokales Schema 8: keine ältere App darüber installieren.
-- **Aufgabe:** T-144 auf main (`ed7e964`); die Messung vorher und nachher macht der PO. Der Entwurf zu T-055 ist
-  abgenommen, entschieden ist D-162 (prüfen statt neu entscheiden). T-055a ist auf main (Wiederaufnahmevorgang,
-  Migration 069). T-055b ist auf main (Wiederaufnahme-Eingang, Migration 070). T-055c ist auf main (Prüfung im Web, Migration 071). Jetzt T-055d (App), der Brief folgt vom TL.
-  T-144 und T-055 gehen zusammen in einen Deploy, mit neuem App-Build (PO 11.11.).
+- **Aufgabe:** T-144 und T-055a bis c sind auf main (Migrationen 069 bis 071), CI und Images grün auf `32ff849`.
+  Jetzt T-055d (App, Brief in TASK). Danach ein App-Build und ein Deploy mit T-144 (PO 11.11.); die Messung vorher
+  und nachher macht der PO.
+- **CI:** läuft seit dem 29.11. fest auf `ubuntu-24.04`, wie der Server. `ubuntu-latest` ist jetzt Ubuntu 26.04; dessen
+  `timeout` bricht die Frist der Retention (T-153, BEKANNTE).
+- **frogs:** Der Pilot ist zugesagt (CEO, Ende November). Wünsche: nur zugeordnete Schüler, Gruppenstunden, online und
+  vor Ort getrennt, White Label, später ein Identity Provider. Der Folgetermin klärt die Fragen im PLAN.
 
 ## Weg zum Pilot
 
-T-055d → App-Build und ein Deploy mit T-144 → T-146 (Abnahme-IDs an Tests) und restliche
-Geräteabnahme → Pilot (D-152).
+T-055d → App-Build und ein Deploy mit T-144 → T-148 (online / vor Ort, D-164) → T-149 (White Label, D-165) → T-150
+(strenge Zuordnung) → T-151 (Gruppenstunden, Entwurf zuerst) → T-147 und T-152 (eigene Zeiten, Monatsabschluss) →
+T-123b (Lohnformat) → T-146 und restliche Geräteabnahme → Pilot (D-152). Ziel des TL: 1. März 2027, Start an einem
+Monatsersten.
 
 **Vor echten Daten (D-116):**
 - Gewerbeanmeldung, danach Supabase Pro (D-130) und D-U-N-S;
@@ -34,11 +39,10 @@ Geräteabnahme → Pilot (D-152).
 
 Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen vollständigen Monatsabschluss übersteht.
 
-**Termin mit frogs** (CEO und Entwickler, Ende November): Mit den Antworten folgen T-123b (Lohnprogramm, D-157) und
-T-124 (Business Central). Die Fragen stehen im PLAN.
-
 ## Beim PO
 
+- **Gewerbe:** Die Anmeldung bei der Stadt Mayen ist eingereicht (29.11.). Die steuerliche Erfassung über ELSTER folgt,
+  sobald das Zertifikat erneuert ist. Mit der Bestätigung: Supabase Pro (D-130) und D-U-N-S.
 - AVV mit Hetzner und Brevo, Drittlandfrage (D-006), Anschrift und Kontakt für die Rechtstexte (T-134).
 - **Einladungsvorlage:** `docs/T-047-Einladungsvorlage.md` vollständig in Supabase übertragen und `https://tb-infra.de/app`
   prüfen.
