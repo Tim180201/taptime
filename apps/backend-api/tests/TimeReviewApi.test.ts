@@ -1,3 +1,4 @@
+import { RECOVERY_LIFECYCLE_ACCEPT, parseReviewItemQueryResponseV5 } from '@taptime/time-review-contract';
 import { parseReviewItemQueryResponseV4 } from '@taptime/time-review-contract';
 import type { Server } from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -505,4 +506,38 @@ it.each([null,'',' \t\u200b'])('T116 accepts optional correction reason %j and r
   expectedBaseRowVersion:1,expectedRevisionNumber:0,startedAt:'2026-07-20T08:00:00.000Z',stoppedAt:'2026-07-20T10:00:00.000Z',reason};
  await expectError(await post(origin,'/v1/administration/time-records/correct',request),422,'reason_required');
  expect(correctTimeRecord).toHaveBeenCalledWith(expect.objectContaining({request}),expect.objectContaining({deadlineEpochMilliseconds:expect.any(Number)}));
+});
+
+it.each(['manual','manual-break','direct','deferred'] as const)('T055c safely negotiates an unstored recovery block for %s',async route=>{
+  const blocked=vi.fn(async()=>({status:'restore_review_required' as const}));
+  const origin=await start({manualLifecycleIngestor:{ingestManual:blocked,ingestManualBreak:blocked},
+    lifecycleIngestor:{ingest:blocked},deferredLifecycleIngestor:{ingestDeferred:blocked}});
+  const path=route==='direct'?'/v1/lifecycle-events':`/v1/lifecycle-events/${route}`;
+  const workEvent=route==='manual-break'?{id:ids.command,subject:{type:'break'}}:route==='manual'?{id:ids.command,target:{targetType:'customer',targetId:ids.customer}}:
+    {id:ids.command,assignmentId:ids.reviewItem,nfcTagId:ids.installation,target:{targetType:'customer',targetId:ids.customer},occurredAt:'2026-07-20T08:00:00.000Z'};
+  const body={...(route==='direct'||route==='deferred'?{organizationId:ids.customer}:{expectedMembershipId:ids.membership}),workEvent,receipt:{id:ids.record,attemptNumber:1}};
+  for(const accept of ['application/json',RECOVERY_LIFECYCLE_ACCEPT]){
+    const response=await post(origin,path,body,{accept,...(route==='direct'||route==='deferred'?{'x-taptime-expected-membership-id':ids.membership}:{})});
+    expect(response.status).toBe(accept===RECOVERY_LIFECYCLE_ACCEPT?202:503);
+    expect(await response.json()).toEqual(accept===RECOVERY_LIFECYCLE_ACCEPT?{version:'lifecycle-recovery.v1',status:'restore_review_required',evidenceStored:false}:{error:{code:'service_unavailable'}});
+    expect(response.headers.get('vary')).toBe('Accept');
+  }
+  expect(blocked).toHaveBeenCalledTimes(2);
+});
+it('T055c exposes new review data only through v5 and protects resolution input',async()=>{
+  const item={reviewItemId:ids.reviewItem,source:'restore_recovery' as const,employeeUserId:ids.employeeUser,employeeMembershipId:ids.employeeMembership,
+    employeeDisplayName:'Person',targetType:'break' as const,targetId:null,targetDisplayName:'Pause',triggerType:'manual' as const,
+    occurredAt:'2026-07-20T08:00:00.000Z',recordedAt:'2026-07-21T08:00:00.000Z',reviewReason:'origin_lost',deviceSequence:1,predecessorBlocked:false,
+    restoreReference:{operationId:ids.installation,activatedAt:'2026-07-21T07:00:00.000Z'},recovery:{evidenceDigest:'a'.repeat(64),deviceId:'b'.repeat(64),localState:'pending' as const,state:'open' as const,closedAt:null,closureReason:null,serverContext:null}};
+  const queryReviewItemsV5=vi.fn(async()=>({status:'ready' as const,value:{items:[item],nextCursor:null}}));
+  const resolveRestoreReview=vi.fn(async()=>({status:'committed' as const,value:{evidenceId:ids.reviewItem,resolution:'no_time_record_change' as const,timeRecordId:null,revisionNumber:null,idempotentRetry:false}}));
+  const origin=await start({timeReview:{...unavailableOfflineDependencies().timeReview,queryReviewItemsV5,resolveRestoreReview}});
+  const response=await post(origin,'/v5/administration/review-items/query',{expectedMembershipId:ids.membership,cursor:null,limit:20});
+  expect(response.status).toBe(200);const value=await response.json();expect(parseReviewItemQueryResponseV5(value)?.items).toEqual([item]);expect(parseReviewItemQueryResponseV4(value)).toBeNull();
+  const request={expectedMembershipId:ids.membership,commandId:ids.command,evidenceId:ids.reviewItem,expectedEvidenceDigest:'a'.repeat(64),resolution:{type:'no_time_record_change'},reason:'Mit Person geklärt'};
+  expect((await post(origin,'/v1/administration/restore-reviews/resolve',{...request,reason:''})).status).toBe(400);
+  expect(resolveRestoreReview).not.toHaveBeenCalled();
+  expect((await post(origin,'/v1/administration/restore-reviews/resolve',request)).status).toBe(200);
+  resolveRestoreReview.mockResolvedValueOnce({status:'conflict'} as never);
+  expect((await post(origin,'/v1/administration/restore-reviews/resolve',request)).status).toBe(409);
 });

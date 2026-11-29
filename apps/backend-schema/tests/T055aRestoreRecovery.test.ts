@@ -35,9 +35,10 @@ it('grants activation only the versioned writer, app roles only the authenticate
     AND NOT rolsuper AND rolname <> 'taptime_restore_operation_owner'`)).rows;
   for (const { rolname } of roles) {
     const rights = (await client.query(`SELECT has_table_privilege($1,$2,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') AS direct,
+      has_table_privilege($1,$2,'INSERT,UPDATE,DELETE,TRUNCATE') AS mutation,
       has_function_privilege($1,'taptime_server.record_restore_recovery_v1(uuid,text,bigint,text,timestamptz,pg_lsn,timestamptz)','EXECUTE') AS writer`,
     [rolname, table])).rows[0];
-    expect(rights, rolname).toEqual({ direct: false, writer: rolname === 'taptime_restore_activator' });
+    expect(rights, rolname).toEqual({ direct: rolname === 'taptime_time_review_read_function_owner', mutation: false, writer: rolname === 'taptime_restore_activator' });
   }
   await client.query('SET LOCAL ROLE taptime_identity_resolver');
   await denied(recordSql, evidence);

@@ -302,6 +302,13 @@ if (['employees','manager','departed'].includes(variant)) ready={...ready,locati
       location:variant==='manager'?location:person.location,monthWorkDurationSeconds:index===0?129600:0}))}}};
 if (['employee-revoke-running','employee-revoke-long'].includes(variant)) ready={...ready,calendar:{...ready.calendar!,status:'ready',value:{...ready.calendar!.value!,
   activeRecord:{...entry,status:'started',stoppedAt:null,startedAt:variant==='employee-revoke-long'?'2026-09-22T11:59:00.000Z':'2026-09-22T12:01:00.000Z'}}}};
+if(variant.startsWith('t055c')) {
+  const item={...reviewItem,source:'restore_recovery' as const,targetId:customer.id,targetType:'customer' as const,
+    reviewReason:'decision_lost',restoreReference:{operationId:customer.id,activatedAt:'2026-07-21T12:00:00.000Z'},
+    recovery:{evidenceDigest:'a'.repeat(64),deviceId:'b'.repeat(64),localState:'confirmed' as const,state:'open' as const,
+      closedAt:null,closureReason:null,serverContext:{startedAt:'2026-07-20T08:00:00.000Z',stoppedAt:null,targetDisplayName:'Werkstatt'}}};
+  ready={...ready,reviewItemsNextCursor:variant==='t055c-closed-page'?'next-page':null,reviewItems:variant.startsWith('t055c-closed')?[{...item,recovery:{...item.recovery,state:'completeness_unconfirmed',closedAt:'2026-07-21T14:00:00.000Z',closureReason:'Mit der Person geklärt; ein weiteres Gerät ist nicht erreichbar.'}}]:[item]};
+}
 if (variant==='review-location') ready={...ready,reviewItems:[{...reviewItem,reviewReason:'work_location_unavailable',predecessorBlocked:false}]};
 if (variant==='customers-employee' || variant==='quota-employee') ready={...ready,role:'employee',availableSections:['own_time','manual_capture']};
 if (variant==='customers-manager' || variant==='quota-manager') ready={...ready,role:'standortleitung',availableSections:['employees','own_time','manual_capture','review_items']};
@@ -366,6 +373,16 @@ if(variant.endsWith('-void')) {
     stateful.emit(ready);
     return {status:'committed',timeRecordId:entry.timeRecordId,idempotentRetry:false};
   }} satisfies Pick<AdminWebCapability,'loadVoidedTime'|'saveTimeEdit'>);
+}
+if(variant.startsWith('t055c')) {
+  capability.prepareAdjudication=(id,resolution,_record,startedAt,stoppedAt,reason)=>{
+    if(stateful.state.status!=='ready')return;
+    const item=stateful.state.reviewItems.find(item=>item.reviewItemId===id)!;
+    stateful.emit({...stateful.state,adjudicationIntent:{commandId:'test',reviewItem:item,resolution,timeRecord:null,startedAt,stoppedAt,reason}});
+  };
+  Object.assign(capability,{loadReviewCorrectionRecords:async (id:string)=>{
+    if(stateful.state.status==='ready')stateful.emit({...stateful.state,reviewCorrectionRecords:{status:'ready',reviewItemId:id,targetMembershipId:reviewItem.employeeMembershipId,month:'2026-07',toExclusive:'2026-08-01T00:00:00.000Z',usedCursors:[],message:null,records:[{...record,employeeMembershipId:reviewItem.employeeMembershipId}],nextCursor:null}});
+  }});
 }
 capability.cancelCorrection = () => stateful.emit({ ...ready, correctionIntent: null });
 capability.cancelAdjudication = () => stateful.emit({ ...ready, adjudicationIntent: null });

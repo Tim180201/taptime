@@ -1,6 +1,6 @@
 import { isRestoreEvidenceCommandV1 } from '@taptime/offline-sync-contract';
 import { isPersonnelNumber, isWorkWageType } from '@taptime/administration-contract';
-import { parseReviewDaysRequest, REVIEW_DAYS_MAXIMUM_BYTES } from '@taptime/time-review-contract';
+import { RECOVERY_REVIEW_MAXIMUM_RESPONSE_BYTES, RECOVERY_LIFECYCLE_ACCEPT, parseRestoreReviewRequest, parseReviewDaysRequest, REVIEW_DAYS_MAXIMUM_BYTES } from '@taptime/time-review-contract';
 import { isLockScreenCapability, isLockScreenCapabilityRequest, isLockScreenActionRequest, isLockScreenCapabilityResult, isLockScreenActionResult,
   LOCK_SCREEN_V2_ACCEPT, isLockScreenCapabilityResultV2, isLockScreenActionResultV2 } from '@taptime/mobile-work-contract';
 import { parseArchiveRequest, type ArchiveKind } from '@taptime/mobile-work-contract';
@@ -118,6 +118,9 @@ export const BACKEND_HTTP_ROUTES = Object.freeze({
   '/v2/administration/projects/query': 'admin_project_query_v2',
 
   '/v1/lifecycle-events/offline/skip': 'offline_sequence_skip',
+  '/v2/administration/review-days/query': 'admin_review_days_query_v2',
+  '/v5/administration/review-items/query': 'admin_review_item_query_v5',
+  '/v1/administration/restore-reviews/resolve': 'admin_restore_review_resolution',
   '/v1/administration/review-days/query': 'admin_review_days_query',
   '/v4/administration/review-items/query': 'admin_review_item_query_v4',
   '/v3/administration/review-items/query': 'admin_review_item_query_v3',
@@ -773,12 +776,12 @@ async function handleRequest(
   }
   if (route === 'manual_lifecycle') {
     await handleManualLifecycle(response, accessToken, body, dependencies, options,
-      correlationId, timeoutMilliseconds, acceptsTimeDetails(request.headers.accept), request.headers.accept === TIME_DETAILS_ACCEPT_V3);
+      correlationId, timeoutMilliseconds, acceptsTimeDetails(request.headers.accept), (request.headers.accept === TIME_DETAILS_ACCEPT_V3 || request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT), request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT);
     return;
   }
   if (route === 'manual_break_lifecycle') {
     await handleManualBreakLifecycle(response, accessToken, body, dependencies, options,
-      correlationId, timeoutMilliseconds, acceptsTimeDetails(request.headers.accept), request.headers.accept === TIME_DETAILS_ACCEPT_V3);
+      correlationId, timeoutMilliseconds, acceptsTimeDetails(request.headers.accept), (request.headers.accept === TIME_DETAILS_ACCEPT_V3 || request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT), request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT);
     return;
   }
   if (route === 'admin_project_query') {
@@ -1146,13 +1149,32 @@ async function handleRequest(
       correlationId, timeoutMilliseconds);
     return;
   }
-  if (route === 'admin_review_days_query') {
+  if (route === 'admin_review_days_query' || route === 'admin_review_days_query_v2') {
     const input = parseReviewDaysRequest(body);
     if (!input) { respondError(response, 400, 'invalid_request'); return; }
-    if (!dependencies.timeReview.queryReviewDays) { respondError(response, 503, 'service_unavailable'); return; }
+    const reader = (route === 'admin_review_days_query_v2' ? dependencies.timeReview.queryReviewDaysV2 : dependencies.timeReview.queryReviewDays)?.bind(dependencies.timeReview);
+    if (!reader) { respondError(response, 503, 'service_unavailable'); return; }
     await handleTimeReviewRead(response, options, correlationId, timeoutMilliseconds,
-      deadlineEpochMilliseconds => dependencies.timeReview.queryReviewDays!({ accessToken, request: input }, { deadlineEpochMilliseconds }),
+      deadlineEpochMilliseconds => reader({ accessToken, request: input }, { deadlineEpochMilliseconds }),
       REVIEW_DAYS_MAXIMUM_BYTES);
+    return;
+  }
+  if (route === 'admin_restore_review_resolution') {
+    const input = parseRestoreReviewRequest(body);
+    if (!input) { respondError(response, 400, 'invalid_request'); return; }
+    const writer = dependencies.timeReview.resolveRestoreReview?.bind(dependencies.timeReview);
+    if (!writer) { respondError(response, 503, 'service_unavailable'); return; }
+    await handleTimeReviewWrite(response, options, correlationId, timeoutMilliseconds,
+      deadlineEpochMilliseconds => writer({ accessToken, request: input }, { deadlineEpochMilliseconds }));
+    return;
+  }
+  if (route === 'admin_review_item_query_v5') {
+    const validation = validateReviewItemQueryRequest(body);
+    if (validation.status === 'invalid_request') { respondError(response, 400, 'invalid_request'); return; }
+    const reader = dependencies.timeReview.queryReviewItemsV5?.bind(dependencies.timeReview);
+    if (!reader) { respondError(response, 503, 'service_unavailable'); return; }
+    await handleTimeReviewRead(response, options, correlationId, timeoutMilliseconds,
+      deadlineEpochMilliseconds => reader({accessToken, request: validation.request}, {deadlineEpochMilliseconds}), RECOVERY_REVIEW_MAXIMUM_RESPONSE_BYTES);
     return;
   }
   if (route === 'admin_review_item_query_v4') {
@@ -1347,8 +1369,7 @@ async function handleRequest(
       dependencies,
       options,
       correlationId,
-      timeoutMilliseconds,
-    );
+      timeoutMilliseconds, request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT);
     return;
   }
   await handleLifecycle(
@@ -1359,7 +1380,7 @@ async function handleRequest(
     dependencies,
     options,
     correlationId,
-    timeoutMilliseconds, acceptsTimeDetails(request.headers.accept), request.headers.accept === TIME_DETAILS_ACCEPT_V3);
+    timeoutMilliseconds, acceptsTimeDetails(request.headers.accept), (request.headers.accept === TIME_DETAILS_ACCEPT_V3 || request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT), request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT);
 }
 
 async function handleHealth(
@@ -1539,6 +1560,7 @@ async function handleManualLifecycle(
   timeoutMilliseconds: number,
   includeTimeDetails = false,
   includeLocationDecisions = false,
+  includeRecoveryState = false,
 ): Promise<void> {
   response.setHeader('Vary','Accept');
   if (!validateManualLifecycleRequest(body)) {
@@ -1572,6 +1594,7 @@ async function handleManualLifecycle(
       timeoutMilliseconds,
     );
     switch (result.status) {
+      case 'restore_review_required': respondRestoreReviewRequired(response, includeRecoveryState); return;
       case 'synchronized': respondJson(response, 200, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions)); return;
       case 'deferred': respondJson(response, 202, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions)); return;
       case 'conflict': respondJson(response, 409, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions)); return;
@@ -1598,6 +1621,7 @@ async function handleManualBreakLifecycle(
   timeoutMilliseconds: number,
   includeTimeDetails = false,
   includeLocationDecisions = false,
+  includeRecoveryState = false,
 ): Promise<void> {
   response.setHeader('Vary','Accept');
   if (!validateManualBreakLifecycleRequest(body)) {
@@ -1623,6 +1647,7 @@ async function handleManualBreakLifecycle(
       timeoutMilliseconds,
     );
     switch (result.status) {
+      case 'restore_review_required': respondRestoreReviewRequired(response, includeRecoveryState); return;
       case 'synchronized': respondJson(response, 200, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions)); return;
       case 'deferred': respondJson(response, 202, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions)); return;
       case 'conflict': respondJson(response, 409, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions)); return;
@@ -2809,6 +2834,7 @@ async function handleLifecycle(
   timeoutMilliseconds: number,
   includeTimeDetails = false,
   includeLocationDecisions = false,
+  includeRecoveryState = false,
 ): Promise<void> {
   response.setHeader('Vary','Accept');
   const command = parseLifecycleBody(accessToken, body);
@@ -2823,6 +2849,7 @@ async function handleLifecycle(
       timeoutMilliseconds,
     );
     switch (result.status) {
+      case 'restore_review_required': respondRestoreReviewRequired(response, includeRecoveryState); return;
       case 'synchronized':
         respondJson(response, 200, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions));
         return;
@@ -2857,7 +2884,9 @@ async function handleDeferredLifecycle(
   options: BackendHttpServerOptions,
   correlationId: string,
   timeoutMilliseconds: number,
+  includeRecoveryState = false,
 ): Promise<void> {
+  response.setHeader('Vary', 'Accept');
   const command = parseLifecycleBody(accessToken, body, 1);
   if (command === null) {
     respondError(response, 400, 'invalid_request');
@@ -2870,6 +2899,7 @@ async function handleDeferredLifecycle(
       timeoutMilliseconds,
     );
     switch (result.status) {
+      case 'restore_review_required': respondRestoreReviewRequired(response, includeRecoveryState); return;
       case 'deferred':
         respondJson(response, 202, result);
         return;
@@ -3243,6 +3273,9 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
     case 'admin_time_record_correction':
     case 'admin_review_item_query':
     case 'admin_review_item_query_v2':
+    case 'admin_review_days_query_v2':
+    case 'admin_review_item_query_v5':
+    case 'admin_restore_review_resolution':
     case 'admin_review_days_query':
     case 'admin_review_item_query_v4':
     case 'admin_review_item_query_v3':
@@ -3337,6 +3370,9 @@ function isAdministrationRoute(route: Route): boolean {
     || route === 'admin_time_record_correction'
     || route === 'admin_review_item_query'
     || route === 'admin_review_item_query_v2'
+    || route === 'admin_review_days_query_v2'
+    || route === 'admin_review_item_query_v5'
+    || route === 'admin_restore_review_resolution'
     || route === 'admin_review_days_query'
     || route === 'admin_review_item_query_v4'
     || route === 'admin_review_item_query_v3'
@@ -4429,7 +4465,7 @@ function respondJson(
 // D-077: old closed reason enums understand this temporal escalation. Keep every
 // key/status/archive byte unchanged; the precise reason stays persisted internally.
 function acceptsTimeDetails(accept: string | undefined): boolean {
-  return accept === TIME_DETAILS_ACCEPT || accept === TIME_DETAILS_ACCEPT_V3;
+  return accept === TIME_DETAILS_ACCEPT || accept === TIME_DETAILS_ACCEPT_V3 || accept === RECOVERY_LIFECYCLE_ACCEPT;
 }
 
 function negotiatedLifecycleResult<T>(value: T, includeTimeDetails: boolean, includeLocationDecisions = false): T {
@@ -4453,4 +4489,9 @@ function respondOperatorResult(response: ServerResponse, result: Record<string,u
     : result.status==='not_found'?404 : ['conflict','command_id_conflict','identity_unavailable','email_unavailable'].includes(result.status)?409
     : result.status==='invitation_rate_limited'?429 : ['invalid_request','invalid_email'].includes(result.status)?400:503;
   respondJson(response,status,{error:{code:result.status}});
+}
+
+function respondRestoreReviewRequired(response: ServerResponse, negotiated: boolean): void {
+  if (!negotiated) { respondError(response, 503, 'service_unavailable'); return; }
+  respondJson(response, 202, {version: 'lifecycle-recovery.v1', status: 'restore_review_required', evidenceStored: false});
 }

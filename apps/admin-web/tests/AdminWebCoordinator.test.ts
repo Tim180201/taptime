@@ -2112,3 +2112,39 @@ it('T135 discards a late batch after sign-out and permits closing with a note wi
  pending.resolve({status:'succeeded',value:{status:'ready',days:[reviewDayPage()],nextCursor:null}});
  expect(await read).toEqual({});expect(coordinator.getState()).toMatchObject({status:'signed_out'});
 });
+
+it('T055c does not keep a blocked manual capture for a later retry',async()=>{
+ const auth=new FakeAuth(),api=new FakeApi();
+ api.session.mockResolvedValue({status:'succeeded',value:{...administratorSession,role:'employee',availableSections:['own_time','manual_capture']}});
+ const target={targetType:'customer' as const,targetId:projection.customers[0]!.id,displayName:'Werkstatt'};
+ const workTargets=vi.fn(async()=>({status:'succeeded' as const,value:{targets:[target],nextCursor:null}}));
+ const manualLifecycle=vi.fn<NonNullable<AdminWebApiPort['manualLifecycle']>>()
+   .mockResolvedValueOnce({status:'succeeded',value:{status:'restore_review_required'}})
+   .mockResolvedValue({status:'succeeded',value:{status:'synchronized',decision:'time_entry_started'}});
+ const coordinator=new AdminWebCoordinator(auth,{...api,workTargets,manualLifecycle},()=>fixedNow);
+ await coordinator.signIn('employee@example.test','secret');await coordinator.loadWorkTargets();await coordinator.captureManual(target);
+ expect(coordinator.getState()).toMatchObject({status:'ready',manual:{pending:false,message:expect.stringContaining('nicht gespeichert')}});
+ await coordinator.captureManual(target);
+ expect(manualLifecycle).toHaveBeenCalledTimes(2);
+ const [first,second]=manualLifecycle.mock.calls.map(call=>call[1]);
+ expect(second!.workEvent.id).not.toBe(first!.workEvent.id);
+ expect(second!.receipt.id).not.toBe(first!.receipt.id);
+ expect(coordinator.getState()).toMatchObject({status:'ready',manual:{pending:false}});
+});
+it.each(['no_time_record_change','completeness_unconfirmed'] as const)('T055c routes %s to evidence resolution and retries the same immutable command',async resolution=>{
+ const auth=new FakeAuth(),api=new FakeApi();
+ const recovery={evidenceDigest:'a'.repeat(64),deviceId:'b'.repeat(64),localState:'confirmed' as const,state:'open' as const,closedAt:null,closureReason:null,serverContext:null};
+ const item={...reviewItem,source:'restore_recovery' as const,recovery};
+ api.reviewItems.mockResolvedValue({status:'succeeded',value:{items:[item],nextCursor:null}});
+ const resolveRestoreReview=vi.fn<NonNullable<AdminWebApiPort['resolveRestoreReview']>>().mockResolvedValueOnce({status:'unreachable'}).mockResolvedValue({status:'succeeded',value:true});
+ const coordinator=new AdminWebCoordinator(auth,{...api,resolveRestoreReview},()=>fixedNow);
+ await coordinator.signIn('admin@example.test','secret');
+ coordinator.prepareAdjudication(item.reviewItemId,resolution,null,null,null,'');
+ expect(coordinator.getState()).toMatchObject({status:'ready',adjudicationIntent:null});
+ coordinator.prepareAdjudication(item.reviewItemId,resolution,null,null,null,'Gemeinsam geprüft');
+ await coordinator.confirmAdjudication();await coordinator.confirmAdjudication();
+ expect(resolveRestoreReview).toHaveBeenCalledTimes(2);
+ expect(resolveRestoreReview.mock.calls[1]).toEqual(resolveRestoreReview.mock.calls[0]);
+ expect(resolveRestoreReview.mock.calls[0]![1]).toMatchObject({evidenceId:item.reviewItemId,expectedEvidenceDigest:recovery.evidenceDigest,resolution:{type:resolution}});
+ expect(api.adjudicateReviewItem).not.toHaveBeenCalled();
+});

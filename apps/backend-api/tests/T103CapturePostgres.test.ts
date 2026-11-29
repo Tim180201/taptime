@@ -59,6 +59,8 @@ it('043 preserves every legacy own-time SQL reply byte-for-byte and all existing
  await applyMigrationSet(pool,(await loadMigrations()).filter(m=>m.version==='043'));
 });
 it('real mobile sequence starts, pauses, stops the pause and time, with matching calendar/export durations',async()=>{
+ // The byte-compatibility test above intentionally stops at043. Current lifecycle code requires the current schema.
+ await applyMigrationSet(pool,(await loadMigrations()).filter(m=>m.version>'043'));
  const readOwn=async()=>{
   const result=await read.queryOwnTime({accessToken:'self',request,includeTimeDetails:true,includeCalendarBreaks:true,includeActiveCapture:true});
   if(result.status!=='succeeded')throw Error(`own time ${result.status}`);

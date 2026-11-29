@@ -28,6 +28,10 @@ export interface TimeReviewCoordinatorControls {
 }
 
 export interface TimeReviewPort {
+  readonly queryReviewItemsV5?: (command: AuthenticatedTimeReviewCommand<ReviewItemQueryRequest>, controls?: TimeReviewCoordinatorControls) => Promise<TimeReviewReadResult<import('@taptime/time-review-contract').ReviewItemQueryPageV5>>;
+  readonly queryReviewDaysV2?: TimeReviewPort['queryReviewDays'];
+  readonly resolveRestoreReview?: (command: AuthenticatedTimeReviewCommand<import('@taptime/time-review-contract').RestoreReviewRequest>, controls?: TimeReviewCoordinatorControls) => Promise<TimeReviewWriteResult<import('@taptime/time-review-contract').RestoreReviewReceipt>>;
+
   readonly queryReviewDays?: (
     command: AuthenticatedTimeReviewCommand<import('@taptime/time-review-contract').ReviewDaysRequest>,
     controls?: TimeReviewCoordinatorControls,

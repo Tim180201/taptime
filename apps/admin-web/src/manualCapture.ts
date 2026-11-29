@@ -12,6 +12,7 @@ const messages = {
   escalation_required: 'Das Ereignis erfordert eine Prüfung. Es wurde keine neue Arbeitszeit bestätigt.',
 } as const;
 export type ManualResult =
+  | {readonly status:'restore_review_required'}
   | {readonly status:'synchronized'; readonly decision:keyof typeof messages; readonly reason?:'work_location_unavailable'}
   | {readonly status:'deferred';readonly evidenceStored:boolean};
 const object=(value:unknown):value is Record<string,unknown>=>typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -20,6 +21,8 @@ const uuid=(value:unknown)=>typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{
 
 export function parseManualResult(value:unknown,request:ManualLifecycleRequest | ManualBreakLifecycleRequest):ManualResult|null {
   if (!object(value)) return null;
+  if (value.status === 'restore_review_required') return exact(value,['version','status','evidenceStored'])
+    && value.version === 'lifecycle-recovery.v1' && value.evidenceStored === false ? {status:'restore_review_required'} : null;
   if (value.status === 'deferred') {
     if (value.evidenceStored === false && exact(value,['status','evidenceStored','reason'])
       && value.reason === 'configuration_unavailable_or_inactive') return {status:'deferred',evidenceStored:false};
@@ -47,6 +50,7 @@ export function parseManualResult(value:unknown,request:ManualLifecycleRequest |
   return {status:'synchronized',decision:status, ...(status==='escalation_required' && decision.reason==='work_location_unavailable' ? {reason:'work_location_unavailable' as const} : {})};
 }
 export function manualResultMessage(result:ManualResult):string {
+  if(result.status==='restore_review_required') return 'Ihre Zeiten werden nach einer Wiederherstellung geprüft. Diese Erfassung wurde nicht gespeichert. Bitten Sie die Verwaltung um Prüfung.';
   if(result.status==='synchronized' && result.reason==='work_location_unavailable') return 'Das Arbeitsziel ist keinem für Sie berechtigten Standort zugeordnet. Ihre Arbeitszeit bleibt unverändert; bitten Sie die Verwaltung um Prüfung.';
   return result.status === 'synchronized' ? messages[result.decision] : result.evidenceStored
     ? 'Ihre Erfassung ist gespeichert und wird noch verarbeitet. Fragen Sie die Bestätigung erneut ab.'

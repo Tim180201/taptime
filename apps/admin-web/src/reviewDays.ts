@@ -17,7 +17,7 @@ export function useReviewDays(state: Ready, administration: AdminWebCapability) 
     if (state.sections.reviewItems.status !== 'ready' || !administration.loadReviewDays) return;
     const current = cache.current;
     for (const [id, entry] of current.entries) if (!state.reviewItems.includes(entry.item)) current.entries.delete(id);
-    const missing = state.reviewItems.filter(item => !current.entries.has(item.reviewItemId));
+    const missing = state.reviewItems.filter(item => item.recovery?.state !== 'completeness_unconfirmed' && !current.entries.has(item.reviewItemId));
     for (let offset = 0; offset < missing.length; offset += REVIEW_DAYS_MAXIMUM_CASES) {
       const batch = missing.slice(offset, offset + REVIEW_DAYS_MAXIMUM_CASES);
       const entries = batch.map(item => {

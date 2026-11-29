@@ -1,3 +1,4 @@
+import { verifyT055c } from './t055c.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -28,6 +29,9 @@ function layoutTest(web, name, ...args) {
   }
   test(name, ...args);
 }
+layoutTest('admin-web', 'T055c recovery cases, keyboard focus and retained incomplete closure', { skip: !!process.env.TAPTIME_LAYOUT_SOURCE }, async () => {
+  await verifyT055c(browser, webs['admin-web']);
+});
 layoutTest('admin-web', 'T127b archive, month markers and read-only former people', { skip: !!process.env.TAPTIME_LAYOUT_SOURCE }, async () => {
   await verifyT127b(browser, webs['admin-web'], artifacts ? join(artifacts, 't127b') : undefined);
 });

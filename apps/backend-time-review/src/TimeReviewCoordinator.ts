@@ -1,3 +1,5 @@
+import { RECOVERY_REVIEW_MAXIMUM_RESPONSE_BYTES } from '@taptime/time-review-contract';
+import { parseReviewItemQueryResponseV5, parseRestoreReviewRequest, parseRestoreReviewReceipt, type RestoreReviewRequest, type RestoreReviewReceipt, type TimeReviewWriteResult } from '@taptime/time-review-contract';
 import { parseReviewDaysRequest, REVIEW_DAYS_MAXIMUM_ROWS, type ReviewDaysRequest } from '@taptime/time-review-contract';
 import { reviewDaysPosition, reviewDaysPage, type ReviewDayRow } from './reviewDays.js';
 import { boundedSearchPage, createSearchContext, searchTargetRank } from '@taptime/mobile-work-contract/server-search';
@@ -196,7 +198,7 @@ export class TimeReviewCoordinator implements TimeReviewPort {
       });
   }
 
-  async queryReviewDays(command: AuthenticatedTimeReviewCommand<ReviewDaysRequest>, controls: TimeReviewCoordinatorControls = {}): ReturnType<NonNullable<TimeReviewPort['queryReviewDays']>> {
+  async queryReviewDays(command: AuthenticatedTimeReviewCommand<ReviewDaysRequest>, controls: TimeReviewCoordinatorControls = {}, version: 1 | 2 = 1): ReturnType<NonNullable<TimeReviewPort['queryReviewDays']>> {
     const request = parseReviewDaysRequest(command.request);
     if (!request) return { status: 'invalid_request' };
     const position = reviewDaysPosition(request);
@@ -204,10 +206,33 @@ export class TimeReviewCoordinator implements TimeReviewPort {
     return this.withTimeManager(this.readPool, command.accessToken, request.expectedMembershipId, TIME_REVIEW_READER_ROLE, controls,
       async client => {
         const rows = (await client.query<ReviewDayRow>(
-          'SELECT * FROM taptime_server.read_review_days_v1($1,$2,$3,$4,$5,$6)',
+          `SELECT * FROM taptime_server.read_review_days_v${version}($1,$2,$3,$4,$5,$6)`,
           [request.reviewItemIds, ...(position ?? [null, null, null, null]), REVIEW_DAYS_MAXIMUM_ROWS + 1],
         )).rows;
         return { status: 'ready' as const, value: reviewDaysPage(request, rows) };
+      });
+  }
+
+  async queryReviewDaysV2(command: AuthenticatedTimeReviewCommand<ReviewDaysRequest>, controls: TimeReviewCoordinatorControls = {}) {
+    return this.queryReviewDays(command, controls, 2);
+  }
+
+  async resolveRestoreReview(command: AuthenticatedTimeReviewCommand<RestoreReviewRequest>, controls: TimeReviewCoordinatorControls = {}): Promise<TimeReviewWriteResult<RestoreReviewReceipt>> {
+    const request = parseRestoreReviewRequest(command.request);
+    if (!request) return { status: 'invalid_evidence' };
+    return this.withTimeManager(this.writePool, command.accessToken, request.expectedMembershipId, TIME_REVIEW_WRITER_ROLE, controls,
+      async client => {
+        const row: unknown = (await client.query('SELECT taptime_server.resolve_restore_review_v1($1::jsonb) AS value', [JSON.stringify(request)])).rows[0]?.value;
+        const receipt = parseRestoreReviewReceipt(row);
+        if (receipt) return { status: 'committed' as const, value: receipt };
+        if (typeof row === 'object' && row !== null && 'status' in row) {
+          switch (row.status) {
+            case 'authority_rejected': case 'after_departure': case 'conflict': case 'command_id_conflict':
+            case 'invalid_evidence': case 'invalid_interval': case 'reason_required': case 'not_adjustable':
+              return { status: row.status };
+          }
+        }
+        throw new Error('Invalid recovery review result');
       });
   }
 
@@ -404,6 +429,66 @@ export class TimeReviewCoordinator implements TimeReviewPort {
               : null,
           }),
         };
+      },
+    );
+  }
+
+  async queryReviewItemsV5(
+    command: AuthenticatedTimeReviewCommand<Parameters<TimeReviewPort['queryReviewItems']>[0]['request']>,
+    controls: TimeReviewCoordinatorControls = {},
+  ) {
+    const validation = validateReviewItemQueryRequest(command.request);
+    if (validation.status === 'invalid_request') return { status: 'unavailable' as const };
+    const cursor = decodeCursor(validation.request.cursor);
+    if (cursor === undefined) return { status: 'unavailable' as const };
+    return this.withTimeManager(
+      this.readPool,
+      command.accessToken,
+      validation.request.expectedMembershipId,
+      TIME_REVIEW_READER_ROLE,
+      controls,
+      async (client, actor) => {
+        const result = await client.query<ReviewItemRowV4 & { restore_reference: unknown; recovery: unknown }>(
+          `SELECT review_item_id, source_family, employee_user_id,
+                  employee_membership_id, employee_display_name, target_type,
+                  target_id, target_display_name, trigger_type, occurred_at,
+                  recorded_at, to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_recorded_at,
+                  review_reason, device_sequence, predecessor_blocked, restore_reference, recovery
+           FROM taptime_server.read_time_review_items_v5(
+             $1, $2, $3, $4::timestamptz, $5::uuid, $6
+           )`,
+          [
+            actor.organization_id,
+            actor.user_id,
+            actor.membership_id,
+            cursor?.recordedAt ?? null,
+            cursor?.id ?? null,
+            validation.request.limit + 1,
+          ],
+        );
+        const visible = result.rows.slice(0, validation.request.limit);
+        const items = visible.map(row => ({
+            reviewItemId: row.review_item_id, source: row.source_family, employeeUserId: row.employee_user_id,
+            employeeMembershipId: row.employee_membership_id, employeeDisplayName: row.employee_display_name,
+            targetType: row.target_type, targetId: row.target_id, targetDisplayName: row.target_display_name,
+            triggerType: row.trigger_type, occurredAt: row.occurred_at.toISOString(), recordedAt: row.recorded_at.toISOString(),
+            reviewReason: row.review_reason, deviceSequence: row.device_sequence === null ? null : safeInteger(row.device_sequence),
+            predecessorBlocked: row.predecessor_blocked, restoreReference: row.restore_reference, recovery: row.recovery,
+          }));
+        const page = () => {
+          const last = visible.at(-1);
+          return {status:'ready',items,nextCursor:result.rows.length > visible.length && last
+            ? encodeCursor(last.cursor_recorded_at,last.review_item_id) : null};
+        };
+        // Closure reasons and server context can exceed the byte limit before the row limit.
+        // Keep a cursor at the final included row, never silently lose the rest of the page.
+        while (items.length && Buffer.byteLength(JSON.stringify(page()),'utf8') > RECOVERY_REVIEW_MAXIMUM_RESPONSE_BYTES) {
+          items.pop(); visible.pop();
+        }
+        if (result.rows.length && !items.length) throw new Error('Recovery row exceeds response limit');
+        const value = parseReviewItemQueryResponseV5(page());
+        if (value === null) throw new Error('Invalid review reader response');
+        return {status: 'ready' as const, value};
       },
     );
   }

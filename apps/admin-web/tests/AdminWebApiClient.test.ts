@@ -879,7 +879,7 @@ it('T135 uses the additive day endpoint and enforces the exact IDs and byte boun
   .mockResolvedValueOnce(new Response(' '.repeat(14*1024)+JSON.stringify({status:'ready',days:[],nextCursor:null}),{headers:{'content-type':'application/json'}}));
  const client=new AdminWebApiClient(fetchRequest);
  expect(await client.queryReviewDays('token',request)).toEqual({status:'succeeded',value:{status:'ready',days:[],nextCursor:null}});
- expect(fetchRequest.mock.calls[0]![0]).toBe('/v1/administration/review-days/query');
+ expect(fetchRequest.mock.calls[0]![0]).toBe('/v2/administration/review-days/query');
  expect(JSON.parse(fetchRequest.mock.calls[0]![1]!.body as string)).toEqual(request);
  expect(await client.queryReviewDays('token',request)).toEqual({status:'invalid_response'});
  expect(await client.queryReviewDays('token',request)).toEqual({status:'invalid_response'});

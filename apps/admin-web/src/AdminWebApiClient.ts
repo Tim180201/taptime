@@ -8,7 +8,7 @@ import { parseMembershipSearchResponse, parseSearchRequest, MANAGED_PEOPLE_ACCEP
 import { parseSearchResponse, searchPaths } from '../../mobile/src/search/search';
 import {isRemoveNfcTagRequest,isRemoveNfcTagResult,type RemoveNfcTagRequest,type RemoveNfcTagResult} from '@taptime/mobile-work-contract';
 import {isManageCustomerRequest,isManageCustomerResult,type ManageCustomerRequest,type ManageCustomerResult} from '@taptime/mobile-work-contract';
-import { parseReviewItemQueryResponseV4 } from '@taptime/time-review-contract';
+import { RECOVERY_REVIEW_MAXIMUM_RESPONSE_BYTES, RECOVERY_LIFECYCLE_ACCEPT, parseRestoreReviewReceipt, type RestoreReviewRequest, parseReviewItemQueryResponseV5 } from '@taptime/time-review-contract';
 import {isVoidTimeRequest,isVoidTimeResult,isVoidedTimeQuery,isVoidedTimeResponse,type VoidTimeResult,type VoidedTimeResponse,type VoidedTimeQuery} from '@taptime/mobile-work-contract';
 import { isCustomerHoursRequest, isCustomerHoursResponse, type CustomerHoursRequest, type CustomerHoursResponse } from '@taptime/mobile-work-contract';
 import { isBackfillTargetQueryRequest, isBackfillTargetQueryResponse, type BackfillTargetQueryRequest, isAdministrationStopRequest, isAdministrationStopResult, type AdministrationStopResult, TIME_CALENDAR_ACCEPT_V2, TIME_CALENDAR_ACCEPT, TIME_DETAILS_ACCEPT_V3 as TIME_DETAILS_ACCEPT, isTimeRecordDetails, isCaptureTimeResponse, isCalendarTimeResponse, isDetailedTimeResponse, isBackfillTimeRequest, isCommentTimeRequest, isTimeSupplementResult, type TimeSupplementResult } from '@taptime/mobile-work-contract';
@@ -197,6 +197,7 @@ export interface AdminWebApiPort {
     stoppedAt: string,
     reason: string | null,
   ): Promise<ApiResult<true>>;
+  resolveRestoreReview?(token: string, request: RestoreReviewRequest): Promise<ApiResult<true>>;
   adjudicateReviewItem(
     token: string,
     membershipId: string,
@@ -386,7 +387,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
   async queryReviewDays(token: string, request: ReviewDaysRequest): Promise<ApiResult<ReviewDaysResponse>> {
     const input = parseReviewDaysRequest(request);
     if (!input) return { status: 'invalid_response' };
-    return this.request('/v1/administration/review-days/query', token, 'POST', input,
+    return this.request('/v2/administration/review-days/query', token, 'POST', input,
       value => parseReviewDaysResponse(value, input), false, false, false, REVIEW_DAYS_MAXIMUM_BYTES);
   }
   async managedPersonTime(token: string, request: ManagedPersonTimeRequest): Promise<ApiResult<ArchiveResponses['person_time']>> {
@@ -628,13 +629,13 @@ export class AdminWebApiClient implements AdminWebApiPort {
   ): Promise<ApiResult<CursorPage<SafeReviewItem>>> {
     if (nextCursor !== null && !opaqueCursor.test(nextCursor)) return { status: 'invalid_response' };
     return this.request(
-      '/v4/administration/review-items/query', token, 'POST',
+      '/v5/administration/review-items/query', token, 'POST',
       { expectedMembershipId: membershipId, limit: 100, cursor: nextCursor },
       parseReviewItems,
       false,
       false,
       false,
-      maximumTimeReviewBodyBytes,
+      RECOVERY_REVIEW_MAXIMUM_RESPONSE_BYTES,
     );
   }
   async correctTimeRecord(
@@ -663,6 +664,12 @@ export class AdminWebApiClient implements AdminWebApiPort {
       false,
       true,
     );
+  }
+  async resolveRestoreReview(token: string, request: RestoreReviewRequest): Promise<ApiResult<true>> {
+    return this.request('/v1/administration/restore-reviews/resolve', token, 'POST', request, value => {
+      const receipt = parseRestoreReviewReceipt(value);
+      return receipt?.evidenceId === request.evidenceId && receipt.resolution === request.resolution.type ? true : null;
+    }, false, false, true);
   }
   async adjudicateReviewItem(
     token: string,
@@ -851,7 +858,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
   ): Promise<ApiResult<Value>> {
     const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), 10_000);
     try {
-      const response = await this.fetchRequest(path, { method, headers: { Accept: path === '/v1/administration/managed-active-summary' ? (body && 'search' in body ? MANAGED_PEOPLE_ACCEPT_V6 : body && 'fromInclusive' in body ? MANAGED_PEOPLE_ACCEPT_V5 : MANAGED_PEOPLE_ACCEPT_V4) : path === '/v1/mobile/own-time/query' ? TIME_CALENDAR_ACCEPT_V2 : path === '/v1/administration/managed-person-time' ? TIME_CALENDAR_ACCEPT : path === '/v2/administration/time-records/query' || path === '/v1/lifecycle-events/manual' || path === '/v1/lifecycle-events/manual-break' ? TIME_DETAILS_ACCEPT : 'application/json', Authorization: `Bearer ${token}`, 'Cache-Control': 'no-store', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', credentials: 'omit', redirect: 'manual', signal: controller.signal });
+      const response = await this.fetchRequest(path, { method, headers: { Accept: path === '/v1/administration/managed-active-summary' ? (body && 'search' in body ? MANAGED_PEOPLE_ACCEPT_V6 : body && 'fromInclusive' in body ? MANAGED_PEOPLE_ACCEPT_V5 : MANAGED_PEOPLE_ACCEPT_V4) : path === '/v1/mobile/own-time/query' ? TIME_CALENDAR_ACCEPT_V2 : path === '/v1/administration/managed-person-time' ? TIME_CALENDAR_ACCEPT : path === '/v1/lifecycle-events/manual' || path === '/v1/lifecycle-events/manual-break' ? RECOVERY_LIFECYCLE_ACCEPT : path === '/v2/administration/time-records/query' ? TIME_DETAILS_ACCEPT : 'application/json', Authorization: `Bearer ${token}`, 'Cache-Control': 'no-store', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', credentials: 'omit', redirect: 'manual', signal: controller.signal });
       if (exposeLocationScopeError && response.status === 403) {
         if (
           response.redirected
@@ -1314,7 +1321,7 @@ function parseTimeRecords(value: unknown): CursorPage<SafeTimeRecord> | null {
       });
 }
 function parseReviewItems(value: unknown): CursorPage<SafeReviewItem> | null {
-  const page = parseReviewItemQueryResponseV4(value);
+  const page = parseReviewItemQueryResponseV5(value);
   return page === null ? null : Object.freeze({items: page.items, nextCursor: page.nextCursor});
 }
 function parseCommittedWrite(value: unknown): true | null {

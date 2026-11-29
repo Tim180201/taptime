@@ -209,6 +209,11 @@ export class ManualLifecycleIngestionCoordinator {
       await setActorContext(client, actor, command.receipt.id);
       await client.query(`SET LOCAL ROLE ${DA5_MANUAL_LIFECYCLE_ROLE}`);
 
+      await client.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [`${actor.organization_id}\u001f${actor.user_id}`],
+      );
+
       const existing = await findExistingEvent(client, actor, command);
       if (existing !== null) {
         const replay = await exactReplay(client, actor, command, existing);
@@ -230,6 +235,12 @@ export class ManualLifecycleIngestionCoordinator {
         return { status: 'conflict', reason: 'receipt_metadata_conflict' };
       }
 
+      if ((await client.query('SELECT taptime_server.has_open_restore_recovery_v1() AS blocked')).rows[0]?.blocked === true) {
+        await client.query('ROLLBACK');
+        transactionOpen = false;
+        return { status: 'restore_review_required' };
+      }
+
       const target = isBreakCommand(command)
         ? null
         : await lockActiveTarget(client, actor.organization_id, command.workEvent.target);
@@ -238,10 +249,6 @@ export class ManualLifecycleIngestionCoordinator {
         transactionOpen = false;
         return { status: 'deferred', evidenceStored: false, reason: 'configuration_unavailable_or_inactive' };
       }
-      await client.query(
-        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
-        [`${actor.organization_id}\u001f${actor.user_id}`],
-      );
       const occurredAtResult = await client.query<{ occurred_at: Date }>(
         'SELECT transaction_timestamp() AS occurred_at',
       );

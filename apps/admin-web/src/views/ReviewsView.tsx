@@ -26,6 +26,7 @@ import { resolutionLabel,returnFocus,reviewReasonLabel,useIntentFocusReturn } fr
 import {PageHeader} from '../PageHeader';
 type ReadyState = Extract<ReturnType<AdminWebCapability['getState']>, { status: 'ready' }>;
 export default function ReviewsView({state,administration,navigate}: {readonly state:ReadyState;readonly administration:AdminWebCapability;readonly navigate?:(route:AdminRoute)=>void}) {
+  const openCount=state.reviewItems.filter(item=>item.recovery?.state!=='completeness_unconfirmed').length;
   const archive=useArchiveStatus(administration,state.reviewItems.map(item=>item.employeeMembershipId),state.reviewItems.flatMap(item=>item.targetId && (item.targetType==='customer'||item.targetType==='project')?[{targetType:item.targetType,targetId:item.targetId}]:[]));
   const retry=useRef<HTMLButtonElement>(null);
   const [selectedCase,setSelectedCase]=useState<string|null>(state.adjudicationIntent?.reviewItem.reviewItemId??null);
@@ -43,7 +44,7 @@ export default function ReviewsView({state,administration,navigate}: {readonly s
   },[state.adjudicationIntent,state.sections.reviewItems.status,state.reviewItems]);
   if (!isTimeReviewRole(state.role)) return null;
   return <><PageHeader organization={state.projection.organization.name} title="Zeiten prüfen"
-    subtitle={`${state.reviewItemsNextCursor?'Mindestens ':''}${state.reviewItems.length} ${state.reviewItems.length===1?'offener Fall':'offene Fälle'}`}
+    subtitle={`${openCount===0&&state.reviewItemsNextCursor?'Weitere Fälle vorhanden':`${state.reviewItemsNextCursor?'Mindestens ':''}${openCount} ${openCount===1?'offener Fall':'offene Fälle'}`}${state.reviewItems.length>openCount?` · ${state.reviewItems.length-openCount} mit unbestätigter Vollständigkeit`:''}`}
     onRefresh={()=>void administration.refresh()}/><section ref={focusFallback} tabIndex={-1} aria-label="Ungeklärte Erfassungen"><SectionBoundary state={state.sections.reviewItems} retryButtonRef={retry} onRetry={()=>void administration.retrySection('reviewItems')}>
       {state.reviewItems.some(item => !item.employeeDisplayName.trim()) ? <MissingNameNotice /> : null}
       {archive.notice}
@@ -57,14 +58,18 @@ export default function ReviewsView({state,administration,navigate}: {readonly s
 }
 function ReviewDecisionRow({archive,item,state,administration,day,open,setOpen,retryDay,navigate}: {readonly archive:ReturnType<typeof useArchiveStatus>;readonly navigate?:(route:AdminRoute)=>void;readonly item:SafeReviewItem;readonly state:ReadyState;readonly administration:AdminWebCapability;
   readonly day:ReadyState['reviewDay'];readonly open:boolean;readonly setOpen:(open:boolean)=>void;readonly retryDay:()=>void}) {
-  const noteOnly=item.source==='offline_skip' || item.targetType==='break';
-  const [resolution,setResolution]=useState<'no_time_record_change'|'adjust_existing_time_record'|'create_recovered_time_record'>('no_time_record_change');
+  const recovery=item.recovery;
+  const closed=recovery?.state==='completeness_unconfirmed';
+  const noteOnly=item.source!=='restore_recovery' && (item.source==='offline_skip' || item.targetType==='break');
+  const canCreate=!noteOnly && (item.source!=='restore_recovery' || item.targetType!=='break' && !!item.targetId);
+  const [resolution,setResolution]=useState<'no_time_record_change'|'adjust_existing_time_record'|'create_recovered_time_record'|'completeness_unconfirmed'>('no_time_record_change');
   const [month,setMonth]=useState(selectedMonth(toZonedMinuteInput(item.occurredAt).slice(0,7),'pruefungen'));
   const selection=state.reviewCorrectionRecords?.reviewItemId===item.reviewItemId ? state.reviewCorrectionRecords : undefined;
   const records=selection?.records ?? [];
   const loadRecords=(nextMonth=month,append=false)=>void administration.loadReviewCorrectionRecords?.(item.reviewItemId,nextMonth,append);
   const changeResolution=(next:typeof resolution)=>{
     setResolution(next);setRecordId('');setDate('');setStartedAt('');setStoppedAt('');setOriginalStart(null);setOriginalStop(null);
+    if(next==='create_recovered_time_record' && recovery) {setDate(toZonedMinuteInput(item.occurredAt).slice(0,10));setStartedAt(toZonedMinuteInput(item.occurredAt).slice(11));}
     if(next==='adjust_existing_time_record') loadRecords();
   };
   const [recordId,setRecordId]=useState('');
@@ -89,8 +94,17 @@ function ReviewDecisionRow({archive,item,state,administration,day,open,setOpen,r
     <h2>{item.employeeDisplayName.trim() || <MissingNameLink membershipId={item.employeeMembershipId} locationId={state.selectedLocation?.id ?? null} month={toZonedMinuteInput(item.occurredAt).slice(0,7)} navigate={navigate}/>} {archive.person(item.employeeMembershipId)?<Pill>ehemalig</Pill>:null} · {item.targetDisplayName} {archive.target(item.targetType,item.targetId)?<Pill>gelöscht</Pill>:null}</h2>
     <h3>Was ist passiert</h3>
     <p className="review-reason">{reviewReasonLabel(item.reviewReason,item)}</p>
-    {!isKnownTimeReviewReason(item.reviewReason)?<p className="review-support">Für Rückfragen: {item.reviewReason}</p>:null}
-    <section aria-label={`Tageszeiten von ${item.employeeDisplayName}`}>
+    {recovery ? <section aria-label="Angaben des Geräts">
+      <p><strong>{item.targetType==='break'?'Pause erfasst':'Arbeitszeit erfasst'}</strong> · {format(item.occurredAt)} · {item.targetDisplayName}</p>
+      <p>Angaben des Geräts, durch diese Prüfung noch nicht bestätigt.</p>
+      <p>Gerät {recovery.deviceId.slice(0,12)} · Erfassung Nr. {item.deviceSequence} · laut Gerät: {recovery.localState==='confirmed'?'war bestätigt':'war noch offen'}</p>
+      {item.restoreReference ? <p>Wiederherstellung am {format(item.restoreReference.activatedAt)}</p> : null}
+      <p>{recovery.serverContext ? `Laut Server bestand zur Erfassungszeit eine Arbeitszeit seit ${format(recovery.serverContext.startedAt)} für ${recovery.serverContext.targetDisplayName}.` : 'Laut Server bestand zur Erfassungszeit keine laufende Arbeitszeit.'}</p>
+      {closed ? <><Pill>Vollständigkeit unbestätigt</Pill><p>Dieser Fall ist geklärt. Weitere Geräte der Person können noch Erfassungen haben.</p>
+        <p>Abgeschlossen am {format(recovery.closedAt!)}.</p><p className="verbatim-reason">{recovery.closureReason}</p></> : null}
+    </section> : null}
+    {!recovery && !isKnownTimeReviewReason(item.reviewReason)?<p className="review-support">Für Rückfragen: {item.reviewReason}</p>:null}
+    {closed ? null : <section aria-label={`Tageszeiten von ${item.employeeDisplayName}`}>
       <h3>Was heute dort steht</h3>
       {day?.status==='ready' ? <>
         {day.value.records.length===0 && !day.value.activeRecord ? <p>Keine Arbeitszeiten an diesem Tag.</p> : <DataTable label={`Tageszeiten von ${item.employeeDisplayName}`} headers={['Von–Bis','Kunde oder Projekt']}>
@@ -102,21 +116,23 @@ function ReviewDecisionRow({archive,item,state,administration,day,open,setOpen,r
         {day?.status==='unavailable' ? <p role="alert">{day.message}</p> : null}
         <button className="secondary" disabled={state.timeReviewBusy || state.adjudicationIntent!==null} onClick={retryDay}>Tageszeiten erneut laden</button>
       </>}
-    </section>
+    </section>}
     {item.source==='offline_skip' ? <p className="supporting">Fehlende Zeit über „Zeit hinzufügen“ bei der Person ergänzen, danach diesen Fall mit Notiz schließen.</p> : null}
-  </div><div className="entity-actions">
-    {noteOnly ? null : <button className={open&&resolution==='create_recovered_time_record'?'primary-action':'secondary'} aria-pressed={open&&resolution==='create_recovered_time_record'} disabled={state.timeReviewBusy || state.adjudicationIntent !== null} onClick={event=>choose(event,'create_recovered_time_record')}>Ende nachtragen</button>}
+  </div>{closed ? null : <div className="entity-actions">
+    {!canCreate ? null : <button className={open&&resolution==='create_recovered_time_record'?'primary-action':'secondary'} aria-pressed={open&&resolution==='create_recovered_time_record'} disabled={state.timeReviewBusy || state.adjudicationIntent !== null} onClick={event=>choose(event,'create_recovered_time_record')}>{recovery?'Zeit nachtragen':'Ende nachtragen'}</button>}
     {noteOnly ? null : <button className={open&&resolution==='adjust_existing_time_record'?'primary-action':'secondary'} aria-pressed={open&&resolution==='adjust_existing_time_record'} disabled={state.timeReviewBusy || state.adjudicationIntent !== null} onClick={event=>choose(event,'adjust_existing_time_record')}>Zeit ändern</button>}
-    <button className={open&&resolution==='no_time_record_change'?'primary-action':'secondary'} aria-pressed={open&&resolution==='no_time_record_change'} disabled={state.timeReviewBusy || state.adjudicationIntent !== null} onClick={event=>choose(event,'no_time_record_change')}>So lassen</button>
-  </div></div>
-  {open ? <div className="row-decision">
+    <button className={open&&resolution==='no_time_record_change'?'primary-action':'secondary'} aria-pressed={open&&resolution==='no_time_record_change'} disabled={state.timeReviewBusy || state.adjudicationIntent !== null} onClick={event=>choose(event,'no_time_record_change')}>{recovery?'Keine Änderung':'So lassen'}</button>
+    {recovery ? <button className="secondary" aria-pressed={open&&resolution==='completeness_unconfirmed'} disabled={state.timeReviewBusy || state.adjudicationIntent !== null} onClick={event=>choose(event,'completeness_unconfirmed')}>Vollständigkeit unbestätigt</button> : null}
+  </div>}</div>
+  {open && !closed ? <div className="row-decision">
     <p className="supporting">{resolutionLabel(resolution)}. Bitte begründen Sie Ihre Entscheidung.</p>
+    {resolution==='completeness_unconfirmed' ? <p>Sie klären diesen Fall, ohne Arbeitszeiten zu ändern. Weitere Geräte der Person können noch Erfassungen haben.</p> : null}
     {day?.status!=='ready' && resolution==='no_time_record_change' ? <p role="note">Die Tageszeiten fehlen. Sie schließen den Fall mit Ihrer Notiz, ohne Arbeitszeiten zu ändern.</p> : null}
       <RequiredForm className="form-grid" onKeyDown={advanceTimeField} onSubmit={(event) => {
         event.preventDefault();
         let canonicalStart: string | null = null;
         let canonicalStop: string | null = null;
-        if (resolution !== 'no_time_record_change') {
+        if (resolution !== 'no_time_record_change' && resolution !== 'completeness_unconfirmed') {
           if (day?.status !== 'ready') return;
           ({startedAt:canonicalStart,stoppedAt:canonicalStop}=resolveTimeFields({date,start:startedAt,end:stoppedAt,originalStart:resolution==='adjust_existing_time_record'?originalStart:null,originalEnd:resolution==='adjust_existing_time_record'?originalStop:null}));
           if (canonicalStart === null || canonicalStop === null) {
@@ -166,7 +182,7 @@ function ReviewDecisionRow({archive,item,state,administration,day,open,setOpen,r
             disabled={selection.status==='loading' || state.timeReviewBusy || state.adjudicationIntent !== null}
             onClick={()=>loadRecords(month,true)}>Weitere Arbeitszeiten laden</button> : null}
         </> : null}
-        {resolution === 'no_time_record_change' ? null : <>
+        {resolution === 'no_time_record_change' || resolution === 'completeness_unconfirmed' ? null : <>
           {timeError === null ? null : <p id={`review-time-error-${item.reviewItemId}`}
             className="field-error" role="alert">{timeError}</p>}
           <TimeFields date={date} start={startedAt} end={stoppedAt} originalStart={resolution==='adjust_existing_time_record'?originalStart:null} originalEnd={resolution==='adjust_existing_time_record'?originalStop:null}
@@ -178,14 +194,16 @@ function ReviewDecisionRow({archive,item,state,administration,day,open,setOpen,r
             disabled={state.timeReviewBusy || state.adjudicationIntent !== null}
             onChange={(event) => setReason(event.target.value)} />
         </label>
-        <button ref={prepareButton} disabled={(resolution!=='no_time_record_change' && day?.status!=='ready') || state.timeReviewBusy || state.adjudicationIntent !== null}>
+        <button ref={prepareButton} disabled={(resolution!=='no_time_record_change' && resolution!=='completeness_unconfirmed' && day?.status!=='ready') || state.timeReviewBusy || state.adjudicationIntent !== null}>
           Änderung prüfen
         </button>
       </RequiredForm>
       {state.adjudicationIntent?.reviewItem.reviewItemId !== item.reviewItemId ? null : <Confirmation
+        warning={!!recovery}
+        trigger={prepareButton.current}
         label="Entscheidung ausdrücklich bestätigen"
         title="Entscheidung speichern?"
-        confirmLabel={state.adjudicationIntent.resolution==='no_time_record_change' ? 'Abschluss bestätigen' : 'Änderung bestätigen'}
+        confirmLabel={state.adjudicationIntent.resolution==='no_time_record_change' || state.adjudicationIntent.resolution==='completeness_unconfirmed' ? 'Abschluss bestätigen' : 'Änderung bestätigen'}
         busyLabel="Wird protokolliert …"
         busy={state.timeReviewBusy}
         onConfirm={() => void administration.confirmAdjudication()}

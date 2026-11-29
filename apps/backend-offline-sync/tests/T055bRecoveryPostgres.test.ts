@@ -1,3 +1,4 @@
+import { TimeReviewCoordinator } from '@taptime/backend-time-review';
 import { execFile } from 'node:child_process';
 import { randomUUID, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -14,6 +15,7 @@ const image = 'postgres:17.10-bookworm';
 const fixture = () => Object.fromEntries(['user','binding','organization','membership','customer','tag','assignment']
   .map(key => [key,randomUUID()])) as Record<string,string>;
 const a = fixture(), b = fixture(), colleague = fixture();
+const admin = {user:randomUUID(),member:randomUUID()}, foreignAdmin={user:randomUUID(),member:randomUUID()};
 const binding = Buffer.alloc(32,11).toString('base64url');
 const verifier: AccessTokenVerifier = { async verify(token) { return { status: 'verified', identity: {
   issuer: 't055b', subject: token } }; } };
@@ -79,6 +81,11 @@ it('retains lost decisions and origins after physical disk loss, isolates actors
     await original.query('INSERT INTO taptime_server.users(id) VALUES($1)',[colleague.user]);
     await original.query('INSERT INTO taptime_server.identity_bindings(id,user_id,issuer,subject) VALUES($1,$2,$3,$4)',[colleague.binding,colleague.user,'t055b','colleague']);
     await original.query("INSERT INTO taptime_server.memberships(id,organization_id,user_id,role,created_by_user_id) VALUES($1,$2,$3,'employee',$3)",[colleague.membership,a.organization,colleague.user]);
+    for(const [token,person,org] of [['admin',admin,a.organization],['foreign-admin',foreignAdmin,b.organization]] as const){
+      await original.query('INSERT INTO taptime_server.users(id) VALUES($1)',[person.user]);
+      await original.query("INSERT INTO taptime_server.identity_bindings(id,user_id,issuer,subject) VALUES(gen_random_uuid(),$1,'t055b',$2)",[person.user,token]);
+      await original.query("INSERT INTO taptime_server.memberships(id,organization_id,user_id,role,created_by_user_id) VALUES($1,$2,$3,'administrator',$3)",[person.member,org,person.user]);
+    }
     const lease = await issue(original), otherLease = await issue(original,'b',Buffer.alloc(32,14).toString('base64url'));
     const first = command(a,lease,1,0);
     const known = await ingest(original,first);
@@ -240,6 +247,35 @@ it('retains lost decisions and origins after physical disk loss, isolates actors
     expect(await coordinator.skip({accessToken:'a',command:{...skipCommand,deviceSequence:6,
       workEventId:laterEnvelope.workEvent.id,receiptId:laterEnvelope.receipt.id}})).toEqual({status:'conflict'});
     expect.soft((await pool.query('SELECT status FROM taptime_server.time_entries WHERE user_id=$1',[a.user])).rows).toEqual([{status:'started'}]);
+    // T-055c: the physically restored cluster is reviewed through the public coordinator,
+    // not by rewriting its envelopes or the original canonical work events.
+    const review = new TimeReviewCoordinator(pool,pool,verifier);
+    const request={expectedMembershipId:admin.member,cursor:null,limit:100};
+    const listed=await review.queryReviewItemsV5({accessToken:'admin',request});
+    expect(listed.status).toBe('ready');if(listed.status!=='ready')throw Error('Recovery review unavailable');
+    const recovered=listed.value.items.filter(item=>item.source==='restore_recovery');
+    expect(recovered.map(item=>item.reviewItemId)).toContain(lostDecision.evidenceId);
+    expect(listed.value.items.find(item=>item.reviewItemId===following.workEvent.id)?.restoreReference?.operationId).toBe(operationId);
+    const foreign=await review.queryReviewItemsV5({accessToken:'foreign-admin',request:{...request,expectedMembershipId:foreignAdmin.member}});
+    expect(foreign).toMatchObject({status:'ready',value:{items:[]}});
+    const envelopeBefore=(await pool.query('SELECT id,envelope FROM taptime_server.restore_recovery_evidence ORDER BY id')).rows;
+    for(const [index,item] of recovered.entries()){
+      const command={expectedMembershipId:admin.member,commandId:randomUUID(),evidenceId:item.reviewItemId,
+        expectedEvidenceDigest:item.recovery!.evidenceDigest,resolution:{type:'no_time_record_change' as const},reason:'Nach Rücksprache vorhandene Zeit beibehalten'};
+      expect(await review.resolveRestoreReview({accessToken:'foreign-admin',request:{...command,expectedMembershipId:foreignAdmin.member}})).toEqual({status:'authority_rejected'});
+      expect(await review.resolveRestoreReview({accessToken:'admin',request:command})).toMatchObject({status:'committed',value:{idempotentRetry:false}});
+      expect(await review.resolveRestoreReview({accessToken:'admin',request:command})).toMatchObject({status:'committed',value:{idempotentRetry:true}});
+      if(index<recovered.length-1) expect(await lifecycle('SELECT taptime_server.issue_lock_screen_capability_v1($1,NULL) AS value',[timeEntryId])).toEqual({status:'unauthorized'});
+    }
+    expect((await pool.query('SELECT id,envelope FROM taptime_server.restore_recovery_evidence ORDER BY id')).rows).toEqual(envelopeBefore);
+    // Ordinary predecessor cases from the recovery period also require their existing review.
+    for(const item of listed.value.items.filter(item=>item.source!=='restore_recovery'))
+      expect(await review.adjudicateReviewItems({accessToken:'admin',request:{expectedMembershipId:admin.member,commandId:randomUUID(),reviewItemIds:[item.reviewItemId],resolution:{type:'no_time_record_change'},reason:'Belegfolge gemeinsam geprüft'}})).toMatchObject({status:'committed'});
+    expect(await lifecycle('SELECT taptime_server.issue_lock_screen_capability_v1($1,NULL) AS value',[timeEntryId])).toMatchObject({status:'issued'});
+    const eighth=command(a,lease,8,13000);
+    expect(await ingest(pool,eighth)).toMatchObject({status:'synchronized',decision:{status:'time_entry_stopped'}});
+    expect((await pool.query('SELECT status FROM taptime_server.time_entries WHERE user_id=$1',[b.user])).rows).toEqual([{status:'started'}]);
+
   } finally {
     await Promise.allSettled(pools.map(pool => pool.end()));
     for (const name of containers) await docker('rm','-f',name).catch(()=>undefined);

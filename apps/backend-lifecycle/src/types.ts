@@ -92,7 +92,10 @@ export type PersistedLifecycleDecision =
       readonly reason: BusinessEngineEscalationReason;
     };
 
+export interface RestoreReviewRequired { readonly status: 'restore_review_required'; }
+
 export type LifecycleIngestionResult =
+  | RestoreReviewRequired
   | {
       readonly status: 'synchronized';
       readonly idempotentRetry: boolean;
@@ -141,6 +144,7 @@ export type LifecycleIngestionRejectionResult =
     };
 
 export type DeferredLifecycleIngestionResult =
+  | RestoreReviewRequired
   | DurableDeferredLifecycleIngestionResult
   | NonDurableDeferredLifecycleIngestionResult
   | LifecycleIngestionConflictResult

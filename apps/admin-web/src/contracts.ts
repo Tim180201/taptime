@@ -1,3 +1,4 @@
+import type { RecoveryReview, RestoreReference } from '@taptime/time-review-contract';
 import type { MembershipPayroll, PayrollSettings } from '@taptime/administration-contract/payroll';
 import type { ReviewDay } from '@taptime/time-review-contract';
 import type { ArchiveRequests, ArchiveResponses } from '@taptime/mobile-work-contract';
@@ -111,7 +112,9 @@ export interface SafeTimeRecord {
 export interface SafeReviewItem {
   readonly employeeMembershipId: string;
   readonly reviewItemId: string;
-  readonly source: 'offline_v2' | 'server_legacy' | 'offline_skip';
+  readonly source: 'offline_v2' | 'server_legacy' | 'offline_skip' | 'restore_recovery';
+  readonly recovery?: RecoveryReview | null;
+  readonly restoreReference?: RestoreReference | null;
   readonly employeeDisplayName: string;
   readonly targetType: 'customer' | 'project' | 'general_work' | 'break';
   readonly targetId?: string | null;
@@ -144,7 +147,7 @@ export interface ReviewAdjudicationIntent {
   readonly commandId: string;
   readonly reviewItem: SafeReviewItem;
   readonly resolution: 'no_time_record_change' | 'adjust_existing_time_record'
-    | 'create_recovered_time_record';
+    | 'create_recovered_time_record' | 'completeness_unconfirmed';
   readonly timeRecord: SafeTimeRecord | null;
   readonly startedAt: string | null;
   readonly stoppedAt: string | null;

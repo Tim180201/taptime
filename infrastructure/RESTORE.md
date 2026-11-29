@@ -306,8 +306,8 @@ externen WAL-Datensatz:
   der Server die fehlende Bindung (`lease_binding_conflict`), obwohl er vorher den Start bestätigt
   hatte. Ab Migration 070 nimmt der separate Wiederaufnahme-Eingang solche unveränderten Belege
   ohne neue Buchung zur Prüfung an. Niemals eine neue Lease-ID in die erhaltene Evidenz schreiben.
-  Die erneute Übermittlung durch die App (T-055d) und der begründete Abschluss in der Web-Prüfung
-  (T-055c) fehlen noch. Ein erfolgreicher physischer Restore allein beweist deshalb weiterhin
+  Die erneute Übermittlung durch die App (T-055d) fehlt noch. Die Web-Prüfung bietet ab
+  Migration 071 begründete Abschlüsse für vorhandene Fälle. Ein erfolgreicher physischer Restore allein beweist deshalb weiterhin
   keine vollständige fachliche Wiederaufnahme dieser Telefonereignisse.
 - **Bewusster Rücksprung vor den letzten Archivstand:** Nur mit ausdrücklicher Freigabe des
   Product Owners und dokumentiertem Zielzeitpunkt. Schon vom Telefon gelöschte Ereignisse können
@@ -495,14 +495,31 @@ SHA-256 des kanonischen Umschlags (`encodeRestoreEvidenceV1`, UTF-8, sortierte O
 Der Archivbedarf wird nach dem Commit angelegt und bei exaktem Retry repariert. Archivierer und
 Monitoring lesen ihn mit. Erst `offsite_archived` für exakt diese Eingangsquittung erlaubt später
 das Löschen der Telefonkopie; eine alte Ereignisquittung ersetzt diesen Nachweis nicht.
-Eingang und Prüfbezug werden vom Server angelegt und nie überschrieben. T-055c ergänzt begründete
-Abschlüsse; bis dahin bleiben alle Eingänge offen. Vor T-016 gibt es keinen produktiven Löschweg.
-Alle drei Tabellen haben ENABLE/FORCE RLS, gebundene Eigentümer und minimale Funktionsrechte.
+Eingang und Prüfbezug werden vom Server angelegt und nie überschrieben. Ab Migration 071 legt
+nur eine berechtigte Prüfentscheidung einen unveränderlichen Abschluss in
+`restore_recovery_resolutions` an. Auch Abschlüsse werden weder geändert noch gelöscht; vor T-016
+gibt es keinen produktiven Löschweg. Alle beteiligten Tabellen haben ENABLE/FORCE RLS,
+gebundene Eigentümer und minimale Funktionsrechte.
 
-Die App bietet die Belege erst ab T-055d erneut an; T-055b allein stellt keine vollständige
-Wiederaufnahme bereit. Web-Prüfung und beaufsichtigter Abschluss folgen in T-055c. Der Umgang mit
-manueller Web-Erfassung und alten direkten Lifecycle-Routen bei offenem Fall ist im T-055b-Bericht
-als offene TL-Abgrenzung benannt; sie benutzen den Offline-Vorgängerprüfer derzeit nicht.
+Die App bietet die Belege erst ab T-055d erneut an. Nach jeder Aktivierung bittet die Verwaltung
+alle Beschäftigten, die App einmal mit Netz zu öffnen. Ein Gerät, das sich nie meldet, bleibt
+außerhalb der Wiederaufnahme (bekannter Rest T-055, P3). Es gibt keine Übersicht fehlender Geräte.
+
+Die Verwaltung arbeitet vorhandene Fälle in „Zeiten prüfen“ ab; die Standortleitung sieht ihren
+berechtigten Bereich. Verglichen werden Geräteangaben, Belegfolge und der wiederhergestellte
+Serverstand zur Erfassungszeit. „War bestätigt“ ist eine Angabe des Geräts, kein Buchungsnachweis.
+Nach Rücksprache mit der Person wählt die Verwaltung „Keine Änderung“, „Zeit ändern“ oder
+„Zeit nachtragen“ und begründet auch als Administrator jede Entscheidung. Änderungen bleiben
+als Prüfentscheidung zum Beleg nachvollziehbar; sie ersetzen keine ursprünglichen Taps.
+„Vollständigkeit unbestätigt“ schließt nur einen vorhandenen Fall ohne Zeitänderung und bleibt
+sichtbar: Dieser Fall ist geklärt, weitere Geräte der Person können noch Belege haben.
+
+Solange ein Wiederaufnahme-Fall offen bleibt, bleiben Offline-Vorgängerprüfung und Sperrbildschirm gesperrt.
+Auch manuelle Web-Erfassung, Pausenerfassung sowie direkte und verzögerte Lifecycle-Routen buchen
+für diese Person nichts. Das aktuelle Web zeigt den Prüfzustand; die Erfassung ist nicht gespeichert
+und wird nicht später nachgeholt. Alte Clients erhalten einen wiederholbaren Fehler. Nach dem letzten Abschluss sind diese
+Wiederaufnahme-Sperren aufgehoben; andere offene Prüffälle gelten weiterhin. Normale Prüffälle mit
+Restore-Bezug werden ausdrücklich als „nach Wiederherstellung“ angezeigt.
 
 Verifier und Aktivator kommen gemeinsam mit dem normalen Operations-Deploy auf den Server;
 ein vorgeschalteter Konsolentausch des Deploy-Controllers ist für T-055a nicht erforderlich.

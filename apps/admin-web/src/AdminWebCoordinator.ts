@@ -1,3 +1,4 @@
+import type { RestoreReviewResolution } from '@taptime/time-review-contract';
 import { isPersonnelNumber, isWorkWageType, type MembershipPayroll, type PayrollSettings } from '@taptime/administration-contract/payroll';
 import type { PayrollReadResult } from './contracts';
 import { parseReviewDaysResponse, REVIEW_DAYS_MAXIMUM_CASES, type ReviewDay, type ReviewDaysRequest } from '@taptime/time-review-contract';
@@ -2149,7 +2150,8 @@ export class AdminWebCoordinator implements AdminWebCapability {
     const current = this.state;
     if (current.status !== 'ready' || current.timeReviewBusy || !isTimeReviewRole(current.role) || !current.availableSections.includes('review_items')) return;
     const reviewItem = current.reviewItems.find((candidate) => candidate.reviewItemId === reviewItemId);
-    if ((reviewItem?.targetType === 'break' || reviewItem?.source === 'offline_skip') && resolution !== 'no_time_record_change') {
+    if (reviewItem?.recovery?.state === 'completeness_unconfirmed' || resolution === 'completeness_unconfirmed' && reviewItem?.source !== 'restore_recovery'
+      || reviewItem?.source !== 'restore_recovery' && (reviewItem?.targetType === 'break' || reviewItem?.source === 'offline_skip') && resolution !== 'no_time_record_change') {
       this.setState({...current, adjudicationIntent: null, notice: {kind: 'error',
         text: 'Dieser Prüffall kann nur mit einer Begründung ohne Arbeitszeitänderung geschlossen werden.'}});
       return;
@@ -2163,9 +2165,10 @@ export class AdminWebCoordinator implements AdminWebCapability {
         text: 'Wählen Sie eine abgeschlossene Arbeitszeit dieser Person. Laden Sie die Auswahl bei Bedarf erneut.'}});
       return;
     }
-    const noChangeIsValid = resolution === 'no_time_record_change'
+    const noChangeIsValid = (resolution === 'no_time_record_change' || resolution === 'completeness_unconfirmed')
       && timeRecordId === null && startedAt === null && stoppedAt === null;
     const recoveredIsValid = resolution === 'create_recovered_time_record'
+      && (reviewItem?.source !== 'restore_recovery' || reviewItem.targetType !== 'break' && !!reviewItem.targetId)
       && timeRecordId === null && startedAt !== null && stoppedAt !== null
       && isClosedInterval(startedAt, stoppedAt, this.now());
     const adjustmentIsValid = resolution === 'adjust_existing_time_record'
@@ -2210,10 +2213,13 @@ export class AdminWebCoordinator implements AdminWebCapability {
     this.setState({ ...current, invitation: null, timeReviewBusy: true, notice: null });
     let result;
     try {
-      result = await this.auth.withAccessToken((token) => this.api.adjudicateReviewItem(
-        token, membershipId, intent.commandId, intent.reviewItem.reviewItemId,
-        resolution, intent.reason,
-      ));
+      result = await this.auth.withAccessToken((token) => intent.reviewItem.source === 'restore_recovery'
+        ? this.api.resolveRestoreReview && intent.reviewItem.recovery
+          ? this.api.resolveRestoreReview(token, {expectedMembershipId: membershipId, commandId: intent.commandId,
+            evidenceId: intent.reviewItem.reviewItemId, expectedEvidenceDigest: intent.reviewItem.recovery.evidenceDigest,
+            resolution, reason: intent.reason})
+          : Promise.resolve({status: 'unreachable' as const})
+        : this.api.adjudicateReviewItem(token, membershipId, intent.commandId, intent.reviewItem.reviewItemId, resolution, intent.reason));
     } catch {
       result = { status: 'unreachable' as const };
     }
@@ -3252,8 +3258,8 @@ function isClosedInterval(startedAt: string, stoppedAt: string, now: number): bo
     && timeIntervalError(startedAt,stoppedAt,now) === null;
 }
 
-function buildResolution(intent: ReviewAdjudicationIntent): object | null {
-  if (intent.resolution === 'no_time_record_change') return Object.freeze({ type: intent.resolution });
+function buildResolution(intent: ReviewAdjudicationIntent): RestoreReviewResolution | null {
+  if (intent.resolution === 'no_time_record_change' || intent.resolution === 'completeness_unconfirmed') return Object.freeze({ type: intent.resolution });
   if (intent.startedAt === null || intent.stoppedAt === null) return null;
   if (intent.resolution === 'create_recovered_time_record') {
     return Object.freeze({

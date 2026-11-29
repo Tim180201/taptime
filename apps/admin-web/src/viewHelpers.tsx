@@ -4,7 +4,9 @@ import type { Notice } from './contracts';
 import { useEffect,useRef,type MouseEvent as ReactMouseEvent,type RefObject } from 'react';
 import type { AdminRoute } from './navigation';
 /** TL wording from 15.10.2026; optional clauses use only facts in the response. */
-export function reviewReasonLabel(value: string, facts: Partial<Pick<import('./contracts').SafeReviewItem,'employeeDisplayName'|'occurredAt'|'targetDisplayName'>> = {}): string {
+export function reviewReasonLabel(value: string, facts: Partial<Pick<import('./contracts').SafeReviewItem,'employeeDisplayName'|'occurredAt'|'targetDisplayName'|'restoreReference'|'source'>> = {}): string {
+  if (facts.source === 'restore_recovery') return value === 'decision_lost' ? 'Bestätigte Erfassung nach Wiederherstellung verloren.' : 'Beleg zur ursprünglichen Erfassung nach Wiederherstellung fehlt.';
+  if (facts.restoreReference) return 'Erfassung nach Wiederherstellung zur Prüfung vorgelegt. Gleichen Sie die Angaben mit den vorhandenen Zeiten ab.';
   const name=facts.employeeDisplayName?.trim(), target=facts.targetDisplayName?.trim();
   const instant=facts.occurredAt ? new Date(facts.occurredAt) : null;
   const valid=instant && Number.isFinite(instant.getTime());
@@ -49,6 +51,7 @@ export function reviewReasonLabel(value: string, facts: Partial<Pick<import('./c
 }
 
 export function resolutionLabel(value: string): string {
+  if (value === 'completeness_unconfirmed') return 'Vollständigkeit unbestätigt';
   if (value === 'no_time_record_change') return 'Ohne Zeitänderung schließen';
   if (value === 'create_recovered_time_record') return 'Fehlende Arbeitszeit ergänzen';
   return 'Vorhandene Arbeitszeit ändern';

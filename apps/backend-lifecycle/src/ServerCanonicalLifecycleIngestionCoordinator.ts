@@ -341,6 +341,12 @@ export class ServerCanonicalLifecycleIngestionCoordinator {
         );
       }
 
+      if ((await query<{ blocked: boolean }>(client, 'SELECT taptime_server.has_open_restore_recovery_v1() AS blocked')).rows[0]?.blocked === true) {
+        await rollback(client);
+        transactionOpen = false;
+        return { status: 'restore_review_required' };
+      }
+
       if (policy === 'defer_only') {
         if (!configurationIsCurrentlyActive(configuration)) {
           await rollback(client);
