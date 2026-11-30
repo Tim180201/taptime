@@ -1008,6 +1008,12 @@ button.warning-action.primary-action { background: var(--color-notice); color: v
     --color-action: var(--brand-light);
     --color-on-action: var(--brand-light-ink);
   }
+  /* Both header backgrounds stay dark in every theme. */
+  .app-shell[data-branded] :is(.top-band, .mobile-top) {
+    --color-accent: var(--brand-dark);
+    --color-action: var(--brand-dark);
+    --color-on-action: var(--brand-dark-ink);
+  }
   .tenant-brand img { display: block; width: auto; height: auto; max-width: min(24vw, 9rem); max-height: 2.25rem; object-fit: contain; }
   .top-band .tenant-brand small, .mobile-top .tenant-brand small { display: inline; color: var(--color-band-text-muted); }
 }

@@ -71,6 +71,7 @@ layoutTest('admin-web', 'T149a brand colors, logo bounds, accessibility and sign
       const header = page.locator(width===360 ? '.mobile-top' : '.top-band');
       const logo = header.getByRole('img', {name:'Beispiel Gebäudereinigung'});
       await logo.waitFor();
+      await page.locator('.metric-grid').waitFor();
       await logo.evaluate(image => image.decode());
       assert.equal(await header.getByText('von Taptura').isVisible(),true);
       const bounds = await logo.boundingBox(), band = await header.boundingBox();
@@ -81,6 +82,12 @@ layoutTest('admin-web', 'T149a brand colors, logo bounds, accessibility and sign
         const colors = await shell.evaluate(el => ['--color-accent','--color-action','--color-on-action','--color-running'].map(name => getComputedStyle(el).getPropertyValue(name).trim()));
         assert.deepEqual(colors.slice(0,3),[accent,accent,ink]);
         assert.notEqual(colors[3],accent);
+        if (width===1440) {
+          const signOut = header.getByRole('button',{name:'Abmelden'});
+          await signOut.hover();
+          assert.equal(await signOut.evaluate(el=>getComputedStyle(el).color),'rgb(198, 223, 255)');
+          await page.mouse.move(0,0);
+        }
         const {geometry,axe} = await measure(page);
         assert.deepEqual(geometry,[]); assert.deepEqual(axe,[]);
       }
