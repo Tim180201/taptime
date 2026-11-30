@@ -282,6 +282,7 @@ export interface BackendApiDependencies {
   readonly timeSupplement?: Pick<import('@taptime/backend-time-review').TimeSupplementCoordinator, 'execute'>;
   readonly healthCheck?: () => Promise<void>;
   readonly sessionAuthority: SessionAuthorityResolver;
+  readonly brandingReader?: (session: { organizationId:string; userId:string; membershipId:string }) => Promise<import('@taptime/core').BrandingResponse|null>;
   readonly restoreRecoveryReader?: (session: { readonly organizationId: string; readonly userId: string; readonly membershipId: string }) => Promise<import('@taptime/offline-sync-contract').RestoreRecoveryStateV1>;
   readonly recordMembershipSignIn?: (session: { readonly organizationId: string; readonly userId: string; readonly membershipId: string }) => Promise<void>;
   readonly administrationSessionAuthority?: AdministrationSessionAuthorityResolver;
@@ -302,6 +303,7 @@ export interface BackendApiDependencies {
 }
 
 export type BackendApiRoute =
+  | 'branding'
   | 'lock_screen_capability' | 'lock_screen_action'
   | 'admin_target_assignment_change'
   | 'admin_target_assignment_query'

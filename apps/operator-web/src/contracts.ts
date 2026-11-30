@@ -1,4 +1,5 @@
 import { OperatorError } from "./OperatorError";
+export const OPERATOR_BRANDING_ACCEPT = 'application/vnd.taptime.operator.v5+json';
 export const OPERATOR_WORK_MODE_ACCEPT = 'application/vnd.taptime.operator.v4+json';
 export const OPERATOR_PACKAGE_ACCEPT = 'application/vnd.taptime.operator.v2+json';
 export const OPERATOR_NAMED_ADMIN_ACCEPT = 'application/vnd.taptime.operator.v3+json';
@@ -11,6 +12,7 @@ export interface PackageUsage {
   previous_month_peak: number;
 }
 export interface Organization {
+  branding_set?: boolean;
   work_mode_enabled?: boolean;
   package_usage?: PackageUsage;
   organization_id: string;
@@ -39,6 +41,7 @@ export interface Overview {
   };
 }
 export interface AuditEvent {
+  branding_change?: Record<'light'|'dark',{accent:string;sha256:string}> | null;
   package_size_before?: number | null;
   package_size_after?: number | null;
   id: string;
@@ -226,4 +229,34 @@ export function overviewResultV3(v: Record<string,unknown>): Overview {
   });
   overviewResultV2({...v, organizations});
   return v as unknown as Overview;
+}
+
+export function overviewResultV4(v: Record<string,unknown>): Overview {
+  if (!Array.isArray(v.organizations)) invalid();
+  const organizations = v.organizations.map(value => {
+    const {branding_set, ...row} = object(value);
+    if (typeof branding_set !== 'boolean') invalid();
+    return row;
+  });
+  overviewResultV3({...v,organizations});
+  return v as unknown as Overview;
+}
+export function auditResultV3(v: Record<string,unknown>): Audit {
+  if (!Array.isArray(v.events)) invalid();
+  const events = v.events.map(value => {
+    const {branding_change, ...row} = object(value);
+    if (branding_change !== null) {
+      const change = object(branding_change);
+      fields(change,['light','dark']);
+      for (const theme of ['light','dark']) {
+        const item = object(change[theme]);
+        fields(item,['accent','sha256']);
+        if (typeof item.accent!=='string' || !/^#[0-9A-F]{6}$/.test(item.accent) ||
+            typeof item.sha256!=='string' || !/^[0-9a-f]{64}$/.test(item.sha256)) invalid();
+      }
+    }
+    return row;
+  });
+  auditResultV2({...v,events});
+  return v as unknown as Audit;
 }

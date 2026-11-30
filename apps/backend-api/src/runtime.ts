@@ -1,4 +1,5 @@
 import { LockScreenCoordinator } from './LockScreenCoordinator.js';
+import { readBranding } from './BrandingReader.js';
 import { readRestoreRecovery } from './RestoreRecoveryReader.js';
 import { OperatorCoordinator } from './OperatorCoordinator.js';
 import { AdministrationStopCoordinator, TimeSupplementCoordinator, TimeVoidCoordinator } from '@taptime/backend-time-review';
@@ -215,6 +216,7 @@ export function createBackendApiRuntime(
       healthCheck: async () => {
         await healthPool.query('SELECT 1');
       },
+      brandingReader: session => readBranding(sessionPool, session),
       restoreRecoveryReader: session => readRestoreRecovery(sessionPool, session),
       recordMembershipSignIn: session => sessionMembershipResolver.recordSignIn(session),
       sessionAuthority: new B4SessionAuthorityResolver(

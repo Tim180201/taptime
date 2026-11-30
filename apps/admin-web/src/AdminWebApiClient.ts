@@ -1,3 +1,4 @@
+import { BRANDING_MAX_BYTES, parseBrandingResponse, type BrandingResponse } from '@taptime/core';
 import { WORK_MODE_ACCEPT } from '@taptime/mobile-work-contract';
 import type {WorkMode} from '@taptime/core';
 import { isPersonnelNumber, isWorkWageType, type MembershipPayroll, type PayrollSettings } from '@taptime/administration-contract/payroll';
@@ -108,6 +109,7 @@ export type ApiResult<Value> =
     };
 
 export interface AdminWebApiPort {
+  branding?(token: string): Promise<ApiResult<BrandingResponse>>;
   queryReviewDays?(token: string, request: ReviewDaysRequest): Promise<ApiResult<ReviewDaysResponse>>;
   queryArchive?<K extends ArchiveKind>(token: string, kind: K, request: ArchiveRequests[K]): Promise<ApiResult<ArchiveResponses[K]>>;
   quotaAlerts?(token:string,request:QuotaAlertsQueryRequest):Promise<ApiResult<QuotaAlertsQueryResponse>>;
@@ -410,6 +412,10 @@ export class AdminWebApiClient implements AdminWebApiPort {
       isRecord(value) && exact(value, ['status']) && value.status === 'succeeded' ? true : null
     ));
   }
+  branding(token: string): Promise<ApiResult<BrandingResponse>> {
+    return this.request('/v1/branding',token,'GET',undefined,parseBrandingResponse,false,false,false,BRANDING_MAX_BYTES);
+  }
+
   async session(token: string): Promise<ApiResult<Session>> {
     return this.request(
       '/v2/session', token, 'GET', undefined, parseSession,
@@ -862,7 +868,10 @@ export class AdminWebApiClient implements AdminWebApiPort {
   ): Promise<ApiResult<Value>> {
     const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), 10_000);
     try {
-      const response = await this.fetchRequest(path, { method, headers: { Accept: ['/v1/mobile/own-time/query','/v2/administration/time-records/query','/v2/administration/managed-person-time','/v2/administration/review-days/query','/v1/customers/hours/person-days','/v2/customers/hours/detail'].includes(path) ? WORK_MODE_ACCEPT : path === '/v2/session' ? WEB_SESSION_V3 : path === '/v1/administration/managed-active-summary' ? (body && 'search' in body ? MANAGED_PEOPLE_ACCEPT_V6 : body && 'fromInclusive' in body ? MANAGED_PEOPLE_ACCEPT_V5 : MANAGED_PEOPLE_ACCEPT_V4) : path === '/v1/mobile/own-time/query' ? TIME_CALENDAR_ACCEPT_V2 : path === '/v1/administration/managed-person-time' ? TIME_CALENDAR_ACCEPT : path === '/v2/lifecycle-events/manual' || path === '/v1/lifecycle-events/manual' || path === '/v1/lifecycle-events/manual-break' ? RECOVERY_LIFECYCLE_ACCEPT : path === '/v2/administration/time-records/query' ? TIME_DETAILS_ACCEPT : 'application/json', Authorization: `Bearer ${token}`, 'Cache-Control': 'no-store', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', credentials: 'omit', redirect: 'manual', signal: controller.signal });
+      // The browser revalidates this private response for the same Authorization header.
+      // A 304 supplies the previously validated representation to fetch.
+      const cache = path === '/v1/branding' ? 'no-cache' : 'no-store';
+      const response = await this.fetchRequest(path, { method, headers: { Accept: ['/v1/mobile/own-time/query','/v2/administration/time-records/query','/v2/administration/managed-person-time','/v2/administration/review-days/query','/v1/customers/hours/person-days','/v2/customers/hours/detail'].includes(path) ? WORK_MODE_ACCEPT : path === '/v2/session' ? WEB_SESSION_V3 : path === '/v1/administration/managed-active-summary' ? (body && 'search' in body ? MANAGED_PEOPLE_ACCEPT_V6 : body && 'fromInclusive' in body ? MANAGED_PEOPLE_ACCEPT_V5 : MANAGED_PEOPLE_ACCEPT_V4) : path === '/v1/mobile/own-time/query' ? TIME_CALENDAR_ACCEPT_V2 : path === '/v1/administration/managed-person-time' ? TIME_CALENDAR_ACCEPT : path === '/v2/lifecycle-events/manual' || path === '/v1/lifecycle-events/manual' || path === '/v1/lifecycle-events/manual-break' ? RECOVERY_LIFECYCLE_ACCEPT : path === '/v2/administration/time-records/query' ? TIME_DETAILS_ACCEPT : 'application/json', Authorization: `Bearer ${token}`, 'Cache-Control': cache, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, cache, credentials: 'omit', redirect: 'manual', signal: controller.signal });
       if (exposeLocationScopeError && response.status === 403) {
         if (
           response.redirected

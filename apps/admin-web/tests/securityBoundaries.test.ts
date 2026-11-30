@@ -70,7 +70,9 @@ describe('C3D Admin Web security boundaries', () => {
     expect(styles).toContain('@expo-google-fonts/manrope/400Regular/Manrope_400Regular.ttf');
     expect(JSON.parse(packageJson).dependencies['@expo-google-fonts/manrope']).toBe('^0.4.2');
     expect(app).toContain("className: 'section-icon'");
-    expect(app).not.toMatch(/<img|<use|href=.*\.svg|https?:\/\//i);
+    // Tenant logos are the sole raster in the shell. Navigation remains inline SVG.
+    expect(app.match(/<img[^>]+>/g)).toEqual(["<img src={'data:image/png;base64,' + brand.dark.logo} alt={organizationName}/>"]);
+    expect(app).not.toMatch(/<use|href=.*\.svg|https?:\/\//i);
     expect(styles).toMatch(/@media print \{[\s\S]*color: var\(--color-print-text\) !important;/);
     expect(styles).toMatch(/@media print \{[\s\S]*background: var\(--color-print-ground\) !important;/);
     expect(styles).toMatch(/@media print \{[\s\S]*background-image: none !important;/);

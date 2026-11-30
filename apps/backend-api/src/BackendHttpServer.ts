@@ -1,3 +1,4 @@
+import { BRANDING_MAX_BYTES, BRANDING_ERRORS } from '@taptime/core';
 import { WORK_MODE_ACCEPT } from '@taptime/mobile-work-contract';
 import {validateManualLifecycleRequestV2, isBackfillTimeRequestV2} from '@taptime/mobile-work-contract';
 import {validateTimeRecordCorrectionRequestV2, parseRestoreReviewRequestV2} from '@taptime/time-review-contract';
@@ -19,9 +20,9 @@ import {isVoidTimeRequest,isVoidedTimeQuery} from '@taptime/mobile-work-contract
 import { isCustomerHoursRequest, isSetCustomerQuotaRequest } from '@taptime/mobile-work-contract';
 import { isOrganizationPausedError } from '@taptime/backend-identity';
 import { isBackfillTargetQueryRequest, isAdministrationStopRequest, TIME_CALENDAR_ACCEPT_V2, TIME_CALENDAR_ACCEPT, TIME_DETAILS_ACCEPT, TIME_DETAILS_ACCEPT_V3, isBackfillTimeRequest, isCommentTimeRequest } from '@taptime/mobile-work-contract';
-import { OPERATOR_WORK_MODE_ACCEPT, OPERATOR_PACKAGE_ACCEPT, OPERATOR_NAMED_ADMIN_ACCEPT } from './OperatorCoordinator.js';
+import { OPERATOR_BRANDING_ACCEPT, OPERATOR_WORK_MODE_ACCEPT, OPERATOR_PACKAGE_ACCEPT, OPERATOR_NAMED_ADMIN_ACCEPT } from './OperatorCoordinator.js';
 import { MANAGED_PEOPLE_ACCEPT_V5, isManagedActiveSummaryRequestV5, MANAGED_PEOPLE_ACCEPT_V4, MANAGED_PEOPLE_ACCEPT_V3, MANAGED_PEOPLE_ACCEPT_V2, isManagedPersonTimeRequest, isManagedActiveSummaryRequest } from '@taptime/administration-contract/managed-people';
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { isIP } from 'node:net';
 import { TextDecoder } from 'node:util';
@@ -132,6 +133,8 @@ export const BACKEND_HTTP_ROUTES = Object.freeze({
   '/v1/operator/session': 'operator_session',
   '/v1/operator/overview': 'operator_overview',
   '/v1/operator/organizations/create': 'operator_create',
+  '/v1/branding': 'branding',
+  '/v1/operator/organizations/branding': 'operator_branding',
   '/v1/operator/organizations/work-mode': 'operator_work_mode',
   '/v1/operator/organizations/package': 'operator_package',
   '/v1/operator/organizations/status': 'operator_status',
@@ -433,7 +436,7 @@ async function handleRequest(
   }
   options = optionsWithDiagnosticRoute(options, route);
 
-  const expectedMethod = route === 'health' || route === 'operator_session' || route === 'session' || route === 'session_v2' || route === 'restore_recovery'
+  const expectedMethod = route === 'health' || route === 'operator_session' || route === 'session' || route === 'session_v2' || route === 'branding' || route === 'restore_recovery'
     ? 'GET'
     : 'POST';
   if (request.method !== expectedMethod) {
@@ -478,14 +481,13 @@ async function handleRequest(
     return;
   }
 
-  if ((route === 'health' || route === 'operator_session' || route === 'session' || route === 'session_v2' || route === 'restore_recovery')
-    && requestHasBody(request)) {
+  const bodyLimit = route === 'operator_branding' ? BRANDING_MAX_BYTES : MAX_BODY_BYTES;
+  if (expectedMethod === 'GET' && requestHasBody(request)) {
     request.resume();
     respondError(response, 400, 'invalid_request');
     return;
   }
-  if (route !== 'health' && route !== 'operator_session' && route !== 'session' && route !== 'session_v2' && route !== 'restore_recovery'
-    && !hasValidJsonBodyHeaders(request)) {
+  if (expectedMethod === 'POST' && !hasValidJsonBodyHeaders(request, bodyLimit)) {
     response.setHeader('Connection', 'close');
     request.resume();
     respondError(response, 400, 'invalid_request');
@@ -511,6 +513,21 @@ async function handleRequest(
   // Uniform gate also covers legacy routes that reject their payload before resolving authority.
   // Each operation still resolves/locks its own authority inside its database transaction.
   if (!route.startsWith('operator_') && route !== 'lock_screen_action') await dependencies.checkTenantAccess?.(accessToken);
+  if (route === 'branding') {
+    const resolved = await withTimeout(dependencies.sessionAuthority.resolve(accessToken), timeoutMilliseconds);
+    if (resolved.status === 'rejected') { respondError(response,401,'unauthorized'); return; }
+    if (!dependencies.brandingReader) { respondError(response,503,'service_unavailable'); return; }
+    const brand = await withTimeout(dependencies.brandingReader(resolved.session),timeoutMilliseconds);
+    if (!brand) { respondError(response,403,'forbidden'); return; }
+    const etag = '"' + createHash('sha256').update(JSON.stringify(brand)).digest('base64url') + '"';
+    response.setHeader('ETag',etag);
+    response.setHeader('Vary','Authorization');
+    response.setHeader('Cache-Control','private, no-cache');
+    const matching = request.headers['if-none-match']?.split(',').map(value => value.trim().replace(/^W\//,''));
+    if (matching?.includes(etag) || matching?.includes('*')) { response.writeHead(304); response.end(); return; }
+    respondJson(response,200,brand,BRANDING_MAX_BYTES);
+    return;
+  }
   if (route === 'restore_recovery') {
     const resolution = await withTimeout(dependencies.sessionAuthority.resolve(accessToken), timeoutMilliseconds);
     if (resolution.status === 'rejected') { respondError(response, 401, 'unauthorized'); return; }
@@ -554,7 +571,7 @@ async function handleRequest(
 
   let body: unknown;
   try {
-    body = parseJson(await readBoundedBody(request));
+    body = parseJson(await readBoundedBody(request, bodyLimit));
   } catch {
     if (!response.destroyed) {
       response.setHeader('Connection', 'close');
@@ -593,8 +610,14 @@ async function handleRequest(
 
   if (route.startsWith('operator_')) {
     response.setHeader('Vary','Accept');
-    const result = await dependencies.operator!.execute(accessToken,route.slice(9) as import('./OperatorCoordinator.js').OperatorAction,body,[OPERATOR_PACKAGE_ACCEPT,OPERATOR_NAMED_ADMIN_ACCEPT,OPERATOR_WORK_MODE_ACCEPT].includes(request.headers.accept ?? ''),[OPERATOR_NAMED_ADMIN_ACCEPT,OPERATOR_WORK_MODE_ACCEPT].includes(request.headers.accept ?? ''),...(request.headers.accept === OPERATOR_WORK_MODE_ACCEPT ? [true] as const : []));
-    respondOperatorResult(response,result); return;
+    const accept = request.headers.accept ?? '';
+    const branding = accept === OPERATOR_BRANDING_ACCEPT;
+    const workMode = branding || accept === OPERATOR_WORK_MODE_ACCEPT;
+    const namedAdmin = workMode || accept === OPERATOR_NAMED_ADMIN_ACCEPT;
+    const result = await dependencies.operator!.execute(accessToken,route.slice(9) as import('./OperatorCoordinator.js').OperatorAction,
+      body,namedAdmin || accept === OPERATOR_PACKAGE_ACCEPT,namedAdmin,...(branding ? [true,true] as const : workMode ? [true] as const : []));
+    const largeProjection = branding && (route === 'operator_audit' || route === 'operator_overview');
+    respondOperatorResult(response,result,largeProjection ? BRANDING_MAX_BYTES : undefined); return;
   }
 
   if (route === 'administration_stop') {
@@ -3244,7 +3267,7 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
     case 'health':
       return null;
     case 'operator_session': case 'operator_overview': case 'operator_create':
-    case 'operator_work_mode': case 'operator_package': case 'operator_status': case 'operator_audit': case 'operator_health':
+    case 'operator_branding': case 'operator_work_mode': case 'operator_package': case 'operator_status': case 'operator_audit': case 'operator_health':
       return 'operator_failed';
     case 'admin_tag_inspect': case 'admin_tag_inspect_v2': case 'admin_tag_remove': case 'admin_tag_reuse':
     case 'admin_customer_manage':
@@ -3318,7 +3341,7 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
       return 'employee_enrollment_failed';
     case 'session':
     case 'session_v2':
-    case 'restore_recovery':
+    case 'branding': case 'restore_recovery':
       return 'session_resolution_failed';
     case 'scan_context':
     case 'scan_context_v2':
@@ -3447,7 +3470,7 @@ function hasForbiddenSharedHeader(request: IncomingMessage): boolean {
     || rawHeaderValues(request, 'cookie').length > 0;
 }
 
-function hasValidJsonBodyHeaders(request: IncomingMessage): boolean {
+function hasValidJsonBodyHeaders(request: IncomingMessage, limit: number): boolean {
   const contentTypes = rawHeaderValues(request, 'content-type');
   if (contentTypes.length !== 1 || contentTypes[0]!.toLowerCase() !== 'application/json') {
     return false;
@@ -3467,7 +3490,7 @@ function hasValidJsonBodyHeaders(request: IncomingMessage): boolean {
       return false;
     }
     const size = Number(value);
-    return Number.isSafeInteger(size) && size <= MAX_BODY_BYTES;
+    return Number.isSafeInteger(size) && size <= limit;
   }
   return transferEncodings.length === 0
     || transferEncodings[0]!.toLowerCase() === 'chunked';
@@ -3595,7 +3618,7 @@ function expectedMembershipHeader(
   }
 }
 
-async function readBoundedBody(request: IncomingMessage): Promise<Buffer> {
+async function readBoundedBody(request: IncomingMessage, limit: number): Promise<Buffer> {
   return new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
     let bytes = 0;
@@ -3619,7 +3642,7 @@ async function readBoundedBody(request: IncomingMessage): Promise<Buffer> {
     const onData = (chunk: Buffer | string): void => {
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       bytes += buffer.length;
-      if (bytes > MAX_BODY_BYTES) {
+      if (bytes > limit) {
         fail();
         return;
       }
@@ -4520,13 +4543,13 @@ function negotiatedLifecycleResult<T>(value: T, includeTimeDetails: boolean, inc
   return map(value) as T;
 }
 
-function respondOperatorResult(response: ServerResponse, result: Record<string,unknown> & {status:string}): void {
+function respondOperatorResult(response: ServerResponse, result: Record<string,unknown> & {status:string}, maximumBytes?:number): void {
   if (['active','succeeded'].includes(result.status) || (result.status==='mfa_required' && result.aal==='aal1')) {
-    respondJson(response,200,result); return;
+    respondJson(response,200,result,maximumBytes); return;
   }
   const status = result.status==='unauthorized'?401 : ['forbidden','mfa_required'].includes(result.status)?403
     : result.status==='not_found'?404 : ['conflict','command_id_conflict','identity_unavailable','email_unavailable'].includes(result.status)?409
-    : result.status==='invitation_rate_limited'?429 : ['invalid_request','invalid_email'].includes(result.status)?400:503;
+    : result.status==='invitation_rate_limited'?429 : (Object.hasOwn(BRANDING_ERRORS,result.status) || ['invalid_request','invalid_email'].includes(result.status))?400:503;
   respondJson(response,status,{error:{code:result.status}});
 }
 

@@ -567,3 +567,11 @@ th, td { min-height: 44px; }
 /* Pointer navigation keeps the heading quiet; keyboard focus stays visible. */
 :root:not([data-keyboard]) h1:focus{outline:none}
 .app .operator-mobile-navigation nav a[aria-current]{border:0}
+
+.branding-fields { min-width: 0; display: grid; gap: 1rem; border: 1px solid var(--color-line); }
+.branding-preview { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; min-height: 3.5rem; padding: .75rem; }
+.preview-light { --preview-ground: #FFFFFF; background: var(--preview-ground); }
+.preview-dark { --preview-ground: #151E1A; background: var(--preview-ground); }
+.branding-preview img { max-width: 7rem; max-height: 2.25rem; object-fit: contain; }
+.branding-preview span { padding: .4rem .75rem; border-radius: .5rem; }
+.branding-audit { overflow-wrap: anywhere; }
