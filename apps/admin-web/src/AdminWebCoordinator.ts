@@ -16,7 +16,7 @@ import { captureFeedback } from '@taptime/mobile-work-contract';
 import { normalizeCustomerNameV1 } from '@taptime/administration-contract/names';
 import {isVoidTimeRequest,loadVoidedTimePages,type VoidedTimeSelection} from '@taptime/mobile-work-contract';
 import type { Notice, MembershipNameResult, RenameMembershipResult } from './contracts';
-import type { TimeEditInput,TimeEditResult } from './timeEditing';
+import {timeEditMessages, type TimeEditInput, type TimeEditResult} from './timeEditing';
 import { isAdministrationStopRequest, isAdministrationStopResult, isBackfillTimeRequestV2,isCommentTimeRequest } from '@taptime/mobile-work-contract';
 import type { ManualBreakLifecycleRequest,ManualLifecycleRequest,MobileOwnTimeQueryResponse,SafeWorkTarget } from '@taptime/mobile-work-contract';
 import { TIME_ENTRY_EXPORT_MAXIMUM_RANGE_MILLISECONDS } from '@taptime/time-entry-export-contract';
@@ -3316,6 +3316,7 @@ function buildResolution(intent: ReviewAdjudicationIntent): RestoreReviewResolut
 }
 
 function correctionConflictNotice(code: string): string {
+  if (code === 'outside_window' || code === 'review_open' || code === 'overlap') return timeEditMessages[code];
   if (code === 'reason_required') return 'Bitte geben Sie einen Grund mit 1 bis 500 Zeichen ein.';
   if (code === 'invalid_interval') return 'Das Ende liegt in der Zukunft oder die Zeit dauert länger als 24 Stunden.';
   if (code === 'after_departure') return 'Zeiten und Prüffälle dürfen nur bis zum Austritt der Person reichen.';
@@ -3329,6 +3330,7 @@ function correctionConflictNotice(code: string): string {
 }
 
 function adjudicationConflictNotice(code: string): string {
+  if (code === 'outside_window' || code === 'review_open' || code === 'overlap') return timeEditMessages[code];
   if (code === 'invalid_interval') return 'Das Ende liegt in der Zukunft oder die Zeit dauert länger als 24 Stunden.';
   if (code === 'after_departure') return 'Zeiten und Prüffälle dürfen nur bis zum Austritt der Person reichen.';
   if (code === 'invalid_evidence') {

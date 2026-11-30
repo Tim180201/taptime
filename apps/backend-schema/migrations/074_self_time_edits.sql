@@ -177,6 +177,20 @@ BEGIN
     END IF;
   END IF;
 
+  -- Adjudication can append revisions outside the calendar commands. Enforce D-172
+  -- at the shared append too. The caller holds the person lock and checks authority.
+  IF current_setting('role',true)='taptime_time_review_writer'
+    AND NEW.actor_user_id=NEW.user_id AND current_setting('app.membership_role',true)='standortleitung' THEN
+    IF NOT taptime_server.time_edit_in_month_v1(NEW.effective_started_at)
+      OR (previous_revision.effective_started_at IS NOT NULL AND
+          NOT taptime_server.time_edit_in_month_v1(previous_revision.effective_started_at))
+      OR (NEW.revision_number=1 AND NEW.canonical_time_entry_id IS NOT NULL AND EXISTS (
+        SELECT FROM taptime_server.time_entries e WHERE e.organization_id=NEW.organization_id
+          AND e.id=NEW.canonical_time_entry_id AND NOT taptime_server.time_edit_in_month_v1(e.started_at))) THEN
+      RAISE EXCEPTION 'Self time outside current month' USING ERRCODE='TT147';
+    END IF;
+  END IF;
+
   IF NEW.canonical_time_entry_id IS NULL AND NEW.revision_number = 1 AND NEW.base_row_version <> 0 THEN
     RAISE EXCEPTION 'Recovered time record must begin at base row version zero'
       USING ERRCODE = '23514';
@@ -595,6 +609,97 @@ ALTER FUNCTION taptime_server.correct_time_record_v3(uuid,uuid,uuid,uuid,text,uu
 REVOKE ALL ON FUNCTION taptime_server.correct_time_record_v3(uuid,uuid,uuid,uuid,text,uuid,bigint,bigint,timestamptz,timestamptz,text,text,text,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION taptime_server.correct_time_record_v3(uuid,uuid,uuid,uuid,text,uuid,bigint,bigint,timestamptz,timestamptz,text,text,text,uuid) TO taptime_time_review_writer;
 
+CREATE OR REPLACE FUNCTION taptime_server.adjudicate_time_review_items_v1(
+  requested_organization_id uuid,
+  requested_actor_user_id uuid,
+  requested_membership_id uuid,
+  requested_command_id uuid,
+  requested_request_hash text,
+  requested_review_item_ids uuid[],
+  requested_resolution text,
+  requested_time_record_id uuid,
+  requested_expected_base_row_version bigint,
+  requested_expected_revision_number bigint,
+  requested_started_at timestamptz,
+  requested_stopped_at timestamptz,
+  requested_reason text
+)
+RETURNS TABLE (
+  result_status text,
+  resolution text,
+  adjudicated_review_item_ids uuid[],
+  time_record_id uuid,
+  revision_number bigint,
+  idempotent_retry boolean
+)
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = pg_catalog
+AS $adjudication$
+DECLARE
+  skipped taptime_server.offline_skipped_sequences%ROWTYPE;
+  closed taptime_server.offline_skip_resolutions%ROWTYPE;
+BEGIN
+  IF requested_resolution IS DISTINCT FROM 'no_time_record_change' AND EXISTS (
+    SELECT 1 FROM taptime_server.work_events AS event
+    WHERE event.organization_id = requested_organization_id
+      AND event.id = ANY(requested_review_item_ids) AND event.subject_type = 'break'
+  ) THEN
+    RETURN QUERY SELECT 'invalid_evidence'::text, requested_resolution,
+      NULL::uuid[], NULL::uuid, NULL::bigint, false;
+    RETURN;
+  END IF;
+  SELECT * INTO skipped FROM taptime_server.offline_skipped_sequences s
+    WHERE s.organization_id=requested_organization_id AND s.work_event_id=ANY(requested_review_item_ids) LIMIT 1;
+  IF NOT FOUND THEN
+    IF EXISTS(SELECT 1 FROM taptime_server.offline_skip_resolutions r
+      WHERE r.organization_id=requested_organization_id AND r.command_id=requested_command_id) THEN
+      RETURN QUERY SELECT 'command_id_conflict'::text,requested_resolution,NULL::uuid[],NULL::uuid,NULL::bigint,false; RETURN;
+    END IF;
+    RETURN QUERY SELECT * FROM taptime_server.adjudicate_time_review_items_before_skip_v1(requested_organization_id,requested_actor_user_id,requested_membership_id,requested_command_id,
+        requested_request_hash,requested_review_item_ids,requested_resolution,requested_time_record_id,
+        requested_expected_base_row_version,requested_expected_revision_number,requested_started_at,requested_stopped_at,requested_reason); RETURN;
+  END IF;
+  IF current_setting('role',true) IS DISTINCT FROM 'taptime_time_review_writer'
+    OR requested_command_id IS NULL OR requested_request_hash IS NULL OR requested_request_hash COLLATE "C" !~ '^[0-9a-f]{64}$'
+    OR cardinality(requested_review_item_ids)<>1 OR (requested_reason IS NULL OR requested_reason !~ U&'[^\0001-\0020\007f-\00a0\1680\2000-\200f\2028-\202f\205f\2060-\206f\3000\feff]') OR char_length(btrim(requested_reason)) NOT BETWEEN 1 AND 500
+    OR requested_resolution IS DISTINCT FROM 'no_time_record_change'
+    OR requested_time_record_id IS NOT NULL OR requested_expected_base_row_version IS NOT NULL OR requested_expected_revision_number IS NOT NULL
+    OR requested_started_at IS NOT NULL OR requested_stopped_at IS NOT NULL
+    THEN RETURN QUERY SELECT 'invalid_evidence'::text,requested_resolution,NULL::uuid[],NULL::uuid,NULL::bigint,false; RETURN; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(requested_organization_id::text||chr(31)||skipped.user_id::text,0));
+  PERFORM pg_advisory_xact_lock(hashtextextended(requested_organization_id::text||chr(30)||requested_command_id::text,0));
+  IF NOT EXISTS(SELECT 1 FROM taptime_server.has_time_management_authority_v1(
+    requested_organization_id,requested_actor_user_id,requested_membership_id,skipped.user_id)) THEN
+    RETURN QUERY SELECT 'authority_rejected'::text,requested_resolution,NULL::uuid[],NULL::uuid,NULL::bigint,false; RETURN;
+  END IF;
+  SELECT * INTO closed FROM taptime_server.offline_skip_resolutions r
+    WHERE r.organization_id=requested_organization_id AND r.command_id=requested_command_id;
+  IF FOUND THEN
+    IF closed.work_event_id<>skipped.work_event_id OR closed.request_hash<>requested_request_hash
+      OR closed.actor_membership_id<>requested_membership_id THEN
+      RETURN QUERY SELECT 'command_id_conflict'::text,requested_resolution,NULL::uuid[],NULL::uuid,NULL::bigint,false; RETURN;
+    END IF;
+    RETURN QUERY SELECT 'committed'::text,closed.resolution,requested_review_item_ids,closed.time_record_id,
+      CASE WHEN closed.time_record_id IS NULL THEN NULL::bigint ELSE 1::bigint END,true; RETURN;
+  END IF;
+  IF EXISTS(SELECT 1 FROM taptime_server.offline_skip_resolutions r
+      WHERE r.organization_id=requested_organization_id AND r.work_event_id=skipped.work_event_id) THEN
+    RETURN QUERY SELECT 'conflict'::text,requested_resolution,NULL::uuid[],NULL::uuid,NULL::bigint,false; RETURN;
+  END IF;
+  IF EXISTS(SELECT 1 FROM taptime_server.time_review_command_receipts r WHERE r.organization_id=requested_organization_id AND r.command_id=requested_command_id)
+    OR EXISTS(SELECT 1 FROM taptime_server.time_supplement_command_receipts r WHERE r.organization_id=requested_organization_id AND r.command_id=requested_command_id) THEN
+    RETURN QUERY SELECT 'command_id_conflict'::text,requested_resolution,NULL::uuid[],NULL::uuid,NULL::bigint,false; RETURN;
+  END IF;
+  INSERT INTO taptime_server.offline_skip_resolutions(organization_id,work_event_id,actor_user_id,actor_membership_id,
+    command_id,request_hash,reason,resolution,time_record_id) VALUES(requested_organization_id,skipped.work_event_id,
+    requested_actor_user_id,requested_membership_id,requested_command_id,requested_request_hash,requested_reason,requested_resolution,NULL);
+  RETURN QUERY SELECT 'committed'::text,requested_resolution,requested_review_item_ids,NULL::uuid,NULL::bigint,false;
+EXCEPTION WHEN SQLSTATE 'TT147' THEN
+  RETURN QUERY SELECT 'outside_window'::text,requested_resolution,NULL::uuid[],NULL::uuid,NULL::bigint,false;
+END $adjudication$;
+
 CREATE OR REPLACE FUNCTION taptime_server.resolve_restore_review_v1(request jsonb) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $resolve$
 DECLARE
@@ -684,6 +789,8 @@ BEGIN
         'timeRecordId',resulting_id,'revisionNumber',resulting_revision,'reason',request->>'reason'));
   RETURN jsonb_build_object('status','committed','evidenceId',e.id,'resolution',kind,'timeRecordId',resulting_id,
     'revisionNumber',resulting_revision,'idempotentRetry',false);
+EXCEPTION WHEN SQLSTATE 'TT147' THEN
+  RETURN jsonb_build_object('status','outside_window');
 END $resolve$;
 
 CREATE OR REPLACE FUNCTION taptime_server.resolve_restore_review_v2(request jsonb) RETURNS jsonb
@@ -775,6 +882,8 @@ BEGIN
         'timeRecordId',resulting_id,'revisionNumber',resulting_revision,'reason',request->>'reason'));
   RETURN jsonb_build_object('status','committed','evidenceId',e.id,'resolution',kind,'timeRecordId',resulting_id,
     'revisionNumber',resulting_revision,'idempotentRetry',false);
+EXCEPTION WHEN SQLSTATE 'TT147' THEN
+  RETURN jsonb_build_object('status','outside_window');
 END $resolve$;
 
 CREATE OR REPLACE FUNCTION taptime_server.void_time_record_v1(request jsonb)
@@ -916,7 +1025,9 @@ BEGIN
     OR page_limit IS NULL OR page_limit NOT BETWEEN 1 AND 51 OR (after_at IS NULL)<>(after_id IS NULL)
     THEN RETURN; END IF;
   RETURN QUERY
-  WITH changes AS (
+  WITH scope AS MATERIALIZED (
+    SELECT scope_kind,location_id FROM taptime_server.has_time_management_authority_v1(org,actor,member,NULL)
+  ), changes AS (
     SELECT r.command_id,r.created_at,r.user_id,r.time_record_id,r.revision_number,
       CASE WHEN r.revision_number=1 AND o.origin='backfilled' THEN 'backfill' ELSE 'correct' END AS action
     FROM taptime_server.time_record_revisions r
@@ -937,7 +1048,8 @@ BEGIN
   ), page AS MATERIALIZED (
     SELECT c.*,coalesce(nullif(m.display_name,''),'Unbenannte Person') AS display_name
     FROM changes c JOIN taptime_server.memberships m ON m.organization_id=org AND m.user_id=c.user_id
-    WHERE EXISTS (SELECT FROM taptime_server.has_time_management_authority_v1(org,actor,member,c.user_id))
+    WHERE EXISTS (SELECT FROM scope s WHERE s.scope_kind='organization' OR
+      (s.scope_kind='location' AND s.location_id=taptime_server.membership_management_home_v1(org,m.id)))
       AND (after_at IS NULL OR (c.created_at,c.command_id)<(after_at,after_id))
     ORDER BY c.created_at DESC,c.command_id DESC LIMIT page_limit
   )

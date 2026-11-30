@@ -244,6 +244,7 @@ export class TimeReviewCoordinator implements TimeReviewPort {
         if (typeof row === 'object' && row !== null && 'status' in row) {
           switch (row.status) {
             case 'authority_rejected': case 'after_departure': case 'conflict': case 'command_id_conflict':
+            case 'outside_window': case 'overlap': case 'review_open':
             case 'invalid_evidence': case 'invalid_interval': case 'reason_required': case 'not_adjustable':
               return { status: row.status };
           }
@@ -916,6 +917,7 @@ function mapAdjudicationResult(row: AdjudicationRow, commandId: string) {
       return { status: 'committed' as const, value };
     }
     case 'authority_rejected': return { status: 'authority_rejected' as const };
+    case 'outside_window': return {status:'outside_window' as const};
     case 'after_departure': return { status: 'after_departure' as const };
     case 'invalid_interval': return { status: 'invalid_interval' as const };
     case 'conflict': return { status: 'conflict' as const };

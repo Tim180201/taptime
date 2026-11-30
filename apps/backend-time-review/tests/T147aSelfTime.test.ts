@@ -17,7 +17,7 @@ beforeAll(async () => {
   await resetMigratePrepareAndSeed(pool, 't147a-fixture');
   for (const actor of actors) {
     await pool.query('INSERT INTO taptime_server.users(id) VALUES($1)', [actor.user]);
-    await pool.query('INSERT INTO taptime_server.memberships(id,organization_id,user_id,role,display_name) VALUES($1,$2,$3,$4,$4)',
+    await pool.query("INSERT INTO taptime_server.memberships(id,organization_id,user_id,role,display_name,created_at) VALUES($1,$2,$3,$4,$4,transaction_timestamp()-interval '2 years')",
       [actor.member,org,actor.user,actor.role]);
   }
 });
@@ -265,6 +265,65 @@ it('keeps the reason for a management change of mode on another person',async()=
   const entry=await backfill(c,employee,employee,today,null);
   expect((await correct(c,admin,entry.timeRecordId,today,null)).result_status).toBe('reason_required');
   expect((await correct(c,admin,entry.timeRecordId,today,'Korrektur')).result_status).toBe('committed');
+}));
+it('reads former employees at their last managed home after the writing deadline',async()=>scenario(async c=>{
+  const past=new Date(Date.now()-190*86400_000);
+  past.setUTCHours(10,0,0,0);
+  const start=past.toISOString();
+  await fixTimeEditClock(c,addMinutes(start,30));
+  expect((await backfill(c,employee,employee,start,null)).status).toBe('committed');
+  expect((await backfill(c,admin,admin,start,null)).status).toBe('committed');
+  await c.query('RESET ROLE');
+  const home=randomUUID(),other=randomUUID();
+  await c.query("INSERT INTO taptime_server.locations(id,organization_id,display_name) VALUES($1,$3,'Ort'),($2,$3,'Außerhalb')",[home,other,org]);
+  await c.query(`INSERT INTO taptime_server.membership_home_location_assignments(id,organization_id,membership_id,location_id,assigned_at)
+    SELECT gen_random_uuid(),organization_id,id,CASE WHEN id=$1 THEN $2::uuid ELSE $3::uuid END,transaction_timestamp()-interval '1 year'
+    FROM taptime_server.memberships WHERE organization_id=$4`,[employee.member,home,other,org]);
+  await c.query('INSERT INTO taptime_server.membership_management_location_grants(id,organization_id,membership_id,location_id) VALUES(gen_random_uuid(),$1,$2,$3)',[org,manager.member,home]);
+  await c.query('UPDATE taptime_server.organizations SET locations_enabled=true,row_version=row_version+1 WHERE id=$1',[org]);
+  await c.query("UPDATE taptime_server.memberships SET revoked_at=transaction_timestamp()-interval '3 months',row_version=row_version+1 WHERE id IN ($1,$2)",[employee.member,admin.member]);
+  const month=start.slice(0,7)+'-01';
+  expect((await history(c,manager,undefined,51,month)).map(row=>row.person)).toEqual(['employee']);
+}));
+
+it.each(['regular','restore v1','restore v2'] as const)('keeps both self month limits in %s decisions and allows closing without a time change',async family=>scenario(async c=>{
+  const actor:Actor={user:ids.employeeA,member:ids.membershipEmployeeA,role:'standortleitung'};
+  const home=randomUUID();
+  await fixTimeEditClock(c,'2026-08-01T12:00:00Z');
+  await c.query("UPDATE taptime_server.memberships SET role='standortleitung',row_version=row_version+1 WHERE id=$1",[actor.member]);
+  await c.query("INSERT INTO taptime_server.locations(id,organization_id,display_name) VALUES($1,$2,'Standort')",[home,org]);
+  await c.query('INSERT INTO taptime_server.membership_home_location_assignments(id,organization_id,membership_id,location_id) SELECT gen_random_uuid(),organization_id,id,$1 FROM taptime_server.memberships WHERE organization_id=$2',[home,org]);
+  await c.query('INSERT INTO taptime_server.membership_management_location_grants(id,organization_id,membership_id,location_id) VALUES(gen_random_uuid(),$1,$2,$3)',[org,actor.member,home]);
+  await c.query('UPDATE taptime_server.organizations SET locations_enabled=true,row_version=row_version+1 WHERE id=$1',[org]);
+  const operation=randomUUID(),evidence=randomUUID(),digest='a'.repeat(64);
+  if(family!=='regular'){
+    await c.query(`INSERT INTO taptime_server.restore_recovery_operations(id,cluster_identifier,timeline_id,target_kind,replay_lsn,time_basis,activated_at)
+      VALUES($1,'0000000000000001',1,'latest','0/100','no_replayed_transaction','2026-07-22')`,[operation]);
+    await c.query(`INSERT INTO taptime_server.restore_recovery_evidence(id,organization_id,user_id,membership_id,operation_id,binding_digest,device_sequence,
+      claimed_work_event_id,claimed_receipt_id,envelope,request_hash,evidence_digest,reason)
+      VALUES($1,$2,$3,$4,$5,decode($6,'hex'),1,gen_random_uuid(),gen_random_uuid(),$7,$6,$6,'origin_lost')`,
+      [evidence,org,actor.user,actor.member,operation,digest,{evidence:{workEvent:{occurredAt:'2026-07-21T12:00:00Z',target:{targetType:'customer',targetId:ids.customerA}}}}]);
+  }
+  await as(c,actor);
+  async function decide(type:'create_recovered_time_record'|'adjust_existing_time_record'|'no_time_record_change',start?:string) {
+    const adjust=type==='adjust_existing_time_record', end=start?addMinutes(start,15):null;
+    if(family==='regular')return (await c.query(`SELECT result_status FROM taptime_server.adjudicate_time_review_items_v1(
+      $1,$2,$3,$4,$5,$6::uuid[],$7,$8,$9,$10,$11,$12,$13)`,[org,actor.user,actor.member,randomUUID(),digest,[ids.legacyReviewEventA],type,
+      adjust?ids.stoppedEntryA:null,adjust?2:null,adjust?0:null,start??null,end,'Geklärt'])).rows[0].result_status;
+    const resolution={type,...(start?{startedAt:start,stoppedAt:end}:{}),...(adjust?{timeRecordId:ids.stoppedEntryA,expectedBaseRowVersion:2,expectedRevisionNumber:0}:{})};
+    const command={expectedMembershipId:actor.member,commandId:randomUUID(),evidenceId:evidence,expectedEvidenceDigest:digest,resolution,reason:'Geklärt'};
+    return (await c.query(`SELECT taptime_server.resolve_restore_review_v${family==='restore v1'?1:2}($1) AS result`,[command])).rows[0].result.status;
+  }
+  expect(await decide('create_recovered_time_record','2026-07-19T08:00:00Z')).toBe('outside_window');
+  expect(await decide('adjust_existing_time_record','2026-08-01T08:00:00Z')).toBe('outside_window');
+  await c.query('RESET ROLE');
+  await fixTimeEditClock(c,'2026-07-26T12:00:00Z');
+  await as(c,actor);
+  expect(await decide('adjust_existing_time_record','2026-06-30T08:00:00Z')).toBe('outside_window');
+  await c.query('SAVEPOINT before_current_review');
+  expect(await decide('create_recovered_time_record','2026-07-19T08:00:00Z')).toBe('committed');
+  await c.query('ROLLBACK TO SAVEPOINT before_current_review');
+  expect(await decide('no_time_record_change')).toBe('committed');
 }));
 it('limits employee correction through the authenticated coordinator and keeps management reads closed',async()=>{
   const {TimeReviewCoordinator}=await import('../src/TimeReviewCoordinator.js');
