@@ -1,5 +1,6 @@
 -- The operator creates, replaces and removes this row. The version survives removal.
-ALTER TABLE taptime_server.organizations ADD COLUMN branding_version bigint NOT NULL DEFAULT 0;
+-- NULL means that no operator has ever set a brand, including on pre-073 rows.
+ALTER TABLE taptime_server.organizations ADD COLUMN branding_version bigint CHECK (branding_version > 0);
 CREATE TABLE taptime_server.organization_branding (
   organization_id uuid PRIMARY KEY REFERENCES taptime_server.organizations(id) ON DELETE CASCADE,
   light_accent text NOT NULL CHECK (light_accent ~ '^#[0-9A-F]{6}$'),
@@ -19,7 +20,7 @@ ALTER TABLE taptime_server.platform_audit_events ADD COLUMN branding_change json
 
 CREATE FUNCTION taptime_server.read_organization_branding_v1(org uuid, person uuid, member uuid)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
-  SELECT jsonb_build_object('contractVersion',1,'organizationId',o.id,'organizationName',o.name,'version',o.branding_version,'branding',
+  SELECT jsonb_build_object('contractVersion',1,'organizationId',o.id,'organizationName',o.name,'version',coalesce(o.branding_version,0),'branding',
     CASE WHEN b.organization_id IS NOT NULL THEN jsonb_build_object(
       'light',jsonb_build_object('accent',b.light_accent,'onAccent',b.light_ink,'logo',replace(encode(b.light_logo,'base64'),chr(10),'')),
       'dark',jsonb_build_object('accent',b.dark_accent,'onAccent',b.dark_ink,'logo',replace(encode(b.dark_logo,'base64'),chr(10),''))) END)
@@ -70,7 +71,7 @@ BEGIN
         light_ink=excluded.light_ink,dark_ink=excluded.dark_ink,light_logo=excluded.light_logo,dark_logo=excluded.dark_logo
       RETURNING * INTO changed;
   END IF;
-  UPDATE taptime_server.organizations SET row_version=row_version+1, branding_version=branding_version+1 WHERE id=org;
+  UPDATE taptime_server.organizations SET row_version=row_version+1, branding_version=coalesce(branding_version,0)+1 WHERE id=org;
   metadata := jsonb_build_object(
     'light',jsonb_build_object('accent',changed.light_accent,'sha256',encode(sha256(changed.light_logo),'hex')),
     'dark',jsonb_build_object('accent',changed.dark_accent,'sha256',encode(sha256(changed.dark_logo),'hex')));
