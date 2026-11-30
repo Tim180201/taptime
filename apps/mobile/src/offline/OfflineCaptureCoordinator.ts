@@ -1,3 +1,4 @@
+import type { MobileBranding } from '../branding/MobileBranding';
 import type { WorkMode } from '@taptime/core';
 import {manualCaptureOutcome} from '../work/manualCaptureFeedback';
 import { projectOwnTime, ownTimeOwnerKey, EMPTY_OWN_TIME_DISPLAY, type ConfirmedOwnTime, type OwnTimeDisplay, type OwnTimeEvidence, type OwnTimeOwner } from '../work/ProvisionalOwnTime';
@@ -324,7 +325,16 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     private readonly now: () => Date = () => new Date(),
     private readonly accountStorage?: OfflineAccountStorage,
     private readonly activity: SessionActivity = alwaysForeground,
+    private readonly branding?: MobileBranding,
   ) {}
+
+  getBranding() {
+    const session = this.session.capture();
+    const offline = this.offlineRestorationSnapshot;
+    const owner = session?.session ?? (offline && this.session.isOfflineRestorationSnapshotCurrent(offline)
+      ? this.offlineCaptureContext : null);
+    return this.branding?.forOwner(owner) ?? null;
+  }
 
   getState(): ProductScanState {
     return this.state;
@@ -431,6 +441,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
   async stop(): Promise<void> {
     if (!this.started) return;
     this.started = false;
+    this.branding?.closeStorage();
     this.untransferred = [];
     this.restoreReviews = [];
     this.transmissionPaused=false;this.logoutOwner=null;this.logoutWaiting=false;
@@ -778,6 +789,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     // continuation must prove all three IDs as well as the auth generation.
     try { this.nativeNfcInitialOwner = await database.readOwner(); }
     catch { this.nativeNfcInitialOwner = null; }
+    void this.branding?.openStorage(database,this.nativeNfcInitialOwner);
     let imported;
     try {
       imported = await new LegacyLifecycleEvidenceImporter(
@@ -994,6 +1006,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       ));
       return;
     }
+    void this.branding?.openStorage(database,snapshot.session);
     this.ownerSession = snapshot;
     this.scheduler?.start();
     this.setState({ status: 'checking' });

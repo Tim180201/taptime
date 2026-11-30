@@ -1531,3 +1531,25 @@ it('T119 keeps throttled sign-in retryable without persisting tokens or resolvin
   provider.requestPasswordReset = async () => 'rate_limited';
   await expect(coordinator.requestPasswordReset('existing@example.test')).resolves.toBe('rate_limited');
 });
+
+it('T149b starts one background brand read for each successful session resolution and invalidates it on sign-out', async () => {
+  const {provider,store,backend,enrollment} = setup();
+  const slow = deferred<void>();
+  const branding = {refresh:vi.fn((_owner:ProductSessionContext,_token:string,_current:()=>boolean)=>slow.promise),signOut:vi.fn(async()=>{})};
+  const session = new MobileSessionCoordinator(provider,store,backend,enrollment,undefined,undefined,branding);
+  try {
+    await session.signIn('member@example.invalid','synthetic');
+    expect(branding.refresh).toHaveBeenCalledTimes(1);
+    expect(branding.refresh.mock.calls[0]![2]()).toBe(true);
+    await session.refresh();
+    expect(branding.refresh).toHaveBeenCalledTimes(2);
+    expect(branding.refresh.mock.calls[0]![2]()).toBe(false);
+    expect(branding.refresh.mock.calls[1]![2]()).toBe(true);
+    backend.implementation = async () => ({status:'unavailable'});
+    await session.refresh();
+    expect(branding.refresh).toHaveBeenCalledTimes(2);
+    expect(branding.refresh.mock.calls[1]![2]()).toBe(false);
+    await session.signOut();
+    expect(branding.signOut).toHaveBeenCalled();
+  } finally {slow.resolve();session.stop();}
+});

@@ -1,3 +1,4 @@
+import { MobileBranding } from '../branding/MobileBranding';
 import { encodeAppVersion } from '@taptime/mobile-work-contract';
 import { createNativeLockScreen } from '../lockScreen/NativeLockScreen';
 import { createIosLockScreen } from '../lockScreen/IosLockScreen';
@@ -87,6 +88,7 @@ export function createProductMobileRuntime(): ProductMobileRuntimeCreation {
     build: Number(nativeBuildVersion) || 0,
     commit: Constants.expoConfig?.extra?.taptimeBuild?.sourceCommit ?? 'development',
   }, token => coordinator.appUpdateRequired(token));
+  const branding = new MobileBranding(configuration.configuration.tapTimeApiBaseUrl,appFetch);
   coordinator = new MobileSessionCoordinator(
     provider,
     new ExpoRefreshTokenStore(),
@@ -97,6 +99,7 @@ export function createProductMobileRuntime(): ProductMobileRuntimeCreation {
     ),
     randomUUID,
     activity,
+    branding,
   );
   const appStateLifecycle = createNativeAppStateAutoRefreshLifecycle(provider, coordinator);
   // Expo's native fetch exposes a real ReadableStream, allowing the transport to stop oversized
@@ -171,6 +174,7 @@ export function createProductMobileRuntime(): ProductMobileRuntimeCreation {
     undefined,
     accountStorage,
     activity,
+    branding,
   );
   const offlineSchedulingLifecycle = new OfflineSchedulingLifecycle(scanOrchestrator);
   const nativeNfcIngressLifecycle = new NativeNfcIngressLifecycle(
@@ -236,6 +240,7 @@ export function createProductMobileRuntime(): ProductMobileRuntimeCreation {
       }),
       activity,
       lockScreen,
+      Object.freeze({getState: () => scanOrchestrator.getBranding(), subscribe: (listener: () => void) => branding.subscribe(listener)}),
     ),
   };
 }

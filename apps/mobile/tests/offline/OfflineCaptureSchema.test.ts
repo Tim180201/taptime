@@ -1,19 +1,19 @@
 import {NodeSqliteOfflineConnection} from '../support/NodeSqliteOfflineConnection';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
-import { OfflineCaptureDatabase,OFFLINE_LOCAL_SCHEMA_VERSION_V10,OFFLINE_SCHEMA_V7,OFFLINE_SCHEMA_V10 } from '../../src/offline/OfflineCaptureDatabase';
+import { OfflineCaptureDatabase,OFFLINE_LOCAL_SCHEMA_VERSION_V11,OFFLINE_SCHEMA_V7,OFFLINE_SCHEMA_V11 } from '../../src/offline/OfflineCaptureDatabase';
 
 describe('OfflineCaptureDatabase production schema', () => {
   it('executes the complete production schema with real SQLite', () => {
-    expect(() => executeWithRealSqlite(OFFLINE_SCHEMA_V10)).not.toThrow();
+    expect(() => executeWithRealSqlite(OFFLINE_SCHEMA_V11)).not.toThrow();
   });
 
   it('rejects an intentional syntax error through the same real SQLite path', () => {
-    const invalidSchema = OFFLINE_SCHEMA_V10.replace(
+    const invalidSchema = OFFLINE_SCHEMA_V11.replace(
       'CREATE TABLE offline_owner',
       'CREATE TABL offline_owner',
     );
-    expect(invalidSchema).not.toBe(OFFLINE_SCHEMA_V10);
+    expect(invalidSchema).not.toBe(OFFLINE_SCHEMA_V11);
     expect(() => executeWithRealSqlite(invalidSchema)).toThrow(/syntax error/u);
   });
 });
@@ -36,7 +36,7 @@ it('T140 migrates an existing V7 owner and stores exactly one owner-bound confir
   const db=new OfflineCaptureDatabase(async()=>connection,new Uint8Array(32));
   try{
     expect(await db.initialize()).toEqual({status:'ready'});
-    expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({user_version:OFFLINE_LOCAL_SCHEMA_VERSION_V10});
+    expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({user_version:OFFLINE_LOCAL_SCHEMA_VERSION_V11});
     expect(await connection.getFirstAsync('SELECT * FROM offline_owner')).toEqual({...before,confirmed_own_time_json:null,restore_operation_id:null,restore_rebind_pending:0,work_mode_enabled:0});
     const value={activeTimeId:'40000000-0000-4000-8000-000000000001',target:{targetType:'customer' as const,targetId:'50000000-0000-4000-8000-000000000001',displayName:'Werkstatt'},startedAt:'2026-10-29T08:00:00.000Z',breakStartedAt:'2026-10-29T09:00:00.000Z',confirmedAt:'2026-10-29T09:01:00.000Z'};
     expect(await db.saveConfirmedOwnTime(owner,value)).toBe(true);

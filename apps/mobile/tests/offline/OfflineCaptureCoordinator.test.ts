@@ -1,3 +1,5 @@
+import { MobileBranding } from '../../src/branding/MobileBranding';
+import { brandResponse, sampleBrand } from '../support/brandingFixture';
 import {encodeRestoreEvidenceV1,encodeRestoreEvidenceV2,type RestoreEvidenceCommandV1,type RestoreEvidenceCommandV2} from '@taptime/offline-sync-contract';
 import { MobileWorkCoordinator } from '../../src/work/MobileWorkCoordinator';
 import {LockScreenCoordinator,ownLockScreenState} from '../../src/lockScreen/LockScreenCoordinator';
@@ -5,7 +7,7 @@ import {nativeAuthorityHarness} from '../lockScreen/nativeAuthorityHarness';
 import type {MobileOwnTimeQueryResponse} from '@taptime/mobile-work-contract';
 import type {OfflineCanonicalDecision,OfflineLifecycleEventCommandV3} from '@taptime/offline-sync-contract';
 import {OfflineActiveCapture} from '../../src/work/OfflineActiveCapture';
-import { OFFLINE_LOCAL_SCHEMA_VERSION_V10 } from '../../src/offline/OfflineCaptureDatabase';
+import { OFFLINE_LOCAL_SCHEMA_VERSION_V11 } from '../../src/offline/OfflineCaptureDatabase';
 import { legacyOfflineSchemas } from '../support/LegacyOfflineSchemas';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -734,7 +736,7 @@ describe('OfflineCaptureCoordinator', () => {
       let database = new OfflineCaptureDatabase(async () => connection, new Uint8Array(32).fill(8));
       try {
         await expect(database.initialize()).resolves.toEqual({ status: 'ready' });
-        expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: OFFLINE_LOCAL_SCHEMA_VERSION_V10 });
+        expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: OFFLINE_LOCAL_SCHEMA_VERSION_V11 });
         expect(await connection.getAllAsync('PRAGMA foreign_key_check')).toEqual([]);
         if (version !== 0) expect(await connection.getFirstAsync(`SELECT membership_role,
           generation_state, lease_schema_version, manifest_version FROM offline_lease_generations`))
@@ -774,7 +776,7 @@ describe('OfflineCaptureCoordinator', () => {
     const database = new OfflineCaptureDatabase(async () => connection, new Uint8Array(32).fill(8));
     try {
       await expect(database.initialize()).resolves.toEqual({ status: 'ready' });
-      expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: OFFLINE_LOCAL_SCHEMA_VERSION_V10 });
+      expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: OFFLINE_LOCAL_SCHEMA_VERSION_V11 });
       const after=await sqliteSnapshot(connection);
       for(const [table,rows] of Object.entries(before)) expect(after[table]).toEqual(table==='offline_owner'?rows.map(row=>({...row as Record<string,unknown>,confirmed_own_time_json:null,restore_operation_id:null,restore_rebind_pending:0,work_mode_enabled:0})):rows);
       expect(after.offline_quarantine_reports).toEqual([]);
@@ -813,7 +815,7 @@ describe('OfflineCaptureCoordinator', () => {
       installationBinding: binding, lookupKey: encodeBase64Url(new Uint8Array(32).fill(7)) });
     if (lease.status !== 'ready') throw new Error('Invalid fixture');
     await seedV5PendingRoleChange(setup, lease.page);
-    if (mode === 'future_version') await setup.execAsync(`PRAGMA user_version = ${OFFLINE_LOCAL_SCHEMA_VERSION_V10 + 1};`);
+    if (mode === 'future_version') await setup.execAsync(`PRAGMA user_version = ${OFFLINE_LOCAL_SCHEMA_VERSION_V11 + 1};`);
     const before = await sqliteSnapshot(setup);
     const schemaBefore = await setup.getAllAsync('SELECT * FROM sqlite_master ORDER BY name');
     await setup.closeAsync();
@@ -835,7 +837,7 @@ describe('OfflineCaptureCoordinator', () => {
       try {
         expect(await sqliteSnapshot(reopened)).toEqual(before);
         expect(await reopened.getAllAsync('SELECT * FROM sqlite_master ORDER BY name')).toEqual(schemaBefore);
-        expect(await reopened.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: mode === 'rollback' ? 5 : OFFLINE_LOCAL_SCHEMA_VERSION_V10 + 1 });
+        expect(await reopened.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: mode === 'rollback' ? 5 : OFFLINE_LOCAL_SCHEMA_VERSION_V11 + 1 });
       } finally { await reopened.closeAsync(); }
     } finally { await database.close(); rmSync(root, { recursive: true, force: true }); }
   });
@@ -2338,7 +2340,7 @@ function activeContext() {
   };
 }
 
-async function accountHarness(newBusiness=false,withBreak=false,decide?:(command:OfflineLifecycleEventCommandV3)=>OfflineCanonicalDecision) {
+async function accountHarness(newBusiness=false,withBreak=false,decide?:(command:OfflineLifecycleEventCommandV3)=>OfflineCanonicalDecision,branding?:MobileBranding) {
   const root = mkdtempSync(join(tmpdir(), 't076-coordinator-'));
   const values = new Map<string, string>();
   const listeners = new Set<() => void>();
@@ -2444,7 +2446,7 @@ async function accountHarness(newBusiness=false,withBreak=false,decide?:(command
     }, { ...emptyOutbox(), async read() {
       return h.legacyBlocked ? { kind: 'protected_v1', binding: {organizationId: ids.organization, userId: ids.user}, command: {} } as unknown as import('../../src/scan/LifecycleEvidenceOutbox').StoredLifecycleEvidence : null;
     } }, (() => { let id = 0; return () => `f0000000-0000-4000-8000-${String(++id).padStart(12, '0')}`; })(),
-    { bind() {} }, () => new Date(time+clockSkew), storage);
+    { bind() {} }, () => new Date(time+clockSkew), storage,undefined,branding);
   await coordinator.start(); await scheduler.whenIdle();
   return { ...h, get mode() { return h.mode; }, set mode(value: string) { h.mode = value; },
     get legacyBlocked() { return h.legacyBlocked; }, set legacyBlocked(value: boolean) { h.legacyBlocked = value; },
@@ -2497,3 +2499,29 @@ function activeControls(coordinator:OfflineCaptureCoordinator){
  const runtime=new DefaultProductMobileRuntime({} as ProductSessionRuntimeOwner,{start(){},stop(){}},{} as ProductServerTransport,coordinator,{} as ProductAdministrationRuntimeOwner,undefined,undefined,undefined,coordinator);
  const capture=new OfflineActiveCapture(runtime.offlineManual);capture.start();return capture;
 }
+
+it('T149b opens the cached brand before the first restored offline view and revokes it synchronously',async()=>{
+  const send = vi.fn<typeof fetch>();
+  const branding = new MobileBranding('https://api.example.invalid/',send,async()=>{});
+  const h = await accountHarness(false,false,undefined,branding);
+  try {
+    const cached = {etag:'"original"',organizationName:brandResponse.organizationName,branding:sampleBrand};
+    await h.database().saveBranding(session,cached);
+    await h.coordinator.stop();
+    h.suspend();
+    const firstOffline: Array<ReturnType<typeof h.coordinator.getBranding>> = [];
+    const unsubscribe = h.coordinator.subscribe(()=>{
+      if (h.coordinator.getState().status === 'offline_ready') firstOffline.push(h.coordinator.getBranding());
+    });
+    try {
+      await h.coordinator.start();
+      expect(firstOffline[0]).toEqual(cached);
+      expect(send).not.toHaveBeenCalled();
+      const revoked = vi.spyOn(h.reader,'isOfflineRestorationSnapshotCurrent').mockReturnValueOnce(false);
+      expect(h.coordinator.getBranding()).toBeNull();
+      revoked.mockRestore();
+      h.change({...session,userId:ids.event});
+      expect(h.coordinator.getBranding()).toBeNull();
+    } finally {unsubscribe();}
+  } finally {await h.close();}
+});
