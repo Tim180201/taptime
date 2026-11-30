@@ -4,7 +4,8 @@ import type {
   ReviewAdjudicationReceipt,
   ReviewItemQueryPage,
   ReviewItemQueryRequest,
-  TimeRecordCorrectionRequest,
+  TimeRecordCorrectionRequestV2,
+  TimeRecordCorrectionRequestV3,
   TimeRecordQueryPage,
   TimeRecordQueryPageV2,
   TimeRecordQueryRequest,
@@ -16,6 +17,7 @@ import type {
 } from '@taptime/time-review-contract';
 
 export interface AuthenticatedTimeReviewCommand<T> {
+  readonly includeTarget?: boolean;
   readonly includeWorkMode?: boolean;
   readonly includeTimeDetails?: boolean;
   readonly accessToken: string;
@@ -29,6 +31,8 @@ export interface TimeReviewCoordinatorControls {
 }
 
 export interface TimeReviewPort {
+  readonly querySelfTimeChanges?: (command: AuthenticatedTimeReviewCommand<import('@taptime/time-review-contract').SelfTimeChangesRequest>,
+    controls?: TimeReviewCoordinatorControls) => Promise<TimeReviewReadResult<import('@taptime/time-review-contract').SelfTimeChangesPage> | {status:'invalid_request'}>;
   readonly queryReviewItemsV5?: (command: AuthenticatedTimeReviewCommand<ReviewItemQueryRequest>, controls?: TimeReviewCoordinatorControls) => Promise<TimeReviewReadResult<import('@taptime/time-review-contract').ReviewItemQueryPageV5>>;
   readonly queryReviewDaysV2?: TimeReviewPort['queryReviewDays'];
   readonly resolveRestoreReview?: (command: AuthenticatedTimeReviewCommand<import('@taptime/time-review-contract').RestoreReviewRequest>, controls?: TimeReviewCoordinatorControls) => Promise<TimeReviewWriteResult<import('@taptime/time-review-contract').RestoreReviewReceipt>>;
@@ -53,7 +57,7 @@ export interface TimeReviewPort {
   ) => Promise<TimeReviewReadResult<TimeRecordQueryPageV2>>;
 
   correctTimeRecord(
-    command: AuthenticatedTimeReviewCommand<TimeRecordCorrectionRequest>,
+    command: AuthenticatedTimeReviewCommand<TimeRecordCorrectionRequestV2 | TimeRecordCorrectionRequestV3>,
     controls?: TimeReviewCoordinatorControls,
   ): Promise<TimeReviewWriteResult<CorrectedTimeRecord>>;
 

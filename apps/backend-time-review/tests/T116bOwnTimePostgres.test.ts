@@ -3,11 +3,11 @@ import {Pool,type PoolClient} from 'pg';
 import {afterAll,beforeAll,expect,it} from 'vitest';
 import {BusinessEngine,WorkEventId,createTimestamp,type AdministrationWorkEvent} from '@taptime/core';
 import {applyMigrationSet,loadMigrations} from '@taptime/backend-schema';
-import {ids,resetMigratePrepareAndSeed} from './fixtures.js';
+import {fixTimeEditClock,ids,resetMigratePrepareAndSeed} from './fixtures.js';
 const pool=new Pool({connectionString:process.env.DA3_DATABASE_URL??'postgresql://timbartz@127.0.0.1:5432/taptime_da3'});
 const people=['administrator','standortleitung','employee'].map(role=>({role,user:randomUUID(),member:randomUUID(),record:randomUUID()}));
 const location=randomUUID(), managedLocation=randomUUID();
-const start=new Date();start.setUTCDate(start.getUTCDate()-2);start.setUTCHours(8,0,0,0);
+const start=new Date('2026-07-05T08:00:00Z');
 const startedAt=start.toISOString(),stoppedAt=new Date(+start+3600000).toISOString();
 beforeAll(async()=>{
  await resetMigratePrepareAndSeed(pool,'t116b-own-time','054');
@@ -15,7 +15,7 @@ beforeAll(async()=>{
   await pool.query('INSERT INTO taptime_server.users(id) VALUES($1)',[person.user]);
   await pool.query('INSERT INTO taptime_server.memberships(id,organization_id,user_id,role) VALUES($1,$2,$3,$4)',[person.member,ids.organizationA,person.user,person.role]);
   await pool.query(`INSERT INTO taptime_server.time_record_revisions(organization_id,time_record_id,revision_number,user_id,target_type,target_customer_id,effective_started_at,effective_stopped_at,base_row_version,actor_user_id,actor_membership_id,reason,command_id,request_hash)
-   VALUES($1,$2,1,$3,'customer',$4,'2026-06-01T08:00:00Z','2026-06-01T09:00:00Z',0,$5,$6,'Bestand',gen_random_uuid(),repeat('a',64))`,[ids.organizationA,person.record,person.user,ids.customerA,ids.adminA,ids.membershipAdminA]);
+   VALUES($1,$2,1,$3,'customer',$4,'2026-07-01T08:00:00Z','2026-07-01T09:00:00Z',0,$5,$6,'Bestand',gen_random_uuid(),repeat('a',64))`,[ids.organizationA,person.record,person.user,ids.customerA,ids.adminA,ids.membershipAdminA]);
  }
  await pool.query("INSERT INTO taptime_server.locations(id,organization_id,display_name) VALUES($1,$2,'Standort')",[location,ids.organizationA]);
  await pool.query('INSERT INTO taptime_server.membership_home_location_assignments(id,organization_id,membership_id,location_id) SELECT gen_random_uuid(),organization_id,id,$1 FROM taptime_server.memberships WHERE organization_id=$2',[location,ids.organizationA]);
@@ -31,6 +31,7 @@ beforeAll(async()=>{
  await applyMigrationSet(pool,(await loadMigrations()).filter(m=>m.version>'054'));
  expect(await snapshot()).toEqual(before);
  expect((await authority()).rows).toEqual(beforeAuthority.rows);
+  await fixTimeEditClock(pool,'2026-07-25T12:00:00Z');
 
 });
 afterAll(()=>pool.end());
@@ -64,7 +65,7 @@ async function scenario(index:number,own:boolean,action:string,reason:string|nul
    };
   }
   result=await repeat();
-  const forbidden=(actor.role==='employee'&&(action==='correct'||action==='stop'||!own)) || (actor.role==='standortleitung'&&!own);
+  const forbidden=(actor.role==='employee'&&(action==='stop'||!own)) || (actor.role==='standortleitung'&&!own);
   const required=actor.role==='standortleitung'&&!own&&action!=='void';
   const blank=reason===null||!reason.replace(/[\s\u0001\u0085\u200b]/g,'');
   const invalid=action==='void'?reason==='none':(required&&blank)||(reason!==null&&Array.from(reason).length>500);

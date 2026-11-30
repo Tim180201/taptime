@@ -1553,3 +1553,28 @@ it('T149b starts one background brand read for each successful session resolutio
     expect(branding.signOut).toHaveBeenCalled();
   } finally {slow.resolve();session.stop();}
 });
+
+it('T147a removes the persisted and visible brand when the provider forces sign-out',async () => {
+  const {MobileBranding} = await import('../../src/branding/MobileBranding');
+  const {OfflineCaptureDatabase} = await import('../../src/offline/OfflineCaptureDatabase');
+  const {NodeSqliteOfflineConnection} = await import('../support/NodeSqliteOfflineConnection');
+  const {brandResponse} = await import('../support/brandingFixture');
+  const {provider,store,backend,enrollment} = setup();
+  const db = new OfflineCaptureDatabase(async () => new NodeSqliteOfflineConnection(),new Uint8Array(32));
+  const branding = new MobileBranding('https://brand.invalid/',async () => new Response(
+    JSON.stringify({...brandResponse,organizationId:productSession.organizationId}),
+    {headers:{'content-type':'application/json',etag:'"test"'}},
+  ), async () => {});
+  const session = new MobileSessionCoordinator(provider,store,backend,enrollment,undefined,undefined,branding);
+  try {
+    expect(await db.initialize()).toEqual({status:'ready'});
+    await session.start();
+    await branding.openStorage(db,productSession);
+    await session.signIn('member@example.invalid','synthetic');
+    await vi.waitFor(async () => expect((await db.readBranding(productSession))?.branding).toEqual(brandResponse.branding));
+    provider.emit({type:'signed_out'});
+    expect(session.getState().status).toBe('signed_out');
+    expect(branding.forOwner(productSession)).toBeNull();
+    await vi.waitFor(async () => expect(await db.readBranding(productSession)).toBeNull());
+  } finally {session.stop(); await db.close();}
+});

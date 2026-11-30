@@ -994,3 +994,11 @@ Am Gerät mit eingerichtetem Testbetrieb anmelden. In „Erfassen“, „Meine Z
 Logo, „von Taptura“ und Akzent in beiden Farbschemata prüfen. Ohne Netz neu starten und die Marke
 im ersten angemeldeten Bild sowie im Offline-Kopf kontrollieren. Nach dem Abmelden und bei Anmeldung
 mit einem anderen Testkonto muss dessen eigener Markenstand erscheinen. Die Anmeldung trägt Taptura.
+
+### T-147a · Eigene Zeiten im Web
+
+Unter „Meine Zeiten“ können alle Rollen abgeschlossene Zeiten des laufenden Monats nachtragen,
+ändern und löschen. Maßgeblich ist der Beginn in deutscher Ortszeit. Eine eigene ältere Zeit
+kann nur ein Administrator in der Personenverwaltung mit Grund bearbeiten. Beim Löschen wählt
+er einen der vorhandenen Gründe. Unter „Zeiten prüfen“ zeigt „Selbst geändert“ die Änderungen
+je Monat, für die Standortleitung im eigenen Bereich. Die Liste erfordert keine Freigabe.

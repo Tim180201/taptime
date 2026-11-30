@@ -270,3 +270,10 @@ async function insertDecision(
 function quoteLiteral(value: string): string {
   return `'${value.replaceAll("'", "''")}'`;
 }
+
+/** Fix the server clock in this synthetic database while exercising the production Berlin calculation. */
+export async function fixTimeEditClock(db:Pool|PoolClient, instant:string) {
+  const timestamp=new Date(instant).toISOString();
+  await db.query(`CREATE OR REPLACE FUNCTION taptime_server.time_edit_now_v1() RETURNS timestamptz
+    LANGUAGE sql STABLE SET search_path=pg_catalog AS $$ SELECT timestamptz '${timestamp}' $$`);
+}

@@ -351,7 +351,7 @@ export type BackendApiRoute =
   | 'admin_time_backfill_targets_v2'
   | 'admin_time_record_query'
   | 'admin_time_record_query_v2'
-  | 'admin_time_record_correction' | 'admin_time_record_correction_v2'
+  | 'admin_time_record_correction' | 'admin_time_record_correction_v2' | 'admin_time_record_correction_v3' | 'admin_self_time_changes'
   | 'admin_review_item_query'
   | 'admin_review_item_query_v2'
   | 'admin_review_item_query_v3'

@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {Pool} from 'pg';
 import {afterAll, beforeAll, expect, it} from 'vitest';
-import {ids, resetMigratePrepareAndSeed} from './fixtures.js';
+import {fixTimeEditClock,ids, resetMigratePrepareAndSeed} from './fixtures.js';
 
 const pool = new Pool({connectionString: process.env.DA3_DATABASE_URL ?? 'postgresql://timbartz@127.0.0.1:5432/taptime_da3'});
 beforeAll(() => resetMigratePrepareAndSeed(pool, 'work-mode-fixture'));
@@ -37,14 +37,15 @@ it('reads old card starts and inherits only the latest explicit revision in the 
   }
 });
 
-it('writes a backfill to revision one, corrects only its mode with a reason, and gates the scoped projection',async()=>{
+it('writes a backfill to revision one, corrects only its own mode without a reason, and gates the scoped projection',async()=>{
   const c=await pool.connect();
-  const start=new Date(); start.setUTCDate(start.getUTCDate()-3);start.setUTCHours(8,0,0,0);
+  const start=new Date('2026-07-05T08:00:00Z');
   const stop=new Date(start.getTime()+3_600_000);
   const data={expectedMembershipId:ids.membershipAdminA,targetMembershipId:ids.membershipAdminA,commandId:randomUUID(),
     targetType:'customer',targetId:ids.customerA,startedAt:start.toISOString(),stoppedAt:stop.toISOString(),reason:null,comment:null,workMode:'online'};
   try {
     await c.query('BEGIN');
+    await fixTimeEditClock(c,'2026-07-25T12:00:00Z');
     await c.query(`SELECT set_config('app.organization_id',$1,true),set_config('app.user_id',$2,true),
       set_config('app.membership_id',$3,true),set_config('app.membership_role','administrator',true)`,
       [ids.organizationA,ids.adminA,ids.membershipAdminA]);
@@ -57,9 +58,9 @@ it('writes a backfill to revision one, corrects only its mode with a reason, and
     const correct=async(reason:string|null,org:string)=>(await c.query(
       "SELECT * FROM taptime_server.correct_time_record_v2($1,$2,$3,$4,repeat('a',64),$5,0,1,$6,$7,$8,'onsite')",
       [org,ids.adminA,ids.membershipAdminA,randomUUID(),record,start,stop,reason])).rows[0];
-    expect((await correct(null,ids.organizationA)).result_status).toBe('reason_required');
+
     expect((await correct('Kartenstart vor Ort',ids.organizationB)).result_status).not.toBe('committed');
-    expect((await correct('Arbeitsort berichtigt',ids.organizationA)).result_status).toBe('committed');
+    expect((await correct(null,ids.organizationA)).result_status).toBe('committed');
     await c.query('RESET ROLE');
     expect((await c.query('SELECT revision_number::int AS n,work_mode AS mode,canonical_time_entry_id AS entry FROM taptime_server.time_record_revisions WHERE time_record_id=$1 ORDER BY n',[record])).rows)
       .toEqual([{n:1,mode:'online',entry:null},{n:2,mode:'onsite',entry:null}]);

@@ -2,6 +2,8 @@ import { BRANDING_MAX_BYTES, parseBrandingResponse, type BrandingResponse } from
 import { WORK_MODE_ACCEPT } from '@taptime/mobile-work-contract';
 import type {WorkMode} from '@taptime/core';
 import { isPersonnelNumber, isWorkWageType, type MembershipPayroll, type PayrollSettings } from '@taptime/administration-contract/payroll';
+import type {SafeWorkTarget} from '@taptime/mobile-work-contract';
+import {isSelfTimeChangesPage,type SelfTimeChangesRequest,type SelfTimeChangesPage} from '@taptime/time-review-contract';
 import { parseReviewDaysRequest, parseReviewDaysResponse, REVIEW_DAYS_MAXIMUM_BYTES, type ReviewDaysRequest, type ReviewDaysResponse } from '@taptime/time-review-contract';
 import { TIME_ENTRY_EXPORT_MAXIMUM_BYTES } from '@taptime/time-entry-export-contract';
 import { parseArchiveRequest, isArchiveResponse, type ArchiveKind, type ArchiveRequests, type ArchiveResponses } from '@taptime/mobile-work-contract';
@@ -89,7 +91,7 @@ export type ApiResult<Value> =
         | 'invitation_limit_reached'
         | 'export_limit_exceeded'
         | 'time_review_conflict'
-        | 'reason_required' | 'invalid_interval' | 'not_adjustable'
+        | 'outside_window' | 'overlap' | 'review_open' | 'reason_required' | 'invalid_interval' | 'not_adjustable'
         | 'invalid_evidence'
         | 'project_in_use'
         | 'project_unavailable'
@@ -110,6 +112,7 @@ export type ApiResult<Value> =
 
 export interface AdminWebApiPort {
   branding?(token: string): Promise<ApiResult<BrandingResponse>>;
+  querySelfTimeChanges?(token:string,request:SelfTimeChangesRequest):Promise<ApiResult<SelfTimeChangesPage>>;
   queryReviewDays?(token: string, request: ReviewDaysRequest): Promise<ApiResult<ReviewDaysResponse>>;
   queryArchive?<K extends ArchiveKind>(token: string, kind: K, request: ArchiveRequests[K]): Promise<ApiResult<ArchiveResponses[K]>>;
   quotaAlerts?(token:string,request:QuotaAlertsQueryRequest):Promise<ApiResult<QuotaAlertsQueryResponse>>;
@@ -200,7 +203,7 @@ export interface AdminWebApiPort {
     record: SafeTimeRecord,
     startedAt: string,
     stoppedAt: string,
-    reason: string | null, workMode?: WorkMode,
+    reason: string | null, workMode?: WorkMode, target?: Pick<SafeWorkTarget,'targetType'|'targetId'>,
   ): Promise<ApiResult<true>>;
   resolveRestoreReview?(token: string, request: RestoreReviewRequest): Promise<ApiResult<true>>;
   adjudicateReviewItem(
@@ -389,6 +392,13 @@ export class AdminWebApiClient implements AdminWebApiPort {
       }
       return value;
     }, false, false, false, kind === 'person_time' ? maximumTimeReviewBodyBytes : kind === 'status' ? 32 * 1024 : maximumJsonBodyBytes);
+  }
+  async querySelfTimeChanges(token:string,request:SelfTimeChangesRequest):Promise<ApiResult<SelfTimeChangesPage>> {
+    return this.request('/v1/administration/self-time-changes/query',token,'POST',request,value=>{
+      if (!isRecord(value) || value.status!=='ready') return null;
+      const {status, ...page}=value;
+      return isSelfTimeChangesPage(page)?page:null;
+    },false,false,false,maximumTimeReviewBodyBytes);
   }
   async queryReviewDays(token: string, request: ReviewDaysRequest): Promise<ApiResult<ReviewDaysResponse>> {
     const input = parseReviewDaysRequest(request);
@@ -655,10 +665,10 @@ export class AdminWebApiClient implements AdminWebApiPort {
     record: SafeTimeRecord,
     startedAt: string,
     stoppedAt: string,
-    reason: string | null, workMode?: WorkMode,
+    reason: string | null, workMode?: WorkMode, target?: Pick<SafeWorkTarget,'targetType'|'targetId'>,
   ): Promise<ApiResult<true>> {
     return this.request(
-      workMode ? '/v2/administration/time-records/correct' : '/v1/administration/time-records/correct', token, 'POST',
+      target ? '/v3/administration/time-records/correct' : workMode ? '/v2/administration/time-records/correct' : '/v1/administration/time-records/correct', token, 'POST',
       {
         expectedMembershipId: membershipId,
         commandId,
@@ -667,7 +677,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
         expectedRevisionNumber: record.effectiveRevisionNumber,
         startedAt,
         stoppedAt,
-        reason, ...(workMode ? {workMode} : {}),
+        reason, ...(workMode ? {workMode} : {}), ...(target ? {targetType:target.targetType,targetId:target.targetId} : {}),
       },
       parseCommittedWrite,
       false,
@@ -1387,14 +1397,14 @@ function parseReassignmentError(
 function parseTimeReviewError(
   value: unknown,
   status: number,
-): 'after_departure' | 'command_id_conflict' | 'time_review_conflict' | 'reason_required' | 'invalid_interval' | 'not_adjustable' | 'invalid_evidence' | null {
+): 'after_departure' | 'command_id_conflict' | 'time_review_conflict' | 'outside_window' | 'overlap' | 'review_open' | 'reason_required' | 'invalid_interval' | 'not_adjustable' | 'invalid_evidence' | null {
   if (!isRecord(value) || !exact(value, ['error']) || !isRecord(value.error)
     || !exact(value.error, ['code'])) return null;
   if (status === 409) {
     if (value.error.code === 'command_id_conflict') return 'command_id_conflict';
     return value.error.code === 'conflict' ? 'time_review_conflict' : null;
   }
-  return value.error.code === 'reason_required' || value.error.code === 'invalid_interval' || value.error.code === 'after_departure' || value.error.code === 'not_adjustable' || value.error.code === 'invalid_evidence'
+  return value.error.code === 'outside_window' || value.error.code === 'overlap' || value.error.code === 'review_open' || value.error.code === 'reason_required' || value.error.code === 'invalid_interval' || value.error.code === 'after_departure' || value.error.code === 'not_adjustable' || value.error.code === 'invalid_evidence'
     ? value.error.code : null;
 }
 function parseProjectError(

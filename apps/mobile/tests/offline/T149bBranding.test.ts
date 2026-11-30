@@ -232,3 +232,19 @@ it('T149b cancels a pending conditional request when the session ends before ope
     expect(mobile.forOwner(owner)).toBeNull();
   } finally {await db.close();}
 });
+
+it('T147a saves, reads and removes branding after upgrading each supported V8–V10 schema',async () => {
+  const {OFFLINE_SCHEMA_V8,OFFLINE_SCHEMA_V9,OFFLINE_SCHEMA_V10} = await import('../../src/offline/OfflineCaptureDatabase');
+  for (const [version,schema] of [[8,OFFLINE_SCHEMA_V8],[9,OFFLINE_SCHEMA_V9],[10,OFFLINE_SCHEMA_V10]] as const) {
+    const connection = new NodeSqliteOfflineConnection();
+    const db = new OfflineCaptureDatabase(async () => connection,new Uint8Array(32));
+    try {
+      await connection.execAsync(schema + `PRAGMA user_version=${version};`);
+      expect(await db.initialize()).toEqual({status:'ready'});
+      await db.saveBranding(owner,first);
+      expect(await db.readBranding(owner)).toEqual(first);
+      await db.clearBranding();
+      expect(await db.readBranding(owner)).toBeNull();
+    } finally { await db.close(); }
+  }
+});

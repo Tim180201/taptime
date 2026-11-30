@@ -4,6 +4,7 @@ import { useReviewDays } from '../reviewDays';
 import { useArchiveStatus } from '../archiveStatus';
 import {MissingNameNotice, MissingNameLink} from './MissingName';
 import type {AdminRoute} from '../navigation';
+import {SelfTimeChanges} from './SelfTimeChanges';
 import {MonthSwitch} from '../MonthSwitch';
 import {monthRange, selectedMonth} from '../navigation';
 import {TimeFields,resolveTimeFields,advanceTimeField} from '../TimeFields';
@@ -56,7 +57,8 @@ export default function ReviewsView({state,administration,navigate}: {readonly s
         retryDay={()=>days.retry(item.reviewItemId)}/>)}</ul>
       {state.reviewItems.length === 0 && state.reviewItemsNextCursor === null ? <p className="empty">Keine ungeklärten Erfassungen.</p> : null}
       {state.reviewItemsNextCursor === null ? null : <button className="secondary" onClick={()=>void administration.loadMoreReviewItems()}>Weitere Erfassungen laden</button>}
-  </SectionBoundary></section></>;
+  </SectionBoundary></section>{administration.loadSelfTimeChanges &&
+    <SelfTimeChanges key={[state.projection.organization.id,state.membershipId,state.role,state.selectedLocation?.id,state.sections.reviewItems.status].join('/')} administration={administration}/>}</>;
 }
 function ReviewDecisionRow({archive,item,state,administration,day,open,setOpen,retryDay,navigate}: {readonly archive:ReturnType<typeof useArchiveStatus>;readonly navigate?:(route:AdminRoute)=>void;readonly item:SafeReviewItem;readonly state:ReadyState;readonly administration:AdminWebCapability;
   readonly day:ReadyState['reviewDay'];readonly open:boolean;readonly setOpen:(open:boolean)=>void;readonly retryDay:()=>void}) {

@@ -187,8 +187,8 @@ export class AdminWebCoordinator implements AdminWebCapability {
     if(calendar?.status!=='ready' || (calendar.targetMembershipId??session.membershipId)!==input.targetMembershipId
       || (session.role==='employee' && input.targetMembershipId!==session.membershipId)
       || (input.kind==='comment' && input.targetMembershipId!==session.membershipId)
-      || ((input.kind==='correct'||input.kind==='stop') && !canManageTime)
-      || (input.kind==='backfill' && session.role==='standortleitung' && !session.availableSections.includes('time_records'))) return {status:'authority_rejected'};
+      || ((input.kind==='stop' || (input.kind==='correct' && input.targetMembershipId!==session.membershipId)) && !canManageTime)
+      || (input.kind==='backfill' && input.targetMembershipId!==session.membershipId && session.role==='standortleitung' && !session.availableSections.includes('time_records'))) return {status:'authority_rejected'};
     if(input.kind!=='backfill' && ![...calendar.value.records,...(calendar.value.activeRecord?[calendar.value.activeRecord]:[])]
       .some(r=>r.timeRecordId===input.record.timeRecordId)) return {status:'authority_rejected'};
     if(input.kind==='correct' && (input.record.status!=='stopped' || !input.record.details)) return {status:'not_adjustable'};
@@ -228,11 +228,19 @@ export class AdminWebCoordinator implements AdminWebCapability {
         }
       } else if(input.kind==='correct') {
         const record:SafeTimeRecord={...input.record,employeeDisplayName:'',...input.record.details!};
+        const options:[workMode?:typeof input.workMode,target?:typeof input.target]=input.target?[input.workMode,input.target]:input.workMode?[input.workMode]:[];
         const result=await this.auth.withAccessToken(token=>this.api.correctTimeRecord(token,session.membershipId,
-          commandId,record,input.startedAt,input.stoppedAt,input.reason,...(input.workMode ? [input.workMode] as const : [])));
+          commandId,record,input.startedAt,input.stoppedAt,input.reason,...options));
         if(result?.status==='succeeded') outcome={status:'committed',timeRecordId:input.record.timeRecordId,idempotentRetry:false};
         else if(result===null || result.status==='rejected') outcome={status:'authority_rejected'};
-        else if(result.status==='conflict') outcome={status:result.code==='reason_required'?'reason_required':result.code==='invalid_interval'?'invalid_interval':result.code==='after_departure'?'after_departure':result.code==='not_adjustable'?'not_adjustable':result.code==='command_id_conflict'?'command_id_conflict':'conflict'};
+        else if(result.status==='conflict') {
+          switch (result.code) {
+            case 'outside_window': case 'overlap': case 'review_open': case 'reason_required':
+            case 'invalid_interval': case 'after_departure': case 'not_adjustable': case 'command_id_conflict':
+              outcome={status:result.code}; break;
+            default: outcome={status:'conflict'};
+          }
+        }
       } else {
         const request=input.kind==='backfill'?{expectedMembershipId:session.membershipId,commandId,targetMembershipId:input.targetMembershipId,
           ...(input.workMode ? {workMode:input.workMode} : {}),targetType:input.target.targetType,targetId:input.target.targetId,startedAt:input.startedAt,stoppedAt:input.stoppedAt,reason:input.reason,comment:input.comment}
@@ -2013,6 +2021,14 @@ export class AdminWebCoordinator implements AdminWebCapability {
     }
   }
 
+  async loadSelfTimeChanges(month:string,cursor:import('@taptime/time-review-contract').SelfTimeChangePosition|null) {
+    const session=this.session,generation=this.generation;
+    if (!session || !isTimeReviewRole(session.role) || !this.api.querySelfTimeChanges) return null;
+    const result=await this.safeSectionRead(()=>this.auth.withAccessToken(token=>this.api.querySelfTimeChanges!(token,
+      {expectedMembershipId:session.membershipId,month,cursor})));
+    return this.session===session && this.generation===generation && result?.status==='succeeded' ? result.value : null;
+  }
+
   async loadReviewDays(reviewItemIds: readonly string[]): Promise<Readonly<Record<string, ReviewDayState>>> {
     const current = this.state, session = this.session;
     if (current.status !== 'ready' || !session || !current.availableSections.includes('review_items')
@@ -2815,7 +2831,7 @@ function locationMutationNotice(code:
   | 'invitation_created_token_unavailable'
   | 'invitation_limit_reached'
   | 'time_review_conflict'
-  | 'reason_required' | 'invalid_interval' | 'not_adjustable'
+  | 'outside_window' | 'overlap' | 'review_open' | 'reason_required' | 'invalid_interval' | 'not_adjustable'
   | 'invalid_evidence'
   | 'project_in_use'
   | 'project_unavailable'

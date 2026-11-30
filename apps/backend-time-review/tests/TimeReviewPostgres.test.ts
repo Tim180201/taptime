@@ -306,7 +306,7 @@ describe('DA3 PostgreSQL correction and review boundary', () => {
     expect((await coordinator.correctTimeRecord({
       accessToken: tokens.employeeA,
       request: { ...base, expectedMembershipId: ids.membershipEmployeeA },
-    })).status).toBe('authority_rejected');
+    })).status).toBe('not_adjustable');
     expect((await queryRecords(tokens.adminB, ids.membershipAdminB)).status).toBe('ready');
     const count = await installerPool.query<{ count: string }>(
       'SELECT count(*)::text AS count FROM taptime_server.time_record_revisions',
