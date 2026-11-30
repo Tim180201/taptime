@@ -1,7 +1,9 @@
+import type { CachedBranding } from '../branding/MobileBranding';
 import { createContext, useContext, useMemo } from 'react';
 import { mobileThemes, type MobileTheme, type MobileTokens, type ThemePreference } from './tokens';
 
 export interface MobileThemeValue {
+  readonly brand?: CachedBranding | null;
   readonly theme: MobileTheme;
   readonly tokens: MobileTokens;
   readonly preference: ThemePreference;

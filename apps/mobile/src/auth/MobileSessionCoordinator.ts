@@ -1,3 +1,4 @@
+import type { MobileBranding } from '../branding/MobileBranding';
 import { alwaysForeground, type SessionActivity } from '../runtime/MobileAppActivity';
 import type {
   ConfirmedSessionIdentity,
@@ -92,6 +93,7 @@ export class MobileSessionCoordinator implements
     },
     private readonly createCommandId: () => string = () => globalThis.crypto.randomUUID(),
     private readonly activity: SessionActivity = alwaysForeground,
+    private readonly branding?: Pick<MobileBranding,'refresh'|'signOut'>,
   ) {}
 
   async onActive(): Promise<void> {
@@ -440,10 +442,11 @@ export class MobileSessionCoordinator implements
     this.refreshFlight = null;
     this.signInFlight = null;
     this.contextFlight = null;
+    const brandRemoval = this.branding?.signOut();
     this.setState({ status: 'signed_out' });
     let storageFailed = false;
     try {
-      await this.enqueueStorageClear(generation);
+      await Promise.all([this.enqueueStorageClear(generation),brandRemoval]);
     } catch {
       storageFailed = true;
     }
@@ -858,6 +861,8 @@ export class MobileSessionCoordinator implements
       this.offlineRestorationRevision += 1;
       this.contextUnavailableSource = null;
       this.setState({ status: 'authenticated', session: result.session });
+      void this.branding?.refresh(result.session,accessToken,() => contextIsCurrent()
+        && this.state.status === 'authenticated' && this.state.session === result.session);
       return { status: 'authenticated' };
     }
     if (result.status === 'update_required') {
@@ -911,8 +916,9 @@ export class MobileSessionCoordinator implements
         return;
       }
       const generation = this.invalidateInMemorySession();
+      const brandRemoval = this.branding?.signOut();
       this.setState({ status: 'signed_out' });
-      const operation = this.enqueueStorageClear(generation).then(
+      const operation = Promise.all([this.enqueueStorageClear(generation),brandRemoval]).then(
         () => {
           if (generation === this.generation && this.state.status !== 'signed_out') {
             this.setState({ status: 'signed_out' });
@@ -1143,6 +1149,9 @@ export class MobileSessionCoordinator implements
   }
 
   private setState(state: MobileSessionState): void {
+    if (state.status === 'unauthenticated' || state.status === 'enrollment_only') {
+      void this.branding?.signOut();
+    }
     if (state.status === 'context_unavailable' && this.pausedOrganization) state = { ...state, organizationPaused: true };
     if (state.status === 'context_unavailable' && this.updateRequired) state = { ...state, updateRequired: true };
     if (this.pendingPersistence !== null && state.status !== 'initializing' && state.status !== 'recovery_required') {

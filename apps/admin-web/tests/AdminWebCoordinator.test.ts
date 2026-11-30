@@ -2188,3 +2188,39 @@ it('T149a binds the brand to the signed-in organization and drops it on removal 
   expect(coordinator.getState()).toEqual({status:'signed_out'});
   expect(auth.active).toBe(false);
 });
+
+it.each(['brand first','data first'] as const)('T149b publishes the first ready state independently of the brand (%s)', async order => {
+  const {api,coordinator} = setup();
+  const data = deferred<Awaited<ReturnType<typeof api.projection>>>();
+  const branding = deferred<Awaited<ReturnType<typeof api.branding>>>();
+  api.projection.mockReturnValueOnce(data.promise);
+  api.branding.mockReturnValueOnce(branding.promise);
+  const ready: Array<Extract<ReturnType<typeof coordinator.getState>, {status:'ready'}>> = [];
+  coordinator.subscribe(() => {
+    const state = coordinator.getState();
+    if (state.status === 'ready') ready.push(state);
+  });
+  const login = coordinator.signIn('member@example.invalid','synthetic');
+  // Synthetic grayscale PNG generated specifically for the branding fixture.
+  const logo = 'iVBORw0KGgoAAAANSUhEUgAAAvgAAAAoCAAAAACu6NE5AAAAM0lEQVR4nO3BAQEAAACCIP+vbkhAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADwbHboAAHUyKSdAAAAAElFTkSuQmCC';
+  const brand = {light:{accent:'#264565',onAccent:'#FFFFFF',logo},dark:{accent:'#CADEFE',onAccent:'#0E1512',logo}};
+  const value = {contractVersion:1 as const,organizationId:administratorSession.organizationId,organizationName:'Blauwerk',version:1,branding:brand};
+  try {
+    await vi.waitFor(() => expect(api.projection).toHaveBeenCalledOnce());
+    expect(api.branding).toHaveBeenCalledOnce();
+    if (order === 'brand first') {
+      branding.resolve({status:'succeeded',value});
+      await new Promise(resolve => setTimeout(resolve,0));
+      expect(ready).toHaveLength(0);
+    }
+    data.resolve({status:'succeeded',value:projection});
+    await vi.waitFor(() => expect(ready.length).toBeGreaterThan(0));
+    expect(ready[0]!.branding).toEqual(order === 'brand first' ? brand : undefined);
+    if (order === 'data first') branding.resolve({status:'succeeded',value});
+    await vi.waitFor(() => expect(coordinator.getState()).toMatchObject({status:'ready',branding:brand,brandOrganizationName:'Blauwerk'}));
+  } finally {
+    data.resolve({status:'succeeded',value:projection});
+    branding.resolve({status:'succeeded',value});
+    await login;
+  }
+});

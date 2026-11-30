@@ -91,6 +91,8 @@ type ApiSectionResult<Value> =
   | { readonly status: 'invalid_response' }
   | { readonly status: 'closed' };
 
+type BrandFields = Pick<Extract<AdminWebState,{status:'ready'}>, 'branding'|'brandOrganizationName'>;
+
 type ReadyDataResult =
   | {
       readonly status: 'succeeded' | 'partial';
@@ -2571,6 +2573,8 @@ export class AdminWebCoordinator implements AdminWebCapability {
       this.membershipId = session.membershipId;
       this.session = session;
       this.setState({ status: 'loading' });
+      let firstBrand: BrandFields = {};
+      void this.loadBranding(generation,session.organizationId,this.refreshEpoch,fields => { firstBrand = fields; });
       let locationId = session.locationsEnabled && session.managementScope.kind === 'locations'
         ? this.requestedLocationId ?? session.managementScope.locations[0]?.id ?? null
         : null;
@@ -2637,8 +2641,8 @@ export class AdminWebCoordinator implements AdminWebCapability {
           projection.timeWindow,
           sectionStates(projection),
         );
-        this.setState({ ...next, notice });
-        await Promise.all([this.refreshLocationSetup(), this.loadBranding(generation,session.organizationId,this.refreshEpoch)]);
+        this.setState({ ...next, ...firstBrand, notice });
+        await this.refreshLocationSetup();
       } else {
         const failure = readyDataFailureStatus(projection);
         this.setState({
@@ -2657,12 +2661,14 @@ export class AdminWebCoordinator implements AdminWebCapability {
     }
   }
 
-  private async loadBranding(generation: number, organizationId: string, refreshEpoch: number) {
+  private async loadBranding(generation: number, organizationId: string, refreshEpoch: number, onLoading?: (fields: BrandFields) => void) {
     if (!this.api.branding) return;
     const result = await this.safeSectionRead(() => this.auth.withAccessToken(token => this.api.branding!(token)));
-    if (this.generation !== generation || this.refreshEpoch !== refreshEpoch || this.state.status !== 'ready' || this.session?.organizationId !== organizationId) return;
+    if (this.generation !== generation || this.refreshEpoch !== refreshEpoch || this.session?.organizationId !== organizationId) return;
     if (result?.status === 'succeeded' && result.value.organizationId === organizationId) {
-      this.setState({...this.state, branding:result.value.branding ?? undefined, brandOrganizationName:result.value.branding ? result.value.organizationName : undefined});
+      const fields = {branding:result.value.branding ?? undefined,brandOrganizationName:result.value.branding ? result.value.organizationName : undefined};
+      if (this.state.status === 'loading') onLoading?.(fields);
+      else if (this.state.status === 'ready') this.setState({...this.state,...fields});
     }
   }
 

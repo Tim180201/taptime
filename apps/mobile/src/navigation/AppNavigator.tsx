@@ -1,3 +1,5 @@
+import { MobileBrandThemeProvider } from '../design/MobileBrandThemeProvider';
+import type { MobileBrandingCapability } from '../branding/MobileBranding';
 import {ProvisionalTimePanel,useOwnTimeDisplay} from '../screens/ProvisionalTimePanel';
 import type { LockScreenCapability } from '../lockScreen/contracts';
 import { AppUpdateButton } from '../design/AppUpdateButton';
@@ -15,7 +17,7 @@ import type { TimeEditingCapability } from '../timeEditing/TimeEditingCoordinato
 import type { EmployeesCapability } from '../employees/contracts';
 import { EmployeesScreen } from '../screens/EmployeesScreen';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Linking, BackHandler, ScrollView, StyleSheet, View } from 'react-native';
+import { Image, Linking, BackHandler, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { MobileSessionCapability, ProductMembershipRole, MobileManagementScope } from '../auth/contracts';
 import type { ProductScanCapability } from '../scan/contracts';
@@ -39,11 +41,12 @@ import {
 import { LineIcon } from '../design/LineIcon';
 import { TabLabel } from '../design/TabLabel';
 import { destinationLabels, productDestinations, syncIndicator, type ProductDestination } from './presentation';
-import { useMobileTokens, useThemedStyles } from '../design/useMobileTheme';
+import { useMobileTheme, useThemedStyles } from '../design/useMobileTheme';
 import type { MobileTokens } from '../design/tokens';
 import { ActionButton, AppText as Text, TouchTarget, EmbeddedScreenContext, Screen, TextField } from '../design/primitives';
 
 export function AppNavigator({
+  branding,
   session,
   scan,
   administration,
@@ -53,6 +56,7 @@ export function AppNavigator({
   timeEditing,
   lockScreen,
 }: {
+  readonly branding?: MobileBrandingCapability;
   readonly lockScreen?: LockScreenCapability;
   readonly timeEditing?: TimeEditingCapability;
   readonly session: MobileSessionCapability;
@@ -68,6 +72,10 @@ export function AppNavigator({
     (listener) => session.subscribe(listener),
     () => session.getState(),
     () => session.getState(),
+  );
+  const brand = useSyncExternalStore(
+    listener => branding?.subscribe(listener) ?? (() => {}),
+    () => branding?.getState() ?? null, () => branding?.getState() ?? null,
   );
   const scanState = useSyncExternalStore(
     (listener) => scan.subscribe(listener),
@@ -108,8 +116,8 @@ export function AppNavigator({
   }
   if (state.status === 'authenticated') {
     const accountKey = `${state.session.organizationId}/${state.session.membershipId}/${state.session.userId}`;
-    return <SessionWorkMode.Provider value={state.session.workModeEnabled === true}><TimeEditingProvider key={accountKey} capability={timeEditing} workModeEnabled={state.session.workModeEnabled} work={work} membershipId={state.session.membershipId} role={state.session.role} managementScope={state.session.managementScope}><ProductShell key={accountKey} identityLabel={state.identityLabel} role={state.session.role} nfcSetupAvailable={state.session.nfcSetupAvailable} managementScope={state.session.managementScope} locationsEnabled={state.session.locationsEnabled} employees={employees} session={session}
-      scan={scan} administration={administration} work={work} customerAuthority={state.session} offlineManual={offlineManual} lockScreen={lockScreen} offlineActive={offlineActive} /></TimeEditingProvider></SessionWorkMode.Provider>;
+    return <MobileBrandThemeProvider brand={brand}><SessionWorkMode.Provider value={state.session.workModeEnabled === true}><TimeEditingProvider key={accountKey} capability={timeEditing} workModeEnabled={state.session.workModeEnabled} work={work} membershipId={state.session.membershipId} role={state.session.role} managementScope={state.session.managementScope}><ProductShell key={accountKey} identityLabel={state.identityLabel} role={state.session.role} nfcSetupAvailable={state.session.nfcSetupAvailable} managementScope={state.session.managementScope} locationsEnabled={state.session.locationsEnabled} employees={employees} session={session}
+      scan={scan} administration={administration} work={work} customerAuthority={state.session} offlineManual={offlineManual} lockScreen={lockScreen} offlineActive={offlineActive} /></TimeEditingProvider></SessionWorkMode.Provider></MobileBrandThemeProvider>;
   }
   if (state.status === 'enrollment_only') {
     return <EmployeeEnrollmentScreen
@@ -121,8 +129,8 @@ export function AppNavigator({
   if (state.status === 'context_unavailable') {
     if (canPresentOfflineCaptureShell(state, scanState)) {
       return (
-        <ProductShell key="offline" identityLabel={state.identityLabel} role="offline" session={session} scan={scan}
-          administration={administration} offlineManual={offlineManual} lockScreen={lockScreen} offlineActive={offlineActive} confirmedOwnTime={confirmedOwnTime.current} />
+        <MobileBrandThemeProvider brand={brand}><ProductShell key="offline" identityLabel={state.identityLabel} role="offline" session={session} scan={scan}
+          administration={administration} offlineManual={offlineManual} lockScreen={lockScreen} offlineActive={offlineActive} confirmedOwnTime={confirmedOwnTime.current} /></MobileBrandThemeProvider>
       );
     }
     return (
@@ -178,7 +186,7 @@ function ProductShell({ identityLabel, role, nfcSetupAvailable = false, manageme
   readonly confirmedOwnTime?: MobileOwnTimeQueryResponse | null;
   readonly offlineManual: OfflineManualCaptureCapability;
 }) {
-  const mobileTokens = useMobileTokens();
+  const { tokens: mobileTokens, theme, brand } = useMobileTheme();
   const styles = useThemedStyles(createStyles);
 
   const ownDisplay=useOwnTimeDisplay(offlineManual);
@@ -237,7 +245,11 @@ function ProductShell({ identityLabel, role, nfcSetupAvailable = false, manageme
       <View style={styles.heading}>
         <View style={styles.brandHeading}>
           <Text accessibilityRole="header" style={styles.title}>{showSync ? 'Übertragung' : destinationLabels[destination]}</Text>
-          {!showSync && destination === 'capture' ? <View style={styles.brandHeading}>
+          {brand ? <View style={styles.tenantHeading}>
+            <Image accessible accessibilityLabel={brand.organizationName} resizeMode="contain"
+              source={{uri:`data:image/png;base64,${brand.branding[theme].logo}`}} style={styles.tenantLogo} />
+            <Text style={styles.brandName}>von {APP_NAME}</Text>
+          </View> : !showSync && destination === 'capture' ? <View style={styles.brandHeading}>
             <BrandMark size={28} /><Text style={styles.brandName}>{APP_NAME}</Text>
           </View> : null}
         </View>
@@ -315,11 +327,13 @@ const createStyles = (mobileTokens: MobileTokens) => StyleSheet.create({
     paddingTop: 16, paddingBottom: 8, gap: 8 },
   heading: { flex: 1, minWidth: 0 },
   brandHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  tenantHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, maxWidth: '100%' },
+  tenantLogo: { width: 96, height: 32, maxWidth: '100%' },
   brandName: { color: mobileTokens.color.textMuted, fontSize: 13, lineHeight: 18, fontWeight: '600' },
   title: { color: mobileTokens.color.text, fontSize: 22, lineHeight: 28, fontWeight: '800' },
   subtitle: { color: mobileTokens.color.textMuted, fontSize: 13, fontWeight: '600' },
   iconAction: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
-  confirmedDot: { width: 10, height: 10, borderRadius: 999, backgroundColor: mobileTokens.color.accent },
+  confirmedDot: { width: 10, height: 10, borderRadius: 999, backgroundColor: mobileTokens.color.success },
   pendingBadge: { minWidth: 24, height: 24, paddingHorizontal: 4, borderRadius: 999,
     backgroundColor: mobileTokens.color.notice, alignItems: 'center', justifyContent: 'center' },
   badgeText: { color: mobileTokens.color.onAccent, fontSize: 13, fontWeight: '800' },

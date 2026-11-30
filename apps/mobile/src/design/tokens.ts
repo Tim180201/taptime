@@ -1,3 +1,4 @@
+import type { Branding } from '@taptime/core';
 const dark = Object.freeze({
   ground: '#0E1512', surface: '#141C19', surfaceRaised: '#1A2320', line: '#24302C',
   text: '#F2F5F4', textMuted: '#97A5A0', accent: '#7EE0C0', onAccent: '#0E1512',
@@ -33,7 +34,19 @@ export const mobileThemes = Object.freeze({ dark: tokens(dark, dark.surface), li
 // Static dark palette for launch-screen colors and compatibility with raster tests.
 export const mobileTokens = mobileThemes.dark;
 export const mobileFont = mobileTokens.font;
-export type MobileTokens = typeof mobileTokens;
+export type MobileTokens = Omit<typeof mobileTokens,'color'> & {
+  readonly color: { readonly [Key in keyof typeof mobileTokens.color]: string };
+};
 export type MobileColorToken = keyof MobileTokens['color'];
 export type MobileTheme = keyof typeof mobileThemes;
 export type ThemePreference = MobileTheme | 'automatic';
+
+export function brandedMobileTokens(theme: MobileTheme, branding: Branding): MobileTokens {
+  const base = mobileThemes[theme];
+  const {accent,onAccent} = branding[theme];
+  return {...base,color:{...base.color,
+    accent,onAccent,action:accent,onAction:onAccent,
+    primary:accent,primaryPressed:accent,callToAction:accent,focus:accent,
+    scanAccent:branding.dark.accent,scanOnResult:branding.dark.onAccent,
+  }};
+}

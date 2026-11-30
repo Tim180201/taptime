@@ -1,3 +1,5 @@
+import { brandingColor } from '@taptime/core';
+import type { BrandOwner, CachedBranding } from '../branding/MobileBranding';
 import type { StoredOfflineCommand } from './OfflineEvidence';
 import { OFFLINE_SCHEMA_V8_TO_V9, snapshotRestore, readRestoreDelivery, acceptRestore, type RestoreDelivery } from './OfflineRestoreEvidence';
 import type { ConfirmedOwnTime, OwnTimeOwner } from '../work/ProvisionalOwnTime';
@@ -293,7 +295,7 @@ export interface UntransferredCapture {
   readonly reason: string;
 }
 
-export const OFFLINE_LOCAL_SCHEMA_VERSION_V10 = 10;
+export const OFFLINE_LOCAL_SCHEMA_VERSION_V11 = 11;
 
 export const OFFLINE_DATABASE_NAME = 'taptime-offline-v1.db';
 const lowercaseSha256Pattern = /^[0-9a-f]{64}$/;
@@ -338,18 +340,18 @@ export class OfflineCaptureDatabase {
           await database.closeAsync().catch(() => undefined);
           return this.protect('corrupt_row');
         }
-        if (version.user_version > OFFLINE_LOCAL_SCHEMA_VERSION_V10) {
+        if (version.user_version > OFFLINE_LOCAL_SCHEMA_VERSION_V11) {
           await database.closeAsync().catch(() => undefined);
           return this.protect('unknown_schema');
         }
-        if (version.user_version < OFFLINE_LOCAL_SCHEMA_VERSION_V10) {
+        if (version.user_version < OFFLINE_LOCAL_SCHEMA_VERSION_V11) {
           try {
             // Parent-table replacement requires FK enforcement off before BEGIN, not inside it.
             // Validate the complete graph before committing and re-enable enforcement below.
             await database.execAsync('PRAGMA foreign_keys = OFF;');
             await database.withExclusiveTransactionAsync(async (transaction) => {
               if (version.user_version === 0) {
-                await transaction.execAsync(OFFLINE_SCHEMA_V10);
+                await transaction.execAsync(OFFLINE_SCHEMA_V11);
               } else {
                 if (version.user_version === 1) await transaction.execAsync(OFFLINE_SCHEMA_V1_TO_V2);
                 if (version.user_version <= 2) await transaction.execAsync(OFFLINE_SCHEMA_V2_TO_V3);
@@ -360,11 +362,12 @@ export class OfflineCaptureDatabase {
                 if (version.user_version <= OFFLINE_LOCAL_SCHEMA_VERSION_V7) await transaction.execAsync(OFFLINE_SCHEMA_V7_TO_V8);
               }
               if (version.user_version > 0 && version.user_version <= 8) await transaction.execAsync(OFFLINE_SCHEMA_V8_TO_V9);
-              if (version.user_version > 0) await transaction.execAsync(OFFLINE_SCHEMA_V9_TO_V10);
+              if (version.user_version > 0 && version.user_version < 10) await transaction.execAsync(OFFLINE_SCHEMA_V9_TO_V10);
+              if (version.user_version > 0) await transaction.execAsync(OFFLINE_SCHEMA_V10_TO_V11);
               if ((await transaction.getAllAsync('PRAGMA foreign_key_check')).length !== 0) {
                 throw new Error('Offline migration foreign key check failed');
               }
-              await transaction.execAsync(`PRAGMA user_version = ${OFFLINE_LOCAL_SCHEMA_VERSION_V10}`);
+              await transaction.execAsync(`PRAGMA user_version = ${OFFLINE_LOCAL_SCHEMA_VERSION_V11}`);
             });
           } catch (error) {
             await database.closeAsync().catch(() => undefined);
@@ -409,6 +412,39 @@ export class OfflineCaptureDatabase {
         installationBindingDigest: row.installation_binding_digest,
       };
     });
+  }
+
+  readBranding(owner: BrandOwner): Promise<CachedBranding | null> {
+    return this.serialized(async () => {
+      const row = await this.requireReady().getFirstAsync<{
+        organization_name:string; light_accent:string; light_logo:string;
+        dark_accent:string; dark_logo:string; etag:string | null;
+      }>(`SELECT organization_name, light_accent, light_logo, dark_accent, dark_logo, etag
+          FROM offline_branding WHERE organization_id=? AND user_id=? AND membership_id=?`,
+        [owner.organizationId,owner.userId,owner.membershipId]);
+      if (!row) return null;
+      const light = brandingColor('light',row.light_accent), dark = brandingColor('dark',row.dark_accent);
+      if ('error' in light || 'error' in dark) return null;
+      return {organizationName:row.organization_name,etag:row.etag,branding:{
+        light:{...light,accent:row.light_accent,logo:row.light_logo},
+        dark:{...dark,accent:row.dark_accent,logo:row.dark_logo},
+      }};
+    });
+  }
+
+  saveBranding(owner: BrandOwner, value: CachedBranding): Promise<void> {
+    return this.serialized(async () => {
+      const {light,dark} = value.branding;
+      await this.requireReady().runAsync(`INSERT OR REPLACE INTO offline_branding
+        (singleton_id, organization_id, user_id, membership_id, organization_name,
+         light_accent, light_logo, dark_accent, dark_logo, etag) VALUES (1,?,?,?,?,?,?,?,?,?)`,
+        [owner.organizationId,owner.userId,owner.membershipId,value.organizationName,
+         light.accent,light.logo,dark.accent,dark.logo,value.etag]);
+    });
+  }
+
+  clearBranding(): Promise<void> {
+    return this.serialized(async () => { await this.requireReady().runAsync('DELETE FROM offline_branding',[]); });
   }
 
   readConfirmedOwnTime(owner: OwnTimeOwner): Promise<ConfirmedOwnTime | null> {
@@ -2763,6 +2799,15 @@ export const OFFLINE_SCHEMA_V8 = OFFLINE_SCHEMA_V7 + OFFLINE_SCHEMA_V7_TO_V8;
 const OFFLINE_SCHEMA_V9_TO_V10 = 'ALTER TABLE offline_owner ADD COLUMN work_mode_enabled INTEGER NOT NULL DEFAULT 0 CHECK(work_mode_enabled IN (0,1));';
 export const OFFLINE_SCHEMA_V9 = OFFLINE_SCHEMA_V8 + OFFLINE_SCHEMA_V8_TO_V9;
 export const OFFLINE_SCHEMA_V10 = OFFLINE_SCHEMA_V9 + OFFLINE_SCHEMA_V9_TO_V10;
+
+const OFFLINE_SCHEMA_V10_TO_V11 = `
+CREATE TABLE offline_branding (
+  singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+  organization_id TEXT NOT NULL, user_id TEXT NOT NULL, membership_id TEXT NOT NULL,
+  organization_name TEXT NOT NULL, light_accent TEXT NOT NULL, light_logo TEXT NOT NULL,
+  dark_accent TEXT NOT NULL, dark_logo TEXT NOT NULL, etag TEXT
+) STRICT;`;
+export const OFFLINE_SCHEMA_V11 = OFFLINE_SCHEMA_V10 + OFFLINE_SCHEMA_V10_TO_V11;
 
 function validConfirmedOwnTime(value:unknown):value is ConfirmedOwnTime {
   if(!isRecord(value)||!['activeTimeId,breakStartedAt,confirmedAt,startedAt,target','activeTimeId,breakStartedAt,confirmedAt,startedAt,target,workMode'].includes(Object.keys(value).sort().join(','))

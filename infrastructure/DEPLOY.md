@@ -983,4 +983,14 @@ regulären Sicherung und Wiederherstellung.
 
 Mit einem Mitglied dieses Betriebs im Web anmelden und beide Farbschemata prüfen. Kopfband und
 mobile Kopfzeile zeigen das Logo für dunklen Hintergrund und „von Taptura“. Nach dem Abmelden
-erscheint die Taptura-Anmeldung. Für die App folgt die Darstellung mit T-149b.
+erscheint die Taptura-Anmeldung.
+
+### T-149b · Marke am Gerät prüfen
+
+Die App verwendet das additive lokale Schema 11. Nach dem ersten Start keine ältere App über
+diesen Datenbestand installieren. Wartende Belege müssen auch nach dem Update sichtbar sein.
+
+Am Gerät mit eingerichtetem Testbetrieb anmelden. In „Erfassen“, „Meine Zeiten“ und „Übertragung“
+Logo, „von Taptura“ und Akzent in beiden Farbschemata prüfen. Ohne Netz neu starten und die Marke
+im ersten angemeldeten Bild sowie im Offline-Kopf kontrollieren. Nach dem Abmelden und bei Anmeldung
+mit einem anderen Testkonto muss dessen eigener Markenstand erscheinen. Die Anmeldung trägt Taptura.

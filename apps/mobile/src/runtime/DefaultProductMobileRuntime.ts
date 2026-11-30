@@ -1,3 +1,4 @@
+import type { MobileBrandingCapability } from '../branding/MobileBranding';
 import type { WorkMode } from '@taptime/core';
 import { EMPTY_OWN_TIME_DISPLAY } from '../work/ProvisionalOwnTime';
 import type { LockScreenCapability, CaptureBoundary } from '../lockScreen/contracts';
@@ -19,6 +20,7 @@ import type {
 import type { ScanFeedbackLifecycle } from '../feedback/ScanFeedbackCoordinator';
 
 export interface ProductMobileRuntime {
+  readonly branding?: MobileBrandingCapability;
   readonly lockScreen?: LockScreenCapability;
   readonly timeEditing?: TimeEditingCapability;
   readonly employees?: EmployeesCapability;
@@ -131,6 +133,7 @@ export class DefaultProductMobileRuntime implements ProductMobileRuntime {
     private readonly timeEditingCoordinator?: TimeEditingCoordinator,
     private readonly activity?: MobileAppActivity,
     private readonly lockScreenOwner?: LockScreenCapability & CaptureBoundary & {start():void;stop():void},
+    readonly branding?: MobileBrandingCapability,
   ) {
     const lockScreen = this.lockScreenOwner;
     this.lockScreenCapability = lockScreen ? Object.freeze({

@@ -36,7 +36,7 @@ export function SynchronizationScreen({ scan, indicator, signOut, lockScreen }: 
     </Text>
     <Card><Text style={{ color: mobileTokens.color.textMuted, fontSize: 13 }}>Zustand</Text>
       <Text accessibilityLiveRegion="polite" style={{ fontSize: 15, fontWeight: '800',
-        color: status.kind === 'confirmed' ? mobileTokens.color.accent : mobileTokens.color.notice }}>
+        color: status.kind === 'confirmed' ? mobileTokens.color.success : mobileTokens.color.notice }}>
         {state.transmissionPaused ? `Übertragung angehalten: ${presentScanState(state).message}` : state.updateRequired ? 'Bitte App aktualisieren' : state.restoreReviews?.length ? 'Wird nach Wiederherstellung geprüft' : unreported.length ? `${unreported.length} Erfassung konnte nicht übertragen werden` : reported.length ? `${reported.length} Erfassung · Wird von der Verwaltung geprüft` : status.kind === 'confirmed' ? 'Alles bestätigt' : status.kind === 'pending' ? 'Wird nachgereicht'
           : status.kind === 'protected' ? 'Vorgänge geschützt' : status.kind === 'review' ? 'Wird von der Verwaltung geprüft' : 'Noch nicht bestätigt'}
       </Text>

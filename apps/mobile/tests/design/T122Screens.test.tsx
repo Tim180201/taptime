@@ -3,6 +3,9 @@ import { createElement as h, type ReactElement } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { readdir } from 'node:fs/promises';
+import { MobileBrandThemeProvider } from '../../src/design/MobileBrandThemeProvider';
+import { sampleBrand, brandResponse } from '../support/brandingFixture';
+import { OutcomeNotice } from '../../src/design/OutcomeNotice';
 import { customerSearch, setupSearch } from '../search/fixtures';
 import { mobileThemes, type MobileTheme } from '../../src/design/tokens';
 import { MobileThemeContext } from '../../src/design/useMobileTheme';
@@ -96,4 +99,20 @@ it('shows the last lock-screen diagnostic under Übertragung and removes it when
   state={notificationsDenied:false,blockedReason:null};
   view.rerender(themed('dark',h(SynchronizationScreen,{scan,lockScreen})));
   expect(screen.queryByText(/Letzter Sperrbildschirm-Tipp:/)).toBeNull();
+});
+
+it.each(['dark','light'] as const)('T149b keeps running, warning and error indicators independent of the selected filter (%s)', theme => {
+  const state = {...employeesState,filter:true,summary:{...employeesState.summary,runningCount:1,
+    packageUsage:{activeAccessCount:2,packageSize:1},
+    people:[{...person,isRunning:true,runningSince:employeesState.summary.serverTime,runningTargetDisplayName:'Werkstatt'}],
+  }};
+  render(themed(theme,h(MobileBrandThemeProvider,{brand:{organizationName:brandResponse.organizationName,branding:sampleBrand,etag:null}},
+    h(EmployeesScreen,{employees:{...employees,getState:()=>state},scope:{kind:'organization'},locationsEnabled:false}),
+    h(OutcomeNotice,{message:'Speichern fehlgeschlagen.',error:true}),
+  )));
+  const palette = mobileThemes[theme].color;
+  expect(getComputedStyle(screen.getByRole('button',{name:'Alex Beispiel, Zeit läuft'}).lastElementChild!).backgroundColor).toBe(rgb(palette.running));
+  expect(getComputedStyle(screen.getByText(/Paket überschritten/)).color).toBe(rgb(palette.warning));
+  expect(getComputedStyle(screen.getByText('Speichern fehlgeschlagen.')).color).toBe(rgb(palette.error));
+  expect(getComputedStyle(screen.getByRole('tab',{name:'Zeit läuft'})).backgroundColor).toBe(rgb(sampleBrand[theme].accent));
 });
