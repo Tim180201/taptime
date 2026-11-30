@@ -2176,3 +2176,13 @@ gemeinsame Deploy mit T-144 und T-055 wandert hinter T-147. Er liefert dann auch
 App-Build für alles. Die Reihenfolge Server, Apps, Mindest-Builds aus DEPLOY.md bleibt.
 **Warum:** Der Schalter ist eine Entscheidung bei der Einführung eines Kunden. Der PO ist derzeit nicht am Mac, und ein
 Build statt mehrerer spart Geräteabnahmen. Bis zum Deploy kann der harmlose WAL-Fehlalarm aus T-144 erneut auftreten.
+
+## D-167 · Jede Umsetzung läuft über einen Pull Request · 30.11.2026 · Tim (PO), Claude (TL)
+Development arbeitet auf einem Zweig `task/<aufgabe>` und öffnet einen Pull Request gegen `main`; die volle CI läuft
+dort, bevor etwas auf `main` liegt. Der TL holt den Zweig selbst und prüft einen bestimmten Commit. Gemergt wird nur
+dieser, als Squash-Merge, nach `APPROVED` und mit grüner CI. Dokumentations-Commits des TL gehen weiter direkt auf
+`main`. Der Ablauf steht in AGENTS 7. Stufe 2 (T-155) erzwingt ihn technisch mit einer Schutzregel für `main`.
+**Warum:** Bisher lief die echte CI erst nach dem Push auf `main`. Am 29.11. war `main` zweimal rot (drei Ursachen,
+keine im Diff), und ein roter Lauf blockiert den Image-Bau. Der TL kann Docker-Tests nicht selbst ausführen und bekam
+den Stand nur über den Mac des PO. Mit dem Pull Request bleibt `main` auslieferbar, und der Review hängt nicht mehr an
+der Verbindung zum Mac. Jede Aufgabe kostet dafür etwa einen CI-Lauf mehr.

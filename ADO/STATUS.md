@@ -18,8 +18,10 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
   Lokales Schema 8: keine ältere App darüber installieren.
 - **Aufgabe:** T-144 und T-055a bis d sind auf main (Migrationen 069 bis 071, lokales Schema 9 in der App), zuletzt
-  `3ce835a`. T-148a ist auf main (online / vor Ort: Server, Web, Export; Migration 072). Jetzt T-148b (App), der Brief
-  folgt vom TL. Der gemeinsame Deploy kommt nach T-147 (D-166); die Messung zu T-144 vorher und nachher macht der PO.
+  `3ce835a`. T-148a ist auf main (online / vor Ort: Server, Web, Export; Migration 072, `5a1b666`). Jetzt T-148b (App,
+  Brief in TASK). Der gemeinsame Deploy kommt nach T-147 (D-166); die Messung zu T-144 vorher und nachher macht der PO.
+- **Ablauf:** Seit dem 30.11. läuft jede Umsetzung über einen Pull Request (D-167, AGENTS 7); T-148b ist die erste. Der
+  technische Schutz von `main` folgt mit T-155.
 - **CI:** läuft seit dem 29.11. fest auf `ubuntu-24.04`, wie der Server. `ubuntu-latest` ist jetzt Ubuntu 26.04; dessen
   `timeout` bricht die Frist der Retention (T-153, BEKANNTE).
 - **frogs:** Der Pilot ist zugesagt (CEO, Ende November). Wünsche: nur zugeordnete Schüler, Gruppenstunden, online und

@@ -47,7 +47,7 @@ Maßstab bleibt `ADO/01_Architecture/Product_Vision.md` und `Product_Principles.
 |---|---|---|
 | **Product Owner** | Tim | Produkt, Preis, Recht, Geld, Kunden. **Verhaltensabnahme**: benutzt das Produkt und sagt, ob es das Richtige tut. Go/No-Go bei Deploy, Store-Release, erstem Kunden. |
 | **Technical Lead** | Claude | Architektur, Aufgabenzuschnitt, Risiko, **technische Abnahme**. Reviewt jeden Diff vor dem Merge. Schreibt die Briefings. |
-| **Development** | Codex | Implementiert genau den Scope aus `ADO/TASK.md`. Führt Tests und Builds aus. Committet nach Freigabe. |
+| **Development** | Codex | Implementiert genau den Scope aus `ADO/TASK.md`. Führt Tests und Builds aus. Committet auf dem Aufgabenzweig, merged nach Freigabe (Abschnitt 7). |
 
 **Der Product Owner autorisiert niemals Commit-Hashes, Trees oder Baselines.**
 Er beurteilt Produktverhalten und Geschäft. Technische Abnahme liegt beim Technical Lead.
@@ -143,16 +143,37 @@ Alles unter `ADO/99_Archive/` ist Historie und wird nicht gelesen.
 - CI und Image-Workflow laufen automatisch und werden nicht unterbrochen. Deploy bezeichnet
   ausschließlich die Ausführung von `infrastructure/deploy` auf dem Server; der automatische
   Image-Bau samt GHCR-Bereinigung und Veröffentlichung ist kein Deploy.
-- Kein Commit, Push, PR oder Merge ohne ausdrücklichen Auftrag.
-- Nach `APPROVED` durch den Technical Lead darf direkt committet und nach `main` gepusht
-  werden. Vorher Remote-Stand prüfen, CI muss grün sein.
+- Kein Commit, Push, PR oder Merge ohne ausdrücklichen Auftrag. Der Brief in `ADO/TASK.md` ist
+  der Auftrag für Zweig, Commits und Pull Request seiner Aufgabe, nicht für den Merge.
+- **Jede Umsetzung läuft über einen Pull Request (D-167).** Auf `main` wird Umsetzung nie
+  direkt gepusht.
+  1. **Zweig:** `task/<aufgabe>` vom aktuellen `main`, etwa `task/t148b`. Development committet
+     und pusht dort. Der Zweig ändert nichts unter `ADO/` und nicht diese Datei.
+  2. **Pull Request** gegen `main`, sobald die eigenen Prüfungen und, wo Abschnitt 4 es
+     verlangt, das unabhängige Review bestanden sind. Sein Text ist der Abschlussbericht
+     (Abschnitt 8), ohne Namen, Geheimnisse und Inhalte aus Prüfordnern. Die CI läuft auf dem
+     Pull Request.
+  3. **Meldung an den Technical Lead:** Zweig, Commit-SHA, Nummer des Pull Requests sowie
+     Lauf-ID und Ergebnis der CI für genau diesen Commit. Der Technical Lead holt den Zweig
+     selbst.
+  4. **Nachbesserungen** sind weitere Commits auf dem Zweig: kein Amend, kein Rebase, kein
+     Force-Push. Neues von `main` kommt als Merge in den Zweig.
+  5. **Merge** nur, wenn `APPROVED` für genau den Kopf-Commit vorliegt und dessen CI grün ist
+     (`gh pr checks`). Squash-Merge mit der Nachricht des Technical Lead, gebunden an den
+     geprüften Commit (`gh pr merge --squash --match-head-commit <sha>`), danach den Zweig
+     löschen. Gemeldet werden Commit-SHA sowie Ergebnis und Lauf-ID von CI und Image-Workflow
+     auf `main`.
+  6. **Schlusszeilen** in STATUS, PLAN und BEKANNTE schreibt der Technical Lead mit dem
+     nächsten Dokumentations-Commit. P2 und P3 aus dem unabhängigen Review stehen dafür im
+     Abschlussbericht.
 - **Produktion, Produktionsdaten, Deployment, Store-Veröffentlichung und alles, was Geld
   kostet, brauchen immer eine separate ausdrückliche Freigabe des Product Owners.**
-- „Nicht committen vor `APPROVED`" in `ADO/TASK.md` bezieht sich auf die **Umsetzung**. Ein
+- „Kein Merge vor `APPROVED`" in `ADO/TASK.md` bezieht sich auf die **Umsetzung**. Ein
   **Dokumentations-Commit**, den der Technical Lead ausdrücklich beauftragt, ist davon
-  ausgenommen und wird **vor** der Umsetzung erstellt, getrennt von ihr. Begründung: Diese
-  Dateien sind die Anweisung selbst — der Technical Lead hat sie geschrieben, es gibt daran
-  nichts abzunehmen. Sie zusammen mit dem Code zu committen, vermischt Auftrag und Ergebnis.
+  ausgenommen: Er geht ohne Pull Request direkt auf `main` und wird **vor** der Umsetzung
+  erstellt, getrennt von ihr. Begründung: Diese Dateien sind die Anweisung selbst — der
+  Technical Lead hat sie geschrieben, es gibt daran nichts abzunehmen. Sie zusammen mit dem
+  Code zu committen, vermischt Auftrag und Ergebnis.
 - Ein Dokumentations-Commit berührt **ausschließlich** Dateien unter `ADO/` sowie diese Datei,
   `AGENTS.md`. Berührt er irgendetwas anderes, ist er keiner.
 - Ein Dokumentations-Commit wird sofort gepusht. Er ist wertlos, solange er
@@ -164,10 +185,14 @@ Alles unter `ADO/99_Archive/` ist Historie und wird nicht gelesen.
   `patch -p1` einspielen (nicht `git apply`), nur die betroffenen Dateien committen, `[skip ci]`,
   pushen, Patch-Datei löschen.
 - Prüf- und Analyseordner (`.tXXX-review/`, `.audit-*`) werden nie committet.
-- Review ohne Verbindung zum Mac (19.10.): Codex legt den geprüften Stand als Zweig `review/<aufgabe>` ab, Fotos auf
-  einem verwaisten Zweig `review/<aufgabe>-fotos`; nach `APPROVED` Fast-forward auf `main` und beide Zweige löschen.
-- Nach dem Push wird ein roter CI- oder Image-Lauf gemeldet. Eine Nachbesserung wird erst nach
-  Rückfrage beim Technical Lead committet, auch eine reine Test- oder Stilkorrektur (04.10.).
+- Fotos für das Review liegen im Prüfordner. Ohne Verbindung zum Mac legt Codex sie auf einem
+  verwaisten Zweig `review/<aufgabe>-fotos` ab, der nach `APPROVED` gelöscht wird (19.10.).
+- Roter Lauf: Auf dem Aufgabenzweig behebt Development Fehler aus der eigenen Änderung selbst,
+  vor der Meldung an den Technical Lead. Liegt die Ursache außerhalb der Änderung (Runner,
+  Werkzeugversion, fremder Test), wird gemeldet statt umgangen. Nach `APPROVED` und auf `main`
+  wird ein roter CI- oder Image-Lauf gemeldet; eine Nachbesserung folgt erst nach Rückfrage
+  beim Technical Lead, auch eine reine Test- oder Stilkorrektur (04.10.), und läuft wieder
+  über einen Pull Request.
 - Vor jedem Deploy fragt der Technical Lead den Product Owner die PO-Schritte aus
   `infrastructure/DEPLOY.md` für alle enthaltenen Aufgaben ab. Am 04.10. fehlte deshalb ein
   Schlüssel in `/opt/taptime/.env`, und Einladungen scheiterten bis zum zweiten Deploy.

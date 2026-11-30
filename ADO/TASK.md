@@ -1,68 +1,75 @@
 # Aktuelle Aufgabe
 
-> **Stand 30.11.2026:** T-055d ist auf main (`3ce835a`). Der Deploy mit T-144 und T-055 kommt nach T-147 (D-166).
-> Jetzt T-148a. Danach T-148b (App), T-149, T-147, dann ein Deploy und die App-Builds.
+> **Stand 30.11.2026:** T-148a ist auf main (`5a1b666`). Jetzt T-148b, die erste Aufgabe über einen Pull Request
+> (AGENTS 7, D-167). Danach T-149, T-147, dann ein Deploy und die App-Builds (D-166).
 
-## T-148a · Online oder vor Ort: Server, Web und Export (D-164, D-166)
+## T-148b · Online oder vor Ort: App (D-164)
 
-**Für:** Development (Astra, Extra High) · **Risiko:** mittel bis hoch. Eine neue Angabe an Zeiten, neue
-Vertragsversionen und der Export, an dem Lohn und Abrechnung hängen · **Zeitbox:** zwei Sitzungen. Reißt sie, wird
-geschnitten und gemeldet (AGENTS 3).
+**Für:** Development (Astra, Extra High) · **Risiko:** hoch. Es geht um Belege auf dem Gerät, eine neue Belegversion
+und die Wiederaufnahme nach einem Restore · **Zeitbox:** zwei Sitzungen. Reißt sie, wird zuerst Punkt 6 abgetrennt
+und gemeldet (AGENTS 3).
 
-**Grundlage:** D-164, D-166, D-156 (feste Exportformate), D-070 (Nachtragen bleibt gekennzeichnet).
-
-### Festlegungen des TL
-
-1. **Schalter:** Jeder Betrieb hat einen Schalter „Online / vor Ort“, Standard aus. Nur der Betreiber setzt ihn, im
-   Betreiber-Bereich, mit Grund und Protokolleintrag wie bei der Paketgröße. Web und App erfahren ihn über neue
-   Vertragsversionen.
-2. **Angabe:** Es gibt genau zwei Werte, „vor Ort“ und „online“. Die Angabe entsteht am Ereignis und kommt über die
-   Business Engine an den Zeiteintrag (Vision-Check 2). Gespeichert wird nur, was ein Mensch gewählt hat. Die wirksame
-   Angabe eines Eintrags ist: der gespeicherte Wert, sonst „vor Ort“, wenn der Start per Karte kam, sonst „nicht
-   angegeben“.
-3. **Nie eine Erfassung abweisen:** Fehlt die Angabe (alte App, alter Web-Stand), wird trotzdem gebucht; der Eintrag
-   ist dann „nicht angegeben“. Eine mitgeschickte Angabe wird auch bei ausgeschaltetem Schalter gespeichert, aber
-   nirgends gezeigt.
-4. **Ändern:** Verwaltung und Standortleitung (eigener Bereich) ändern die Angabe über den bestehenden Korrekturweg,
-   als Revision mit Grund.
-5. **Verträge:** nur neue, versionierte Verträge und Lesefunktionen; bestehende Versionen bleiben unverändert. Dazu
-   gehört die nächste Belegversion des Offline-Vertrags für manuelle Starts mit der Angabe, samt Testvektoren. Der
-   Server nimmt sie an; die App folgt in T-148b.
+**Grundlage:** D-164, D-166, die Wiederaufnahme aus T-055d und die Verträge aus T-148a. Die App nutzt davon: Sitzung
+Version 4 (`workModeEnabled`), Belegversion 4 über `/v5/lifecycle-events/offline`, `/v2/lifecycle-events/manual`,
+`/v2/time-records/backfill`, `/v2/administration/time-records/correct`, `/v2/restore-recovery/evidence` und den
+Accept-Typ `work-mode.v1`.
 
 ### Umfang
 
-1. **Migration:** Schalter, Angabe an Ereignis, Zeiteintrag und Revision, wirksame Angabe in neuen Lesefunktionen,
-   Betreiberfunktion mit Protokoll. Mandantenbindung, RLS und minimale Rechte wie bisher; Lebenszyklus benennen
-   (AGENTS 1.5).
-2. **Erfassen im Web:** Beim manuellen Starten und bei jedem Nachtragen (eigene Zeit, „Zeit hinzufügen“ der
-   Verwaltung, „Zeit nachtragen“ in der Prüfung) wählt man „Vor Ort“ oder „Online“, ohne Vorauswahl; ohne Wahl kein
-   Absenden. Nur bei eingeschaltetem Schalter sichtbar. Pause, Weiter und Stopp fragen nicht.
-3. **Anzeigen im Web:** Zeitenlisten, Personen- und Kundenansicht und die Prüfung zeigen die wirksame Angabe als
-   Text. Farbe trägt die Bedeutung nie allein.
-4. **Export:** die nächste Version der Einzelzeiten-CSV mit einer Spalte für die wirksame Angabe („vor Ort“,
-   „online“, leer) und die nächste Version der Monatsübersicht mit den Stunden vor Ort, online und nicht angegeben je
-   Person. Das Web fordert die neuen Versionen nur bei eingeschaltetem Schalter an; sonst bleibt der Export bytegleich.
-5. **Betreiber-Bereich:** Schalter je Betrieb mit Grund; die Übersicht zeigt den Zustand.
-6. **`infrastructure/DEPLOY.md`:** der PO-Schritt, den Schalter für einen Betrieb zu setzen (AGENTS 7).
+1. **Schalter:** Die App fragt die Sitzung in Version 4 an und liest den Schalter daraus; ohne Netz gilt der zuletzt
+   bekannte Stand. Ältere Antwortformen bleiben gültig, der Schalter gilt dann als aus. Ist er aus, bleibt alles wie
+   heute: keine Auswahl, keine Anzeige, Belege und alle Anfragen außer der Sitzungsanfrage unverändert.
+2. **Manuell starten:** Bei eingeschaltetem Schalter wählt die Person mit zwei großen Knöpfen „Vor Ort“ oder „Online“
+   (PO 29.11.). Es gibt keine Vorauswahl, ohne Wahl keinen Start. Das gilt für jeden Weg, auf dem die App einen
+   manuellen Start auslöst, auch für den Wechsel auf ein anderes Ziel. Karte, Pause, Weiter, Stopp und der
+   Sperrbildschirm fragen nicht.
+3. **Beleg:** Ein Beleg bekommt Version 4 genau dann, wenn er eine Angabe trägt, und geht an `/v5/…`. Alle anderen
+   Belege behalten Version und Weg. Die Angabe gilt mit und ohne Netz gleich; die vorläufige Anzeige (D-158) zeigt
+   sie sofort aus dem eigenen Beleg.
+4. **Nachtragen:** Die Auswahl ist Pflicht, für eigene und für fremde Zeiten.
+5. **Anzeigen:** Wo die App Zeiteinträge zeigt und der Server die Angabe schon liefert (laufende Erfassung, eigene
+   Zeiten, Kalender, Zeiten verwalteter Personen), steht sie als Text: „Vor Ort“, „Online“ oder „Nicht angegeben“.
+6. **Ändern:** Wer in der App Zeiten korrigieren darf, kann die Angabe dabei ändern wie im Web: freiwillig, und eine
+   Änderung braucht einen Grund.
+7. **Wiederaufnahme (T-055d):** Belege der Version 4 gehen mit Vertragsversion 2 und `encodeRestoreEvidenceV2` an
+   `/v2/restore-recovery/evidence`, alle anderen wie bisher. Gemischte Bestände laufen weiter in Gerätefolge. Heute
+   scheitert ein Beleg der Version 4 an der Prüfung in `OfflineRestoreEvidence.ts` und hielte das Gerät an.
+8. **Grenzfälle, so entschieden:**
+   - Hält die App eine Zeit für laufend, der Server aber nicht, entsteht ein Eintrag ohne Angabe. Das bleibt so: Eine
+     Erfassung wird nie wegen fehlender Angabe abgewiesen oder aufgehalten.
+   - Wird der Schalter ausgeschaltet, während Belege mit Angabe warten, werden sie unverändert übertragen.
+   - Kennt der Server `/v5` nicht (Rollback vor T-148a), wartet der Beleg. Er wird nie gelöscht und nie herabgestuft.
+9. **Gerätedatenbank:** eine Migration nur, wenn nötig, dann additiv und mit getestetem Aufstieg von Schema 9.
+10. **Lebenszyklus (AGENTS 1.5):** Die Angabe entsteht mit dem Beleg, wird auf dem Gerät nie geändert und
+    verschwindet mit ihm.
+11. **`infrastructure/DEPLOY.md`:** Der Betreiber schaltet einen Betrieb erst ein, wenn die Mindest-Builds die neue
+    App verlangen; aus älteren Apps bleiben manuelle Starts „nicht angegeben“. Dazu das Verhalten nach einem Rollback.
 
 ### Tests und Nachweis
 
-- **Schalter aus:** alle bisherigen Antworten und Exporte bytegleich.
-- **Wirksame Angabe:** Karte, manuell mit Wahl, manuell ohne Wahl, Nachtragen, Korrektur mit Revision, alte Einträge.
-- **Rechte:** Nur der Betreiber schaltet. Die Standortleitung ändert nur im eigenen Bereich; ein fremder Betrieb wird
-  abgewiesen.
-- **Export:** Spalte und Summen stimmen mit den Einzelzeiten überein, auch über Mitternacht und Monatsgrenze; der
-  Formelschutz bleibt.
-- **Offline-Vertrag:** neue Belegversion mit Vektoren; alte Versionen werden unverändert angenommen.
-- **Web:** Layout- und Barrierefreiheitsprüfung (alle Chrome-Shards), Tastatur, schmale Breite.
-- **Rot zuerst** gegen `3ce835a`. Die CI ganz lokal nachbauen. Ein unabhängiges Review (AGENTS 4).
-- **Bericht:** `.t148a-review/bericht.md` mit den PO-Schritten.
+- **Schalter aus und ältere Sitzungsform:** Belege und Anfragen sind bytegleich zu heute (außer der Sitzungsanfrage),
+  die App arbeitet weiter.
+- **Start:** ohne Wahl unmöglich, auch beim Zielwechsel; mit Wahl ein Beleg der Version 4 mit dem Wert, mit und ohne
+  Netz, nach einem App-Neustart unverändert. Stopp, Pause und Karte erzeugen weiter die bisherige Version.
+- **Ende zu Ende:** der echte App-Code gegen den echten Server: Start „Online“ ergibt einen Zeiteintrag mit dieser
+  wirksamen Angabe; dasselbe für einen Nachtrag und eine Änderung.
+- **Wiederaufnahme:** ein Beleg der Version 4 allein und im gemischten Bestand, bis zum Archivnachweis.
+- **Grenzfälle** aus Punkt 8, jeder mit einem Test.
+- **Anzeige:** Texte, Vorlesetexte für beide Knöpfe, große Schrift.
+- **Rot zuerst** gegen den Stand vor der Änderung. Lokal laufen Typecheck und Tests der berührten Workspaces und die
+  Offline-Suite; die volle CI läuft auf dem Pull Request. Ein unabhängiges Review (AGENTS 4).
+- **Bericht:** `.t148b-review/bericht.md`; die vier Punkte daraus sind der Text des Pull Requests.
+
+### Ablauf (AGENTS 7)
+
+Zweig `task/t148b` vom aktuellen `main`, Commits dort, Pull Request gegen `main`. Die Meldung an den TL nennt Zweig,
+Commit-SHA, Pull Request und den CI-Lauf zu genau diesem Commit. Kein Merge vor `APPROVED`.
 
 ### Grenzen
 
-- Keine App-Änderung (T-148b). Keine Preise, Löhne oder Lohnarten (T-123b). Keine Gruppen (T-151).
-- Widerspricht der Code einer Festlegung oben, melden statt umdeuten.
-- Kein Deploy, kein Server, kein Supabase, kein EAS-Build, keine GHCR-Paketaktion, keine Image-Pulls, nichts
-  installieren.
-- Kein Commit vor `APPROVED`. `acceptance.yml`, `.dossier/`, `junit-*.xml` und `Claude outputs/` gehören dem PO: nicht
-  ändern, nicht committen, nicht löschen.
+- Keine Server-Änderung, nichts unter `ADO/`, nichts Natives (Swift, Kotlin). Fehlt dem Server etwas, melden statt
+  erweitern.
+- Kein Deploy, kein Server, kein Supabase, kein EAS-Build, keine GHCR-Paketaktion, kein manueller Workflow-Start,
+  keine Image-Pulls, nichts installieren.
+- `acceptance.yml`, `.dossier/`, `junit-*.xml` und `Claude outputs/` gehören dem PO: nicht ändern, nicht committen,
+  nicht löschen.
