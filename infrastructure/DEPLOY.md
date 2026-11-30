@@ -28,9 +28,16 @@ Die Veröffentlichungen laufen nacheinander, damit Bau und Aufräumen verschiede
 überschneiden. Actions sind auf vollständige Commit-SHAs festgelegt; Dependabot schlägt wöchentlich
 Aktualisierungen vor. Diese durchlaufen die übliche Prüfung, keine automatische Übernahme.
 
-## Online / vor Ort nach dem gemeinsamen Deploy (T-148a)
+## Online / vor Ort nach dem gemeinsamen Deploy (T-148)
+
+Erst einschalten, wenn die wirksamen Mindest-Builds auf iOS und Android die App mit der Auswahl „Online / vor Ort“ verlangen. Manuelle Starts älterer Builds erscheinen als „Nicht angegeben“.
 
 Für einen Betrieb mit getrennter Abrechnung öffnet der Betreiber die Übersicht im Betreiber-Bereich, wählt beim Betrieb „Online / vor Ort ändern“, gibt den Grund ein und bestätigt „Online / vor Ort einschalten“. Zustand in der Übersicht und Eintrag im Protokoll prüfen. Das Ausschalten erfolgt auf demselben Weg. Bei neuen und bestehenden Betrieben ist die Funktion zunächst aus.
+
+Bei einem Server-Rollback vor T-148a warten gespeicherte Belege mit Angabe auf die Rückkehr von
+`/v5/lifecycle-events/offline`. Die App behält Original und Gerätefolge bei. Solange ein Beleg mit Angabe wartet,
+erfasst das Gerät weiter lokal und überträgt ihn und alle späteren Erfassungen erst nach dem erneuten Deploy.
+Auch das Ausschalten des Schalters lässt wartende Belege unverändert. Auf Geräten mit lokalem Schema 10 die neue App behalten.
 
 ## PO-Schritte für T-055d und den gemeinsamen Deploy mit T-144
 

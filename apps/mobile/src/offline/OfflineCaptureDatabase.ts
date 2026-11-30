@@ -1,3 +1,4 @@
+import type { StoredOfflineCommand } from './OfflineEvidence';
 import { OFFLINE_SCHEMA_V8_TO_V9, snapshotRestore, readRestoreDelivery, acceptRestore, type RestoreDelivery } from './OfflineRestoreEvidence';
 import type { ConfirmedOwnTime, OwnTimeOwner } from '../work/ProvisionalOwnTime';
 import type { OfflineSequenceSkipCommand } from '@taptime/offline-sync-contract';
@@ -30,6 +31,8 @@ import {
   type OfflineLifecycleEventCommand,
   type OfflineLifecycleEventCommandV2,
   type OfflineLifecycleEventCommandV3,
+  type OfflineLifecycleEventCommandV4,
+  isOfflineLifecycleEventCommandV4,
   type OfflineLocalStoreResult,
   type OfflineProtectedReason,
   type OfflineQueueState,
@@ -76,13 +79,14 @@ export interface OfflineLeaseActivation {
 export type OfflineLifecycleEventDraft =
   | Omit<OfflineLifecycleEventCommand, 'deviceSequence'>
   | Omit<OfflineLifecycleEventCommandV2, 'deviceSequence'>
-  | Omit<OfflineLifecycleEventCommandV3, 'deviceSequence'>;
+  | Omit<OfflineLifecycleEventCommandV3, 'deviceSequence'>
+  | Omit<OfflineLifecycleEventCommandV4, 'deviceSequence'>;
 
 export interface OfflineQueueHead {
   readonly state: OfflineQueueState;
   readonly attemptCount: number;
   readonly nextAttemptAt: number | null;
-  readonly command: OfflineLifecycleEventCommand | OfflineLifecycleEventCommandV2 | OfflineLifecycleEventCommandV3;
+  readonly command: StoredOfflineCommand;
 }
 
 export type ActiveOfflineLeaseItem = {
@@ -136,6 +140,7 @@ export type ActiveOfflineLeaseItem = {
 };
 
 export interface ActiveOfflineCaptureContext {
+  readonly workModeEnabled?: boolean;
   readonly organizationId: string;
   readonly userId: string;
   readonly membershipId: string;
@@ -227,6 +232,7 @@ interface ManualLeaseTargetRow {
 }
 
 interface ActiveLeaseContextRow {
+  readonly work_mode_enabled: number;
   readonly organization_id: string;
   readonly user_id: string;
   readonly membership_id: string;
@@ -287,7 +293,7 @@ export interface UntransferredCapture {
   readonly reason: string;
 }
 
-export const OFFLINE_LOCAL_SCHEMA_VERSION_V9 = 9;
+export const OFFLINE_LOCAL_SCHEMA_VERSION_V10 = 10;
 
 export const OFFLINE_DATABASE_NAME = 'taptime-offline-v1.db';
 const lowercaseSha256Pattern = /^[0-9a-f]{64}$/;
@@ -332,18 +338,18 @@ export class OfflineCaptureDatabase {
           await database.closeAsync().catch(() => undefined);
           return this.protect('corrupt_row');
         }
-        if (version.user_version > OFFLINE_LOCAL_SCHEMA_VERSION_V9) {
+        if (version.user_version > OFFLINE_LOCAL_SCHEMA_VERSION_V10) {
           await database.closeAsync().catch(() => undefined);
           return this.protect('unknown_schema');
         }
-        if (version.user_version < OFFLINE_LOCAL_SCHEMA_VERSION_V9) {
+        if (version.user_version < OFFLINE_LOCAL_SCHEMA_VERSION_V10) {
           try {
             // Parent-table replacement requires FK enforcement off before BEGIN, not inside it.
             // Validate the complete graph before committing and re-enable enforcement below.
             await database.execAsync('PRAGMA foreign_keys = OFF;');
             await database.withExclusiveTransactionAsync(async (transaction) => {
               if (version.user_version === 0) {
-                await transaction.execAsync(OFFLINE_SCHEMA_V9);
+                await transaction.execAsync(OFFLINE_SCHEMA_V10);
               } else {
                 if (version.user_version === 1) await transaction.execAsync(OFFLINE_SCHEMA_V1_TO_V2);
                 if (version.user_version <= 2) await transaction.execAsync(OFFLINE_SCHEMA_V2_TO_V3);
@@ -353,11 +359,12 @@ export class OfflineCaptureDatabase {
                 if (version.user_version <= OFFLINE_LOCAL_SCHEMA_VERSION_V6) await transaction.execAsync(OFFLINE_SCHEMA_V6_TO_V7);
                 if (version.user_version <= OFFLINE_LOCAL_SCHEMA_VERSION_V7) await transaction.execAsync(OFFLINE_SCHEMA_V7_TO_V8);
               }
-              if (version.user_version > 0) await transaction.execAsync(OFFLINE_SCHEMA_V8_TO_V9);
+              if (version.user_version > 0 && version.user_version <= 8) await transaction.execAsync(OFFLINE_SCHEMA_V8_TO_V9);
+              if (version.user_version > 0) await transaction.execAsync(OFFLINE_SCHEMA_V9_TO_V10);
               if ((await transaction.getAllAsync('PRAGMA foreign_key_check')).length !== 0) {
                 throw new Error('Offline migration foreign key check failed');
               }
-              await transaction.execAsync(`PRAGMA user_version = ${OFFLINE_LOCAL_SCHEMA_VERSION_V9}`);
+              await transaction.execAsync(`PRAGMA user_version = ${OFFLINE_LOCAL_SCHEMA_VERSION_V10}`);
             });
           } catch (error) {
             await database.closeAsync().catch(() => undefined);
@@ -465,7 +472,7 @@ export class OfflineCaptureDatabase {
     });
   }
 
-  bindOwner(owner: OfflineDatabaseOwner): Promise<OfflineLocalStoreResult> {
+  bindOwner(owner: OfflineDatabaseOwner, workModeEnabled?: boolean): Promise<OfflineLocalStoreResult> {
     return this.serialized(async () => {
       const database = this.requireReady();
       if (!validOwner(owner)) return this.protect('corrupt_row');
@@ -488,20 +495,22 @@ export class OfflineCaptureDatabase {
           await transaction.runAsync(
             `INSERT INTO offline_owner (
                singleton_id, organization_id, user_id, membership_id,
-               installation_binding_digest, installation_id, identity_binding_id,
+               installation_binding_digest, installation_id, identity_binding_id, work_mode_enabled,
                next_device_sequence, review_pending_sequence, capture_invalidated
-             ) VALUES (1, ?, ?, ?, ?, NULL, NULL, 0, NULL, 0)`,
+             ) VALUES (1, ?, ?, ?, ?, NULL, NULL, ?, 0, NULL, 0)`,
             [
               owner.organizationId,
               owner.userId,
               owner.membershipId,
-              owner.installationBindingDigest,
+              owner.installationBindingDigest, Number(workModeEnabled === true),
             ],
           );
           return;
         }
         if (!sameOwner(existing, owner)) {
           result = this.protect('identity_mismatch');
+        } else if (workModeEnabled !== undefined) {
+          await transaction.runAsync('UPDATE offline_owner SET work_mode_enabled=? WHERE singleton_id=1', [Number(workModeEnabled)]);
         }
       });
       return result;
@@ -657,7 +666,7 @@ export class OfflineCaptureDatabase {
   readActiveCaptureContext(): Promise<ActiveOfflineCaptureContext | null> {
     return this.serialized(async () => {
       const row = await this.requireReady().getFirstAsync<ActiveLeaseContextRow>(
-        `SELECT owner.organization_id, owner.user_id, owner.membership_id,
+        `SELECT owner.organization_id, owner.user_id, owner.membership_id, owner.work_mode_enabled,
                 generation.membership_role, generation.lease_id, generation.installation_id,
                 generation.identity_binding_id, generation.issued_at, generation.expires_at,
                 generation.activation_boot_marker,
@@ -673,6 +682,7 @@ export class OfflineCaptureDatabase {
       );
       if (row === null) return null;
       const context: ActiveOfflineCaptureContext = {
+        ...(row.work_mode_enabled === 1 ? {workModeEnabled: true} : {}),
         organizationId: row.organization_id,
         userId: row.user_id,
         membershipId: row.membership_id,
@@ -836,8 +846,7 @@ export class OfflineCaptureDatabase {
   appendEvent(draft: OfflineLifecycleEventDraft): Promise<
     | {
         readonly status: 'ready';
-        readonly command: OfflineLifecycleEventCommand | OfflineLifecycleEventCommandV2
-          | OfflineLifecycleEventCommandV3;
+        readonly command: StoredOfflineCommand;
       }
     | OfflineLocalStoreResult
   > {
@@ -846,8 +855,7 @@ export class OfflineCaptureDatabase {
       let output:
         | {
             readonly status: 'ready';
-            readonly command: OfflineLifecycleEventCommand | OfflineLifecycleEventCommandV2
-              | OfflineLifecycleEventCommandV3;
+            readonly command: StoredOfflineCommand;
           }
         | OfflineLocalStoreResult = { status: 'unavailable' };
       await database.withExclusiveTransactionAsync(async (transaction) => {
@@ -2029,8 +2037,8 @@ function parseLegacySubmission(serialized: string): LifecycleEventSubmission | n
 }
 
 function freezeOfflineCommand(
-  command: OfflineLifecycleEventCommand | OfflineLifecycleEventCommandV2 | OfflineLifecycleEventCommandV3,
-): OfflineLifecycleEventCommand | OfflineLifecycleEventCommandV2 | OfflineLifecycleEventCommandV3 {
+  command: StoredOfflineCommand,
+): StoredOfflineCommand {
   if (command.provenanceVersion === 1) {
     return Object.freeze({
       ...command,
@@ -2059,6 +2067,11 @@ function freezeOfflineCommand(
     }),
     receipt: Object.freeze({ ...command.receipt }),
   });
+  if (command.provenanceVersion === 4) return Object.freeze({
+    ...command, clock: Object.freeze({...command.clock}), receipt: Object.freeze({...command.receipt}),
+    workEvent: Object.freeze({...command.workEvent, subject: Object.freeze({...command.workEvent.subject}),
+      target: Object.freeze({...command.workEvent.target}), trigger: Object.freeze({...command.workEvent.trigger})}),
+  });
   const workEvent = command.workEvent as Extract<
     OfflineLifecycleEventCommandV3['workEvent'], { readonly target: unknown }
   >;
@@ -2072,7 +2085,7 @@ function freezeOfflineCommand(
 
 function parseOfflineCommand(
   serialized: string,
-): OfflineLifecycleEventCommand | OfflineLifecycleEventCommandV2 | OfflineLifecycleEventCommandV3 | null {
+): StoredOfflineCommand | null {
   try {
     const value = JSON.parse(serialized) as unknown;
     if (!validOfflineCommand(value)) return null;
@@ -2084,8 +2097,8 @@ function parseOfflineCommand(
 
 function validOfflineCommand(
   value: unknown,
-): value is OfflineLifecycleEventCommand | OfflineLifecycleEventCommandV2 | OfflineLifecycleEventCommandV3 {
-  if (isOfflineLifecycleEventCommandV3(value)) return true;
+): value is StoredOfflineCommand {
+  if (isOfflineLifecycleEventCommandV3(value) || isOfflineLifecycleEventCommandV4(value)) return true;
   if (!isRecord(value) || !hasExactKeys(value, [
     'clock',
     'deviceSequence',
@@ -2747,10 +2760,13 @@ export const OFFLINE_SCHEMA_V7 = OFFLINE_SCHEMA_V6 + OFFLINE_SCHEMA_V6_TO_V7;
 // D-159 adds no table or history. The existing installation owner has one nullable checkpoint.
 export const OFFLINE_SCHEMA_V7_TO_V8 = `ALTER TABLE offline_owner ADD COLUMN confirmed_own_time_json TEXT;`;
 export const OFFLINE_SCHEMA_V8 = OFFLINE_SCHEMA_V7 + OFFLINE_SCHEMA_V7_TO_V8;
+const OFFLINE_SCHEMA_V9_TO_V10 = 'ALTER TABLE offline_owner ADD COLUMN work_mode_enabled INTEGER NOT NULL DEFAULT 0 CHECK(work_mode_enabled IN (0,1));';
 export const OFFLINE_SCHEMA_V9 = OFFLINE_SCHEMA_V8 + OFFLINE_SCHEMA_V8_TO_V9;
+export const OFFLINE_SCHEMA_V10 = OFFLINE_SCHEMA_V9 + OFFLINE_SCHEMA_V9_TO_V10;
 
 function validConfirmedOwnTime(value:unknown):value is ConfirmedOwnTime {
-  if(!isRecord(value)||Object.keys(value).sort().join(',')!=='activeTimeId,breakStartedAt,confirmedAt,startedAt,target'
+  if(!isRecord(value)||!['activeTimeId,breakStartedAt,confirmedAt,startedAt,target','activeTimeId,breakStartedAt,confirmedAt,startedAt,target,workMode'].includes(Object.keys(value).sort().join(','))
+    || ('workMode' in value && value.workMode !== null && value.workMode !== 'online' && value.workMode !== 'onsite')
     ||!isOfflineIsoTimestamp(value.confirmedAt))return false;
   if(value.activeTimeId===null)return value.target===null&&value.startedAt===null&&value.breakStartedAt===null;
   if(!isCanonicalOfflineUuid(value.activeTimeId)||!isOfflineIsoTimestamp(value.startedAt)||Date.parse(value.startedAt)>Date.parse(value.confirmedAt)

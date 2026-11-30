@@ -1,3 +1,4 @@
+import type { WorkMode } from '@taptime/core';
 import type { CaptureBoundary } from '../lockScreen/contracts';
 import { normalizeSearch } from '../search/search';
 import type { SearchKind, SearchResponses, SearchRequests } from '@taptime/mobile-work-contract';
@@ -26,6 +27,7 @@ export type PreservingRefreshResult = boolean | 'superseded';
 // existing foreground/lock-screen reads bypass this age check; there is no timer.
 const OWN_TIME_FRESH_MILLISECONDS = 30_000;
 interface OwnTimeReadFlight {
+  workModeEnabled: boolean;
   generation: number;
   sessionGeneration: number;
   invalidation: number;
@@ -40,6 +42,7 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
   private checkingLockScreen = false;
   private ownTimeRead: OwnTimeReadFlight | null = null;
   private ownTimeInvalidation = 0;
+  private refreshWorkModeAfterCapture = false;
   private ownTimeFreshAt: number | null = null;
   private state: MobileWorkState = Object.freeze({ status: 'inactive' });
   private readonly listeners = new Set<() => void>();
@@ -184,6 +187,7 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
   async ensureOwnTime(): Promise<void> {
     const state = this.state, snapshot = this.session.capture(), now = Date.now();
     if (snapshot && snapshot.generation === this.boundSessionGeneration && state.status === 'ready'
+      && !!state.workModeEnabled === !!snapshot.session.workModeEnabled
       && !state.capturePending && !state.refreshError && state.ownTime.nextCursor === null
       && this.ownTimeFreshAt !== null && now >= this.ownTimeFreshAt
       && now - this.ownTimeFreshAt < OWN_TIME_FRESH_MILLISECONDS
@@ -202,9 +206,13 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
       if (reportFailure) this.setState({ status: 'inactive' });
       return Promise.resolve(false);
     }
-    if (this.state.status === 'ready' && this.state.submitting) return Promise.resolve(false);
+    const workModeEnabled = snapshot.session.workModeEnabled === true;
+    if (this.state.status === 'ready' && this.state.submitting) {
+      if (!!this.state.workModeEnabled !== workModeEnabled) this.refreshWorkModeAfterCapture = true;
+      return Promise.resolve(false);
+    }
     const running = this.ownTimeRead;
-    if (running && running.generation === this.generation && running.sessionGeneration === snapshot.generation) {
+    if (running && running.generation === this.generation && running.sessionGeneration === snapshot.generation && running.workModeEnabled === workModeEnabled) {
       if (running.started && (afterStart || running.invalidation !== this.ownTimeInvalidation)) {
         if (!running.next) {
           const next = { reportFailure, promise: Promise.resolve(false) as Promise<PreservingRefreshResult> };
@@ -218,7 +226,7 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
       running.reportFailure ||= reportFailure;
       return running.promise;
     }
-    const flight: OwnTimeReadFlight = { generation: this.generation, sessionGeneration: snapshot.generation,
+    const flight: OwnTimeReadFlight = { workModeEnabled, generation: this.generation, sessionGeneration: snapshot.generation,
       invalidation: this.ownTimeInvalidation, reportFailure, started: false, promise: Promise.resolve(false) };
     this.ownTimeRead = flight;
     flight.promise = Promise.resolve().then(() => this.readPreservingActive(flight)).finally(() => {
@@ -245,11 +253,13 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
     const snapshot = this.session.capture(), previous = this.state;
     if (!snapshot || previous.status === 'ready' && previous.submitting) return false;
     const generation = flight.generation;
-    if (generation !== this.generation || snapshot.generation !== flight.sessionGeneration) return 'superseded';
+    if (generation !== this.generation || snapshot.generation !== flight.sessionGeneration
+      || !!snapshot.session.workModeEnabled !== flight.workModeEnabled) return 'superseded';
     flight.started = true;
     if (previous.status !== 'ready' && flight.reportFailure) this.setState({ status: 'loading' });
     this.boundSessionGeneration = snapshot.generation;
-    const current=()=>generation===this.generation && this.session.isCurrent(snapshot);
+    const current=()=>this.ownTimeRead === flight && generation===this.generation && this.session.isCurrent(snapshot)
+      && !!this.session.capture()?.session.workModeEnabled === flight.workModeEnabled;
     const failed=async(status:'authority_rejected'|'unavailable'='unavailable'):Promise<false>=>{
       if(!flight.reportFailure || !current())return false;
       if(status==='authority_rejected') {
@@ -272,7 +282,7 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
     const confirmedAt=this.offlineCapture?.ownTimeReadStartedAt
       ? await this.offlineCapture.ownTimeReadStartedAt().catch(()=>null) : null;
     const result = await this.api.read(snapshot.session.membershipId,
-      previous.status === 'ready' ? previous.targetsSearch : null).catch(() => ({status:'unavailable' as const}));
+      previous.status === 'ready' ? previous.targetsSearch : null, ...(snapshot.session.workModeEnabled ? [true] as const : [])).catch(() => ({status:'unavailable' as const}));
     if (!current()) return 'superseded';
     if (result.status !== 'ready') return failed(result.status);
     if (!validOwnTimeProjection(result.ownTime)) return failed();
@@ -283,7 +293,7 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
         const cursor=ownTime.nextCursor;
         if(cursors.has(cursor))return failed();
         cursors.add(cursor);
-        const next=await this.api.readOwnTimePage(snapshot.session.membershipId,cursor)
+        const next=await this.api.readOwnTimePage(snapshot.session.membershipId,cursor, ...(snapshot.session.workModeEnabled ? [true] as const : []))
           .catch(()=>({status:'unavailable' as const}));
         if(!current())return 'superseded';
         if(next.status!=='ready')return failed(next.status);
@@ -299,7 +309,7 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
     this.ownTimeCursors.clear();
     this.setState({...(previous.status === 'ready' ? previous : {}),status:'ready',
       ...(flight.reportFailure?{feedback:null}:{}),refreshError:null,
-      ownTime:freezeOwnTime(ownTime),targets:result.targets,targetsSearch:previous.status==='ready'?previous.targetsSearch??null:null,targetsBusy:false,targetsFailed:false,
+      workModeEnabled:snapshot.session.workModeEnabled,ownTime:freezeOwnTime(ownTime),targets:result.targets,targetsSearch:previous.status==='ready'?previous.targetsSearch??null:null,targetsBusy:false,targetsFailed:false,
       submitting:false,loadingMore:false,capturePending,outcome:capturePending?'pending':null});
     return true;
   }
@@ -331,7 +341,7 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
     const cursor = current.ownTime.nextCursor;
     this.ownTimeCursors.add(cursor);
     this.setState({ ...current, loadingMore: true });
-    const result = await this.api.readOwnTimePage(snapshot.session.membershipId, cursor);
+    const result = await this.api.readOwnTimePage(snapshot.session.membershipId, cursor, ...(snapshot.session.workModeEnabled ? [true] as const : []));
     if (
       generation !== this.generation
       || !this.session.isCurrent(snapshot)
@@ -384,11 +394,21 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
     this.setState({...this.state,targetsBusy:false,targetsFailed:false,targets:{targets,nextCursor:page.nextCursor}});
   }
 
-  async triggerManual(target: SafeWorkTarget): Promise<void> {
+  async triggerManual(target: SafeWorkTarget, workMode?: WorkMode): Promise<void> {
     const current = this.state;
     if (current.status !== 'ready' || current.targetsBusy || current.targetsFailed || ![...current.targets.targets,...(current.targetsSearch==null&&this.assignedTargets?.sessionGeneration===this.session.capture()?.generation?this.assignedTargets?.targets??[]:[])].some(candidate =>
       candidate.targetType === target.targetType && candidate.targetId === target.targetId)) return;
-    await this.guardCapture(() => this.capture(target));
+    const active = current.ownTime.activeRecord;
+    const starting = !active || active.targetType !== target.targetType || active.targetId !== target.targetId;
+    const snapshot = this.session.capture();
+    if (!snapshot) return;
+    const needsMode = snapshot.session.workModeEnabled === true && starting;
+    if (needsMode && !workMode) return;
+    await this.guardCapture(async () => {
+      if (this.session.isCurrent(snapshot) && !!snapshot.session.workModeEnabled === !!this.session.capture()?.session.workModeEnabled) {
+        await this.capture(target, undefined, needsMode ? workMode : undefined);
+      }
+    });
   }
 
   async triggerBreak(): Promise<void> { await this.guardCapture(() => this.capture('break')); }
@@ -405,7 +425,7 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
     await this.capture(active.breakStartedAt ? 'break' : target, active.breakStartedAt ? target : undefined);
   }
 
-  private async capture(target: SafeWorkTarget | 'break', followup?: SafeWorkTarget): Promise<void> {
+  private async capture(target: SafeWorkTarget | 'break', followup?: SafeWorkTarget, workMode?: WorkMode): Promise<void> {
     const snapshot = this.session.capture(), current = this.state;
     if (!snapshot || current.status !== 'ready' || current.submitting || current.capturePending) return;
     const generation = ++this.generation, before = current.ownTime;
@@ -418,11 +438,11 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
     if(generation!==this.generation || !this.session.isCurrent(snapshot))return;
     try {
       if (this.offlineCapture) {
-        await this.enqueueCapture(target, before, followup);
+        await this.enqueueCapture(target, before, followup, workMode);
         return;
       }
       let result = target === 'break' ? await this.api.triggerBreak?.(snapshot.session.membershipId)
-        : await this.api.triggerManual(snapshot.session.membershipId,target);
+        : await this.api.triggerManual(snapshot.session.membershipId,target,...(workMode ? [workMode] as const : []));
       if (generation !== this.generation || !this.session.isCurrent(snapshot)) return;
       if (followup && result?.status === 'accepted' && result.outcome === 'break_stopped') {
         result = await this.api.triggerManual(snapshot.session.membershipId,followup);
@@ -436,9 +456,9 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
     }
   }
 
-  private async enqueueCapture(target: SafeWorkTarget | 'break', before:MobileOwnTimeQueryResponse, followup?:SafeWorkTarget):Promise<void> {
+  private async enqueueCapture(target: SafeWorkTarget | 'break', before:MobileOwnTimeQueryResponse, followup?:SafeWorkTarget, workMode?: WorkMode):Promise<void> {
     const snapshot=this.session.capture(), generation=this.generation;
-    const result=target==='break' ? await this.offlineCapture!.captureBreak?.() : await this.offlineCapture!.captureManual(target);
+    const result=target==='break' ? await this.offlineCapture!.captureBreak?.() : await this.offlineCapture!.captureManual(target,...(workMode ? [workMode] as const : []));
     if (!snapshot || generation!==this.generation || !this.session.isCurrent(snapshot) || this.state.status!=='ready') return;
     if (result?.status==='saved') {
       this.pendingCapture.set(result.workEventId,{before,followup});
@@ -459,7 +479,7 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
     const ownFence=this.offlineCapture?.ownTimeReadFence?.()??0;
     const confirmedAt=this.offlineCapture?.ownTimeReadStartedAt
       ? await this.offlineCapture.ownTimeReadStartedAt().catch(()=>null) : null;
-    const result=await this.api.read(snapshot.session.membershipId,targetsSearch).catch(()=>({status:'unavailable' as const}));
+    const result=await this.api.read(snapshot.session.membershipId,targetsSearch, ...(snapshot.session.workModeEnabled ? [true] as const : [])).catch(()=>({status:'unavailable' as const}));
     if(generation!==this.generation || !this.session.isCurrent(snapshot) || this.state.status!=='ready')return;
     this.ownTimeCursors.clear();
     if(result.status==='ready' && validOwnTimeProjection(result.ownTime)) {
@@ -472,7 +492,7 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
         const cursor=ownTime.nextCursor;
         if(cursors.has(cursor)){failed();return;}
         cursors.add(cursor);
-        const next=await this.api.readOwnTimePage(snapshot.session.membershipId,cursor)
+        const next=await this.api.readOwnTimePage(snapshot.session.membershipId,cursor, ...(snapshot.session.workModeEnabled ? [true] as const : []))
           .catch(()=>({status:'unavailable' as const}));
         if(generation!==this.generation || !this.session.isCurrent(snapshot) || this.state.status!=='ready')return;
         if(next.status!=='ready' || !sameOwnTimeFrame(ownTime,next.ownTime)
@@ -482,7 +502,7 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
       if(!capturePending)await this.offlineCapture?.confirmOwnTime?.(snapshot.session,ownTime,ownFence,confirmedAt).catch(()=>undefined);
       if(generation!==this.generation||!this.session.isCurrent(snapshot)||this.state.status!=='ready')return;
       if (!capturePending && invalidation===this.ownTimeInvalidation) this.ownTimeFreshAt = Date.now();
-      this.setState({...this.state,ownTime:freezeOwnTime(ownTime),targets:result.targets,targetsSearch,targetsBusy:false,targetsFailed:false,
+      this.setState({...this.state,workModeEnabled:snapshot.session.workModeEnabled,ownTime:freezeOwnTime(ownTime),targets:result.targets,targetsSearch,targetsBusy:false,targetsFailed:false,
         submitting:false,capturePending,loadingMore:false,outcome:capturePending?'pending':outcome,feedback:capturePending?null:captureFeedback(outcome,before,ownTime)});
     } else this.setState({status:'unavailable',message:'Bestätigte Zeiten konnten nicht neu geladen werden. Bitte erneut laden.'});
   }
@@ -501,6 +521,12 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
   private setState(state: MobileWorkState): void {
     this.state = Object.freeze(state);
     for (const listener of this.listeners) listener();
+    if (this.refreshWorkModeAfterCapture && (state.status !== 'ready' || !state.submitting)) {
+      this.refreshWorkModeAfterCapture = false;
+      if (state.status === 'ready' && !!state.workModeEnabled !== !!this.session.capture()?.session.workModeEnabled) {
+        void this.refresh();
+      }
+    }
   }
 
   private armPendingScreen(): void {

@@ -29,6 +29,7 @@ export function memorySecureStore(initial: Record<string, string> = {}) {
 }
 
 export interface MemoryOwner {
+  work_mode_enabled?:number;
   confirmed_own_time_json?:string|null;
   organization_id: string;
   user_id: string;
@@ -99,6 +100,10 @@ export class MemoryOfflineDatabase implements OfflineDatabaseConnection {
 
   async runAsync(source: string, params: OfflineSqlParams) {
     const values = asArray(params);
+    if(source.startsWith('UPDATE offline_owner SET work_mode_enabled=')) {
+      if (this.owner) this.owner.work_mode_enabled=Number(values[0]);
+      return {changes:this.owner ? 1 : 0};
+    }
     if(source.startsWith('UPDATE offline_owner SET confirmed_own_time_json=NULL')) {
       if(this.owner)this.owner.confirmed_own_time_json=null;
       return {changes:this.owner?1:0};
@@ -123,7 +128,7 @@ export class MemoryOfflineDatabase implements OfflineDatabaseConnection {
     }
     if (source.includes('INSERT INTO offline_owner')) {
       this.owner = {
-        confirmed_own_time_json:null,
+        confirmed_own_time_json:null, work_mode_enabled:Number(values[4]),
         organization_id: String(values[0]),
         user_id: String(values[1]),
         membership_id: String(values[2]),
@@ -281,7 +286,7 @@ export class MemoryOfflineDatabase implements OfflineDatabaseConnection {
         || lease.membershipId !== owner.membership_id
       ) return null;
       return {
-        organization_id: owner.organization_id,
+        organization_id: owner.organization_id, work_mode_enabled:owner.work_mode_enabled,
         user_id: owner.user_id,
         membership_id: owner.membership_id,
         membership_role: lease.role,

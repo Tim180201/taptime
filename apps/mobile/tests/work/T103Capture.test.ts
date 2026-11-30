@@ -126,3 +126,67 @@ it('processes an acknowledgement arriving as the previous acknowledgement check 
  await vi.waitFor(()=>expect(work.getState()).toMatchObject({status:'ready',submitting:false,outcome:'time_entry_stopped'}));
  expect(api.read).toHaveBeenCalledTimes(2);work.stop();
 });
+
+it('requires a work mode for another target, and sends a stop without one even if the server starts a time',async()=>{
+  const other = {...target,targetId:'20000000-0000-4000-8000-000000000002'};
+  const enabled = {...snapshot,session:{...snapshot.session,workModeEnabled:true}};
+  const trigger = vi.fn<MobileWorkApiPort['triggerManual']>(async()=>({status:'accepted',outcome:'time_entry_started'}));
+  const work = new MobileWorkCoordinator({...session,capture:()=>enabled},{
+    read:async()=>({status:'ready',ownTime,targets:{targets:[target,other],nextCursor:null}}),
+    readOwnTimePage:async()=>({status:'unavailable'}),triggerManual:trigger,
+  });
+  try {
+    await work.refresh();
+    await work.triggerManual(other);
+    expect(trigger).not.toHaveBeenCalled();
+    await work.triggerManual(other,'online');
+    expect(trigger).toHaveBeenCalledExactlyOnceWith(enabled.session.membershipId,other,'online');
+    trigger.mockClear();
+    await work.stopActiveTime();
+    expect(trigger).toHaveBeenCalledExactlyOnceWith(enabled.session.membershipId,target);
+  } finally {work.stop();}
+});
+
+it('finishes an in-flight capture when the work mode switch changes within the same session', async () => {
+  const {api} = setup(false);
+  let enabled = false;
+  const capture = () => ({...snapshot,session:{...snapshot.session,workModeEnabled:enabled}});
+  const release = Promise.withResolvers<void>();
+  const queue = {captureManual:vi.fn(async () => {
+    await release.promise;
+    return {status:'saved' as const,workEventId:'original'};
+  })};
+  const work = new MobileWorkCoordinator({...session,capture},api,queue);
+  try {
+    work.start();
+    await work.refresh();
+    const stop = work.stopActiveTime();
+    await vi.waitFor(()=>expect(queue.captureManual).toHaveBeenCalledOnce());
+    enabled = true;
+    await work.refresh();
+    release.resolve();
+    await stop;
+    await vi.waitFor(()=>expect(work.getState()).toMatchObject({status:'ready',workModeEnabled:true,submitting:false,capturePending:true}));
+    expect(queue.captureManual).toHaveBeenCalledExactlyOnceWith(target);
+    expect(api.read).toHaveBeenLastCalledWith(snapshot.session.membershipId,null,true);
+  } finally {release.resolve();work.stop();}
+});
+
+it('starts a new read when an old representation is still in flight', async () => {
+  const {api} = setup(false);
+  let enabled = false;
+  const capture = () => ({...snapshot,session:{...snapshot.session,workModeEnabled:enabled}});
+  const oldRead = Promise.withResolvers<Awaited<ReturnType<MobileWorkApiPort['read']>>>();
+  vi.mocked(api.read).mockImplementationOnce(()=>oldRead.promise);
+  const work = new MobileWorkCoordinator({...session,capture},api);
+  try {
+    const old = work.refresh();
+    await vi.waitFor(()=>expect(api.read).toHaveBeenCalledOnce());
+    enabled = true;
+    const latest = work.refresh();
+    oldRead.resolve({status:'unavailable'});
+    await Promise.all([old,latest]);
+    expect(work.getState()).toMatchObject({status:'ready',workModeEnabled:true});
+    expect(api.read).toHaveBeenLastCalledWith(snapshot.session.membershipId,null,true);
+  } finally {work.stop();}
+});

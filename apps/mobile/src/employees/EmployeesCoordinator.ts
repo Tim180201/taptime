@@ -79,10 +79,11 @@ export class EmployeesCoordinator implements EmployeesCapability {
     this.publish({status:'person',person,value:previous,busy:true,failed:false});
     let cursor: string|null=null;
     const cursors=new Set<string>();
+    let canManage = true;
     let records: import('@taptime/mobile-work-contract').MobileOwnTimeQueryResponse['records']=[];
     for (;;) {
       const result=await this.api.personTime({expectedMembershipId:snapshot.session.membershipId,targetMembershipId:person.membershipId,
-        fromInclusive,toExclusive,cursor,limit:20});
+        fromInclusive,toExclusive,cursor,limit:20}, ...(snapshot.session.workModeEnabled ? [true] as const : []));
       if (!this.current(generation,snapshot)) return;
       if (result.status==='authority_rejected') { this.publish({status:'not_authorized'}); return; }
       if (result.status!=='ready' || result.value.windowStartedAt!==fromInclusive || result.value.windowEndedAt!==toExclusive
@@ -93,7 +94,8 @@ export class EmployeesCoordinator implements EmployeesCapability {
         this.publish({status:'person',person,value:state.status==='person' ? state.value : null,busy:false,failed:true}); return;
       }
       records=[...records,...result.value.records];
-      this.publish({status:'person',person,value:{...result.value,records},busy:result.value.nextCursor!==null,failed:false});
+      canManage = canManage && result.value.canManageTime === true;
+      this.publish({status:'person',person,value:{...result.value,records,...(snapshot.session.workModeEnabled ? {canManageTime:canManage} : {})},busy:result.value.nextCursor!==null,failed:false});
       cursor=result.value.nextCursor;
       if (cursor===null) return;
       cursors.add(cursor);

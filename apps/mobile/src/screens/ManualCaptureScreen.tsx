@@ -1,3 +1,5 @@
+import type { WorkMode } from '@taptime/core';
+import { SessionWorkMode } from './WorkModeField';
 import {useAssignedTargets,combineTargets,targetLabel} from '../search/useAssignedTargets';
 import {SearchStatus} from '../search/SearchControls';
 import { useDebouncedSearch } from '../search/useSearchPages';
@@ -6,7 +8,7 @@ import {manualCaptureOutcome} from '../work/manualCaptureFeedback';
 import { ActiveTimeCard } from './ActiveTimeCard';
 import { WorkRefreshNotice } from './WorkRefreshNotice';
 import { useRequiredForm, RequiredField } from '../design/RequiredField';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import {
   AccessibilityInfo,
   Keyboard,
@@ -22,6 +24,7 @@ import { useThemedStyles } from '../design/useMobileTheme';
 import type { MobileTokens } from '../design/tokens';
 
 export function ManualCaptureScreen({ work }: { readonly work: MobileWorkCapability }) {
+  const sessionWorkMode = useContext(SessionWorkMode);
   const styles = useThemedStyles(createStyles);
 
   const state = useSyncExternalStore(
@@ -56,6 +59,21 @@ export function ManualCaptureScreen({ work }: { readonly work: MobileWorkCapabil
     </Screen>;
   }
 
+  const workModeEnabled = sessionWorkMode ?? state.workModeEnabled;
+  const fromList = selectedTarget && visible.some(target =>
+    target.targetId === selectedTarget.targetId && target.targetType === selectedTarget.targetType);
+  const startDisabled = state.submitting || state.capturePending || state.targetsBusy || state.targetsFailed
+    || (!fromList && (assigned.state.busy || assigned.state.failed));
+  const targetName = <Text style={styles.selection}>{selectedTarget?.displayName}</Text>;
+  const startButton = (title: string, mode?: WorkMode) => (
+    <ActionButton title={title} accessibilityLabel={title} tone="cta"
+      style={mode ? styles.startButton : undefined} disabled={startDisabled} loading={state.submitting}
+      onPress={() => {
+        if (!selectedTarget || !form.validate()) return;
+        if (mode) void work.triggerManual(selectedTarget, mode);
+        else void work.triggerManual(selectedTarget);
+      }}/>
+  );
   return <Screen title="Manuell erfassen" eyebrow="ARBEITSZEIT">
     <ScrollView style={{flex: 1}} contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
       <WorkRefreshNotice message={state.refreshError} onRetry={()=>work.refresh()}/>
@@ -97,10 +115,12 @@ export function ManualCaptureScreen({ work }: { readonly work: MobileWorkCapabil
       {state.feedback || state.outcome ? <Text accessibilityLiveRegion="polite" style={styles.outcome}>{state.feedback ?? manualCaptureOutcome(state.outcome!)}</Text> : null}
       <RecentTime ownTime={state.ownTime} />
     </ScrollView>
-    {!state.ownTime.activeRecord && selectedTarget ? <Card style={{flexShrink: 0}}>
-      <Text style={styles.selection}>{selectedTarget.displayName}</Text>
-      <ActionButton title="Zeit starten" tone="cta" disabled={state.submitting || state.capturePending || state.targetsBusy || state.targetsFailed || (!visible.some(t=>t.targetId===selectedTarget.targetId&&t.targetType===selectedTarget.targetType)&&(assigned.state.busy||assigned.state.failed))} loading={state.submitting}
-        onPress={() => {if(form.validate())void work.triggerManual(selectedTarget);}} />
+    {!state.ownTime.activeRecord && selectedTarget ? <Card style={workModeEnabled ? styles.startCard : {flexShrink: 0}}>
+      {workModeEnabled ? <ScrollView style={styles.targetName}>{targetName}</ScrollView> : targetName}
+      {workModeEnabled ? <View style={styles.startActions}>
+        {startButton('Vor Ort starten', 'onsite')}
+        {startButton('Online starten', 'online')}
+      </View> : startButton('Zeit starten')}
     </Card> : null}
   </Screen>;
 }
@@ -112,6 +132,11 @@ function groupLabel(type: WorkTargetType): string {
 }
 
 const createStyles = (mobileTokens: MobileTokens) => StyleSheet.create({
+  // A long name can scroll independently while the target list and start buttons stay reachable.
+  startCard: { flexShrink: 0, maxHeight: '70%' },
+  targetName: { flexGrow: 0, flexShrink: 1 },
+  startActions: { flexDirection: 'row', flexWrap: 'wrap', gap: mobileTokens.spacing.sm },
+  startButton: { flexGrow: 1, maxWidth: '100%' },
   explanation: { color: mobileTokens.color.inkMuted, fontSize: 13, lineHeight: 20 },
   list: { gap: mobileTokens.spacing.md, paddingBottom: mobileTokens.spacing.sm },
   group: {

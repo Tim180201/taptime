@@ -1,7 +1,7 @@
-import { encodeRestoreEvidenceV1, isRestoreEvidenceCommandV1, type RestoreEvidenceCommandV1,
+import { isRestoreEvidenceCommandV2, isRestoreEvidenceCommandV1,
   type RestoreEvidenceReceiptV1, type OfflineLifecycleEventResultV4 } from '@taptime/offline-sync-contract';
 import type { OfflineDatabaseConnection, OfflineDatabaseOwner } from './OfflineCaptureDatabase';
-import { mobileSha256Hex } from './MobileLookupHmac';
+import { evidenceDigest, type RestoreCommand } from './OfflineEvidence';
 
 export const OFFLINE_SCHEMA_V8_TO_V9 = `
 ALTER TABLE offline_owner ADD COLUMN restore_operation_id TEXT;
@@ -32,7 +32,7 @@ CREATE VIEW offline_transferred_quarantine AS
 `;
 
 export interface RestoreDelivery {
-  readonly command: RestoreEvidenceCommandV1;
+  readonly command: RestoreCommand;
   readonly answered: boolean;
   readonly evidenceId: string | null;
   readonly receiptOperation: string | null;
@@ -72,8 +72,9 @@ export async function readRestoreDelivery(db: OfflineDatabaseConnection, answere
         AND older.work_event_id NOT IN (SELECT work_event_id FROM offline_restore_delivery)))
     ORDER BY d.device_sequence LIMIT 1`, [Number(answered),afterSequence,Number(answered)]);
   if (!row) return null;
-  const command = {contractVersion:1,operationId:row.operation_id,localState:row.local_state,evidence:JSON.parse(row.original)};
-  if (!isRestoreEvidenceCommandV1(command) || command.evidence.workEvent.id !== row.work_event_id
+  const evidence = JSON.parse(row.original);
+  const command = {contractVersion:evidence?.provenanceVersion === 4 ? 2 : 1,operationId:row.operation_id,localState:row.local_state,evidence};
+  if ((!isRestoreEvidenceCommandV1(command) && !isRestoreEvidenceCommandV2(command)) || command.evidence.workEvent.id !== row.work_event_id
     || command.evidence.deviceSequence !== row.device_sequence || command.evidence.organizationId !== row.organization_id
     || command.evidence.expectedMembershipId !== row.membership_id) throw Error('Recovery evidence owner or identity mismatch');
   // Keep the exact operation of an offer even if the process dies before its HTTP reply.
@@ -95,7 +96,7 @@ export async function acceptRestore(tx: OfflineDatabaseConnection, delivery: Res
         [result.workEventId,result.operationId]) !== null);
     const newIntake = !delivery.answered && receiptOperation !== command.operationId && result.operationId === command.operationId;
     if (!offered
-      || result.evidenceDigest !== mobileSha256Hex(encodeRestoreEvidenceV1({...command,operationId:result.operationId}))
+      || result.evidenceDigest !== evidenceDigest(command, result.operationId)
       || (evidenceId !== null && !newIntake && (result.evidenceId !== evidenceId || result.operationId !== receiptOperation)))
       throw Error('Mismatched intake receipt');
   } else if (evidenceId !== null) throw Error('An event receipt cannot archive an intake receipt');
@@ -119,7 +120,7 @@ export async function acceptRestore(tx: OfflineDatabaseConnection, delivery: Res
       SELECT quarantine_id,?,?,?,?,? FROM offline_protected_quarantine WHERE quarantine_id=?
       ON CONFLICT(work_event_id) DO NOTHING`,
       [intake ? result.operationId : command.operationId,result.receiptId,result.deviceSequence,
-        intake ? result.evidenceId : null,intake ? result.evidenceDigest : mobileSha256Hex(encodeRestoreEvidenceV1(command)),result.workEventId]);
+        intake ? result.evidenceId : null,intake ? result.evidenceDigest : evidenceDigest(command),result.workEventId]);
     await tx.runAsync('DELETE FROM offline_restore_delivery WHERE work_event_id=?',[result.workEventId]);
   } else {
     const updated = await tx.runAsync(`UPDATE offline_event_queue SET queue_state='confirmed_awaiting_archive',next_attempt_at=NULL

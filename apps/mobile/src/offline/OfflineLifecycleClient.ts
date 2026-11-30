@@ -1,6 +1,6 @@
-import { encodeRestoreEvidenceV1, parseRestoreRecoveryStateV1, type RestoreRecoveryStateV1,
-  type RestoreEvidenceCommandV1, type RestoreEvidenceReceiptV1 } from '@taptime/offline-sync-contract';
-import { mobileSha256Hex } from './MobileLookupHmac';
+import { evidenceDigest, type RestoreCommand, type StoredOfflineCommand } from './OfflineEvidence';
+import { parseRestoreRecoveryStateV1, type RestoreRecoveryStateV1,
+  type RestoreEvidenceReceiptV1 } from '@taptime/offline-sync-contract';
 import type { OfflineSequenceSkipCommand, OfflineSequenceSkipResult } from '@taptime/offline-sync-contract';
 import type { BusinessEngineEscalationReason } from '@taptime/core';
 import {
@@ -8,9 +8,6 @@ import {
   isCanonicalOfflineUuid,
   isValidRetryAfterSeconds,
   type OfflineCanonicalDecision,
-  type OfflineLifecycleEventCommand,
-  type OfflineLifecycleEventCommandV2,
-  type OfflineLifecycleEventCommandV3,
   type OfflineLifecycleEventResultV4,
   type OfflineReconciliationRecordV2,
   type OfflineReconciliationResultV2,
@@ -90,11 +87,11 @@ export type EvidenceResponse = OfflineLifecycleTransportResult | RestoreEvidence
 
 export interface OfflineLifecycleApiPort {
   discoverRecovery?(): Promise<RecoveryDiscovery>;
-  offerEvidence?(command: RestoreEvidenceCommandV1): Promise<EvidenceResponse>;
+  offerEvidence?(command: RestoreCommand): Promise<EvidenceResponse>;
   readonly skip?: (command: OfflineSequenceSkipCommand) => Promise<OfflineSequenceSkipResult | { readonly status: 'unavailable' }>;
 
   ingest(
-    command: OfflineLifecycleEventCommand | OfflineLifecycleEventCommandV2 | OfflineLifecycleEventCommandV3,
+    command: StoredOfflineCommand,
   ): Promise<OfflineLifecycleTransportResult>;
   reconcile(workEventIds: readonly string[]): Promise<OfflineReconciliationTransportResult>;
   readReviewState(
@@ -125,8 +122,8 @@ export class OfflineLifecycleClient implements OfflineLifecycleApiPort {
     return parseRestoreRecoveryStateV1(parseJsonObject(response.body)) ?? {status:'unavailable'};
   }
 
-  async offerEvidence(command: RestoreEvidenceCommandV1): Promise<EvidenceResponse> {
-    const response = await this.post(new URL('/v1/restore-recovery/evidence', this.eventV4Endpoint), JSON.stringify(command));
+  async offerEvidence(command: RestoreCommand): Promise<EvidenceResponse> {
+    const response = await this.post(new URL(`/v${command.contractVersion}/restore-recovery/evidence`, this.eventV4Endpoint), JSON.stringify(command));
     if (response.status !== 'response') return transportFailure(response);
     if (response.statusCode === 426) return {status:'update_required'};
     const body = isJsonContentType(response.contentType) && parseJsonObject(response.body);
@@ -149,7 +146,7 @@ export class OfflineLifecycleClient implements OfflineLifecycleApiPort {
       || (body.operationId !== command.operationId && !body.idempotentRetry)
       || body.workEventId !== command.evidence.workEvent.id || body.receiptId !== command.evidence.receipt.id
       || body.deviceSequence !== command.evidence.deviceSequence
-      || body.evidenceDigest !== mobileSha256Hex(encodeRestoreEvidenceV1({...command,operationId:body.operationId}))
+      || body.evidenceDigest !== evidenceDigest(command, body.operationId)
       || (body.archiveStatus !== 'archive_pending' && body.archiveStatus !== 'offsite_archived')
       || (body.reason !== 'origin_lost' && body.reason !== 'decision_lost')) return {status:'unavailable'};
     return {status:body.status, operationId:body.operationId, evidenceId:body.evidenceId, evidenceDigest:body.evidenceDigest,
@@ -170,13 +167,14 @@ export class OfflineLifecycleClient implements OfflineLifecycleApiPort {
   }
 
   async ingest(
-    command: OfflineLifecycleEventCommand | OfflineLifecycleEventCommandV2 | OfflineLifecycleEventCommandV3,
+    command: StoredOfflineCommand,
   ): Promise<OfflineLifecycleTransportResult> {
     const response = await this.post(
-      this.eventV4Endpoint,
+      command.provenanceVersion === 4 ? new URL('/v5/lifecycle-events/offline', this.eventV4Endpoint) : this.eventV4Endpoint,
       JSON.stringify(command),
     );
     if (response.status !== 'response') return transportFailure(response);
+    if (command.provenanceVersion === 4 && response.statusCode === 404) return {status:'unavailable'};
     if (response.statusCode === 426) return { status: 'update_required' };
     if (response.statusCode === 429 || response.statusCode >= 500) return { status: 'unavailable', ...(response.retryAfterSeconds === undefined ? {} : {retryAfterSeconds:response.retryAfterSeconds}) };
     if (isSystemHttpFailure(response.statusCode)) return {status:'system_failure',reason:`http_${response.statusCode}`};
@@ -312,7 +310,7 @@ export class OfflineLifecycleClient implements OfflineLifecycleApiPort {
 
 function parseDurableResult(
   body: Record<string, unknown>,
-  command: OfflineLifecycleEventCommand | OfflineLifecycleEventCommandV2 | OfflineLifecycleEventCommandV3,
+  command: StoredOfflineCommand,
   expectedStatus: 'synchronized' | 'review_pending',
 ): OfflineLifecycleTransportResult {
   if (

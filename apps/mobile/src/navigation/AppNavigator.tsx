@@ -9,6 +9,7 @@ import {OfflineActiveCapture} from '../work/OfflineActiveCapture';
 import type { MobileOwnTimeQueryResponse } from '@taptime/mobile-work-contract';
 import { CustomerQuotaNotice } from '../screens/QuotaNotice';
 import { CustomersScreen } from '../screens/CustomersScreen';
+import { SessionWorkMode } from '../screens/WorkModeField';
 import { TimeEditingProvider } from '../timeEditing/TimeEditingControls';
 import type { TimeEditingCapability } from '../timeEditing/TimeEditingCoordinator';
 import type { EmployeesCapability } from '../employees/contracts';
@@ -95,6 +96,7 @@ export function AppNavigator({
   }, [
     state.status,
     state.status === 'authenticated' ? state.session.membershipId : null,
+    state.status === 'authenticated' && state.session.workModeEnabled,
     work,
   ]);
 
@@ -106,8 +108,8 @@ export function AppNavigator({
   }
   if (state.status === 'authenticated') {
     const accountKey = `${state.session.organizationId}/${state.session.membershipId}/${state.session.userId}`;
-    return <TimeEditingProvider key={accountKey} capability={timeEditing} work={work} membershipId={state.session.membershipId} role={state.session.role} managementScope={state.session.managementScope}><ProductShell key={accountKey} identityLabel={state.identityLabel} role={state.session.role} nfcSetupAvailable={state.session.nfcSetupAvailable} managementScope={state.session.managementScope} locationsEnabled={state.session.locationsEnabled} employees={employees} session={session}
-      scan={scan} administration={administration} work={work} customerAuthority={state.session} offlineManual={offlineManual} lockScreen={lockScreen} offlineActive={offlineActive} /></TimeEditingProvider>;
+    return <SessionWorkMode.Provider value={state.session.workModeEnabled === true}><TimeEditingProvider key={accountKey} capability={timeEditing} workModeEnabled={state.session.workModeEnabled} work={work} membershipId={state.session.membershipId} role={state.session.role} managementScope={state.session.managementScope}><ProductShell key={accountKey} identityLabel={state.identityLabel} role={state.session.role} nfcSetupAvailable={state.session.nfcSetupAvailable} managementScope={state.session.managementScope} locationsEnabled={state.session.locationsEnabled} employees={employees} session={session}
+      scan={scan} administration={administration} work={work} customerAuthority={state.session} offlineManual={offlineManual} lockScreen={lockScreen} offlineActive={offlineActive} /></TimeEditingProvider></SessionWorkMode.Provider>;
   }
   if (state.status === 'enrollment_only') {
     return <EmployeeEnrollmentScreen

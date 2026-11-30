@@ -2,8 +2,8 @@ import {readSearch} from '../search/readSearch';
 import type {ClientSearchCapability,ClientSearchRequest,PageResult} from '../search/search';
 import type {SearchKind,SearchRequests,SearchResponses} from '@taptime/mobile-work-contract';
 import {isVoidTimeRequest,isVoidTimeResult,isVoidedTimeResponse,loadVoidedTimePages,type VoidTimeResult,type VoidedTimeSelection} from '@taptime/mobile-work-contract';
-import { isAdministrationStopRequest, isAdministrationStopResult, type AdministrationStopResult, isBackfillTimeRequest, isCommentTimeRequest, isTimeSupplementResult, type TimeSupplementResult } from '@taptime/mobile-work-contract';
-import { validateTimeRecordCorrectionRequest } from '@taptime/time-review-contract';
+import { isAdministrationStopRequest, isAdministrationStopResult, type AdministrationStopResult, isBackfillTimeRequestV2, isBackfillTimeRequest, isCommentTimeRequest, isTimeSupplementResult, type TimeSupplementResult } from '@taptime/mobile-work-contract';
+import { validateTimeRecordCorrectionRequestV2, validateTimeRecordCorrectionRequest } from '@taptime/time-review-contract';
 import type { AuthenticatedJsonPostPort } from '../transport/AuthenticatedHttpRequestExecutor';
 import type { MobileWorkSessionReader } from '../work/contracts';
 export type TimeEditKind = 'backfill'|'comment'|'correct'|'stop'|'void';
@@ -81,8 +81,13 @@ export class TimeEditingCoordinator implements TimeEditingCapability {
         commandId=this.last.commandId;
       }
       const request={...input,expectedMembershipId:snapshot.session.membershipId,commandId};
-      if(!(kind==='backfill'?isBackfillTimeRequest(request):kind==='comment'?isCommentTimeRequest(request):kind==='stop'?isAdministrationStopRequest(request):kind==='void'?isVoidTimeRequest(request):validateTimeRecordCorrectionRequest(request).status==='valid')) return {status:'invalid_request'};
-      const path=kind==='correct'?'/v1/administration/time-records/correct':`/v1/time-records/${kind}`;
+      const withMode = snapshot.session.workModeEnabled === true && input.workMode !== undefined;
+      if (kind === 'backfill' && snapshot.session.workModeEnabled && !withMode) return {status:'invalid_request'};
+      const backfill = withMode ? isBackfillTimeRequestV2 : isBackfillTimeRequest;
+      const correction = withMode ? validateTimeRecordCorrectionRequestV2 : validateTimeRecordCorrectionRequest;
+      if(!(kind==='backfill'?backfill(request):kind==='comment'?isCommentTimeRequest(request):kind==='stop'?isAdministrationStopRequest(request):kind==='void'?isVoidTimeRequest(request):correction(request).status==='valid')) return {status:'invalid_request'};
+      const version = withMode ? 2 : 1;
+      const path = kind === 'correct' ? `/v${version}/administration/time-records/correct` : `/v${version}/time-records/${kind}`;
       const result=await this.requests.post(new URL(path,this.base),JSON.stringify(request));
       if(generation!==this.generation || !this.session.isCurrent(snapshot)) return {status:'authority_rejected'};
       if(result.status==='authority_rejected') return result;

@@ -192,13 +192,13 @@ describe('server-authoritative GET /v1/session', () => {
     });
   });
 
-  it('lets the real new Mobile client request the additive NFC session on the existing route', async () => {
+  it('lets the real new Mobile client request the NFC and work mode capabilities on the existing route', async () => {
     const client = new TapTimeSessionApiClient(apiOrigin);
     await expect(client.resolve(await accessToken(jwks, { subject: c1Ids.administratorSubject })))
       .resolves.toEqual({ status: 'resolved', session: {
         userId: c1Ids.administratorA, membershipId: c1Ids.administratorAMembership,
         organizationId: c1Ids.organizationA, role: 'administrator', nfcSetupAvailable: true,
-        managementScope: { kind: 'organization' }, locationsEnabled: false,
+        managementScope: { kind: 'organization' }, locationsEnabled: false, workModeEnabled:false,
       } });
   });
 

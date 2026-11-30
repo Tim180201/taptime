@@ -1,3 +1,4 @@
+import { MOBILE_SESSION_V3, MOBILE_SESSION_V4 } from '@taptime/mobile-work-contract';
 import { isOrganizationPausedResponse, readBoundedResponseText } from '../transport/AuthenticatedHttpRequestExecutor';
 import type {
   BackendSessionPort,
@@ -37,37 +38,46 @@ export class TapTimeSessionApiClient implements BackendSessionPort {
       this.requestTimeoutMilliseconds,
     );
     try {
-      const response = await this.fetchRequest(this.endpoint.href, {
-        method: 'GET',
-        headers: {
-          Accept: 'application/vnd.taptime.mobile-session.v3+json',
-          Authorization: `Bearer ${accessToken}`,
-        },
-        cache: 'no-store',
-        credentials: 'omit',
-        redirect: 'error',
-        signal: abortController.signal,
-      });
-      if (response.redirected) {
-        return { status: 'unavailable' };
-      }
-      if (response.status === 426) return {status:'update_required'};
-      if (response.status === 401) {
-        return { status: 'authority_rejected' };
-      }
-      if (response.status === 403 && isOrganizationPausedResponse(403, await readBoundedResponseText(response, 4096))) {
-        return { status: 'organization_paused' };
-      }
-      if (response.status !== 200) {
-        return { status: 'unavailable' };
-      }
-      const session = parseSession(await response.json());
-      return session === null ? { status: 'unavailable' } : { status: 'resolved', session };
+      return await this.readSession(accessToken, MOBILE_SESSION_V4, abortController.signal);
     } catch {
       return { status: 'unavailable' };
     } finally {
       clearTimeout(timeout);
     }
+  }
+
+  private async readSession(accessToken: string, accept: string, signal: AbortSignal): Promise<BackendSessionResolution> {
+    const response = await this.fetchRequest(this.endpoint.href, {
+      method: 'GET',
+      headers: {
+        Accept: accept,
+        Authorization: `Bearer ${accessToken}`,
+      },
+      cache: 'no-store',
+      credentials: 'omit',
+      redirect: 'error',
+      signal,
+    });
+    if (response.redirected) {
+      return { status: 'unavailable' };
+    }
+    if (response.status === 426) return {status:'update_required'};
+    if (response.status === 401) {
+      return { status: 'authority_rejected' };
+    }
+    if (response.status === 403 && isOrganizationPausedResponse(403, await readBoundedResponseText(response, 4096))) {
+      return { status: 'organization_paused' };
+    }
+    if (response.status !== 200) {
+      return { status: 'unavailable' };
+    }
+    const body: unknown = await response.json();
+    const session = parseSession(body);
+    // Servers predating v4 return their four-field v1 response for unknown Accept types.
+    if (session && accept === MOBILE_SESSION_V4 && !Object.hasOwn(body as object, 'nfcSetupAvailable')) {
+      return this.readSession(accessToken, MOBILE_SESSION_V3, signal);
+    }
+    return session === null ? { status: 'unavailable' } : { status: 'resolved', session };
   }
 
   async recordPasswordReset(accessToken: string): Promise<PasswordResetAuditResult> {
@@ -117,8 +127,10 @@ function parseSession(value: unknown): ProductSessionContext | null {
   const record = value as Record<string, unknown>;
   if (
     !['membershipId,organizationId,role,userId', 'membershipId,nfcSetupAvailable,organizationId,role,userId',
-      'locationsEnabled,managementScope,membershipId,nfcSetupAvailable,organizationId,role,userId']
+      'locationsEnabled,managementScope,membershipId,nfcSetupAvailable,organizationId,role,userId',
+      'locationsEnabled,managementScope,membershipId,nfcSetupAvailable,organizationId,role,userId,workModeEnabled']
       .includes(Object.keys(record).sort().join(','))
+    || ('workModeEnabled' in record && typeof record.workModeEnabled !== 'boolean')
     || ('managementScope' in record && (!validManagementScope(record.managementScope) || typeof record.locationsEnabled !== 'boolean'))
     || ('nfcSetupAvailable' in record && typeof record.nfcSetupAvailable !== 'boolean')
     || typeof record.userId !== 'string'
@@ -137,6 +149,7 @@ function parseSession(value: unknown): ProductSessionContext | null {
     organizationId: record.organizationId,
     role: record.role,
     nfcSetupAvailable: record.nfcSetupAvailable === true,
+    ...(typeof record.workModeEnabled === 'boolean' ? {workModeEnabled: record.workModeEnabled} : {}),
     ...('managementScope' in record ? { managementScope: record.managementScope as ProductSessionContext['managementScope'], locationsEnabled: record.locationsEnabled as boolean } : {}),
   });
 }

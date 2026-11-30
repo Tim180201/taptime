@@ -1,5 +1,5 @@
 import { MANAGED_PEOPLE_ACCEPT_V5, MANAGED_PEOPLE_ACCEPT_V4, MANAGED_PEOPLE_ACCEPT_V3, MANAGED_PEOPLE_ACCEPT_V2 } from '@taptime/administration-contract/managed-people';
-import { MANAGED_PEOPLE_ACCEPT_V6, TIME_CALENDAR_ACCEPT_V2, TIME_CALENDAR_ACCEPT, TIME_DETAILS_ACCEPT_V3 as TIME_DETAILS_ACCEPT } from '@taptime/mobile-work-contract';
+import { WORK_MODE_ACCEPT, MANAGED_PEOPLE_ACCEPT_V6, TIME_CALENDAR_ACCEPT_V2, TIME_CALENDAR_ACCEPT, TIME_DETAILS_ACCEPT_V3 as TIME_DETAILS_ACCEPT } from '@taptime/mobile-work-contract';
 import type { AuthenticatedRequestCapability } from '../auth/contracts';
 import {
   OFFLINE_LEASE_PAGE_RESPONSE_MAXIMUM_BYTES,
@@ -50,6 +50,7 @@ export interface AuthenticatedJsonPostPort {
 export interface AuthenticatedJsonPostOptions {
   readonly includePeopleSearch?: boolean;
   readonly includeTimeDetails?: boolean;
+  readonly includeWorkMode?: boolean;
   readonly includeCalendarBreaks?: boolean;
   readonly includeActiveCapture?: boolean;
   readonly includeDeparted?: boolean;
@@ -102,7 +103,7 @@ export class AuthenticatedHttpRequestExecutor implements AuthenticatedJsonPostPo
           const response = await this.fetchRequest(endpoint.href, {
             method: body === undefined ? 'GET' : 'POST',
             headers: {
-              Accept: options?.includePeopleSearch === true ? MANAGED_PEOPLE_ACCEPT_V6 : options?.includeSelectedMonth === true ? MANAGED_PEOPLE_ACCEPT_V5 : options?.includePackageUsage === true ? MANAGED_PEOPLE_ACCEPT_V4 : options?.includeMonthHours === true ? MANAGED_PEOPLE_ACCEPT_V3 : options?.includeDeparted === true ? MANAGED_PEOPLE_ACCEPT_V2 : options?.includeActiveCapture === true ? TIME_CALENDAR_ACCEPT_V2 : options?.includeCalendarBreaks === true ? TIME_CALENDAR_ACCEPT : options?.includeTimeDetails === true ? TIME_DETAILS_ACCEPT : 'application/json',
+              Accept: options?.includeWorkMode ? WORK_MODE_ACCEPT : options?.includePeopleSearch === true ? MANAGED_PEOPLE_ACCEPT_V6 : options?.includeSelectedMonth === true ? MANAGED_PEOPLE_ACCEPT_V5 : options?.includePackageUsage === true ? MANAGED_PEOPLE_ACCEPT_V4 : options?.includeMonthHours === true ? MANAGED_PEOPLE_ACCEPT_V3 : options?.includeDeparted === true ? MANAGED_PEOPLE_ACCEPT_V2 : options?.includeActiveCapture === true ? TIME_CALENDAR_ACCEPT_V2 : options?.includeCalendarBreaks === true ? TIME_CALENDAR_ACCEPT : options?.includeTimeDetails === true ? TIME_DETAILS_ACCEPT : 'application/json',
               Authorization: `Bearer ${accessToken()}`,
               'Cache-Control': 'no-store',
               'Content-Type': 'application/json',
@@ -146,7 +147,7 @@ export class AuthenticatedHttpRequestExecutor implements AuthenticatedJsonPostPo
 
           const timeDetails = options?.includeTimeDetails === true
             && (endpoint.pathname === '/v1/mobile/own-time/query'
-              || endpoint.pathname === '/v1/administration/managed-person-time');
+              || endpoint.pathname === '/v1/administration/managed-person-time' || endpoint.pathname === '/v2/administration/managed-person-time');
           const maximumResponseBytes = timeDetails ? TIME_DETAILS_RESPONSE_MAXIMUM_BYTES
             : options?.maximumResponseBytes ?? OFFLINE_RESPONSE_MAXIMUM_BYTES;
           if (

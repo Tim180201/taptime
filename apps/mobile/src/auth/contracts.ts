@@ -6,6 +6,7 @@ export type MobileManagementScope = { readonly kind: 'organization' }
 export interface ProductSessionContext {
   readonly managementScope?: MobileManagementScope | null;
   readonly locationsEnabled?: boolean;
+  readonly workModeEnabled?: boolean;
   readonly nfcSetupAvailable: boolean;
   readonly userId: string;
   readonly membershipId: string;
