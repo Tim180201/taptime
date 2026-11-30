@@ -14,7 +14,7 @@ export function WorkModeField({value, onChange, disabled}: {
   disabled?: boolean;
 }) {
   return <View style={{gap: 8}}>
-    <AppText>Arbeitsort</AppText>
+    <AppText>Online / vor Ort</AppText>
     {(['onsite', 'online'] as const).map(mode => <ActionButton
       key={mode} title={labels[mode]} accessibilityLabel={labels[mode]}
       aria-selected={value === mode} accessibilityState={{selected: value === mode}}

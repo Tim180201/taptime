@@ -10,7 +10,8 @@ vi.mock('react-native', () => {
   }) => createElement('div', { role: accessibilityRole }, children);
   return {
     findNodeHandle:()=>null, AccessibilityInfo:{announceForAccessibility:vi.fn()},
-    View: element, Text: element, ScrollView: element, TextInput: () => null,
+    View: element, Text: element, TextInput: () => null,
+    ScrollView: ({ children }: {children?: ReactNode}) => createElement('div', {'data-scroll-view': true}, children),
     ActivityIndicator: () => null,
     Keyboard: { dismiss: vi.fn() }, StyleSheet: { create: (value: unknown) => value, flatten: () => ({}) },
     Pressable: ({ children, onPress, disabled, accessibilityLabel, accessibilityState, accessibilityHint }: {
@@ -59,7 +60,10 @@ describe('T103 ManualCaptureScreen states', () => {
   it('starts only a selected work target, without a pause entry', async () => {
     expect([...container.querySelectorAll('button')].some(b=>b.textContent==='Pause')).toBe(false);
     expect([...container.querySelectorAll('button')].some(b=>b.textContent==='Zeit starten')).toBe(false);
-    await press(target.displayName); await press('Zeit starten');
+    await press(target.displayName);
+    const card = container.querySelector('[data-scroll-view]')?.nextElementSibling;
+    expect([...card!.querySelectorAll('button')].map(item => item.textContent)).toEqual(['Zeit starten']);
+    await press('Zeit starten');
     expect(work.triggerManual).toHaveBeenCalledExactlyOnceWith(target);
   });
   it.each([null,'2026-10-04T08:30:00.000Z'])('shows the running state and locks every button (%s)', async breakStartedAt => {
@@ -76,21 +80,36 @@ describe('T103 ManualCaptureScreen states', () => {
   });
 });
 
-it('requires an explicit accessible choice for each start and clears it after submission',async()=>{
+it.each([
+  ['Vor Ort starten', 'onsite'],
+  ['Online starten', 'online'],
+] as const)('starts the selected target with a single press on %s in the fixed card', async (label, mode) => {
   const enabled = {...state,workModeEnabled:true};
-  work.getState=()=>enabled;
-  await act(async()=>root.render(createElement(ManualCaptureScreen,{work})));
+  work.getState = () => enabled;
+  await act(async () => root.render(createElement(ManualCaptureScreen, {work})));
   await press(target.displayName);
-  for (const label of ['Vor Ort','Online']) {
-    expect(button(label).getAttribute('aria-label')).toBe(label);
-    expect(button(label).getAttribute('aria-pressed')).toBe('false');
+
+  const list = container.querySelector('[data-scroll-view]')!;
+  const card = list.nextElementSibling!;
+  expect(card.textContent).toContain(target.displayName);
+  expect(container.textContent).not.toContain('Zeit starten');
+  for (const title of ['Vor Ort starten','Online starten']) {
+    const start = button(title);
+    expect(card.contains(start)).toBe(true);
+    expect(list.contains(start)).toBe(false);
+    expect(start.getAttribute('aria-label')).toBe(title);
   }
-  expect(button('Zeit starten').disabled).toBe(true);
-  await press('Online');
-  expect(button('Online').getAttribute('aria-pressed')).toBe('true');
-  await press('Zeit starten');
-  expect(work.triggerManual).toHaveBeenCalledExactlyOnceWith(target,'online');
-  expect(button('Zeit starten').disabled).toBe(true);
+  await press(label);
+  expect(work.triggerManual).toHaveBeenCalledExactlyOnceWith(target, mode);
+
+  const submitting = {...enabled,submitting:true};
+  work.getState = () => submitting;
+  await act(async () => root.render(createElement(ManualCaptureScreen, {work})));
+  for (const title of ['Vor Ort starten','Online starten']) {
+    expect(button(title).disabled).toBe(true);
+    await press(title);
+  }
+  expect(work.triggerManual).toHaveBeenCalledTimes(1);
 });
 
 it('requires a fresh choice for a different offline target and skips the choice for stop and pause', async () => {
@@ -107,10 +126,11 @@ it('requires a fresh choice for a different offline target and skips the choice 
   const confirmedOwnTime = {...state.ownTime,activeRecord:active};
   await act(async()=>root.render(createElement(OfflineManualCaptureScreen,{manual,confirmedOwnTime,restorationKey:'account'})));
   await press(other.displayName);
+  expect(container.textContent).toContain('Online / vor Ort');
   expect(button('Jetzt erfassen').disabled).toBe(true);
   await press('Online');
   await press(target.displayName);
-  expect(container.textContent).not.toContain('Arbeitsort');
+  expect(container.textContent).not.toContain('Online / vor Ort');
   await press('Jetzt erfassen');
   expect(manual.captureManual).toHaveBeenLastCalledWith(target);
   await press(other.displayName);
@@ -119,7 +139,7 @@ it('requires a fresh choice for a different offline target and skips the choice 
   await press('Jetzt erfassen');
   expect(manual.captureManual).toHaveBeenLastCalledWith(other,'onsite');
   await press('Pause');
-  expect(container.textContent).not.toContain('Arbeitsort');
+  expect(container.textContent).not.toContain('Online / vor Ort');
   await press('Jetzt erfassen');
   expect(manual.captureBreak).toHaveBeenCalledOnce();
 });
