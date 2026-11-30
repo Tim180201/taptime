@@ -1,6 +1,6 @@
 # TapTim.e — Status
 
-**Stand 29.11.2026.** Höchstens eine Seite, überschreiben statt anhängen (AGENTS 6). Frühere Fassung mit allen
+**Stand 30.11.2026.** Höchstens eine Seite, überschreiben statt anhängen (AGENTS 6). Frühere Fassung mit allen
 Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Jetzt
@@ -17,9 +17,9 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
   - „Meine Zeiten“ am iPhone sofort, am Android 0,85–1,5 s.
 
   Lokales Schema 8: keine ältere App darüber installieren.
-- **Aufgabe:** T-144 und T-055a bis c sind auf main (Migrationen 069 bis 071), CI und Images grün auf `32ff849`.
-  T-055d ist auf main (App, lokales Schema 9). Jetzt der gemeinsame Deploy mit T-144, danach die App-Builds
-  (Reihenfolge in DEPLOY.md, PO 11.11.); die Messung vorher und nachher macht der PO.
+- **Aufgabe:** T-144 und T-055a bis d sind auf main (Migrationen 069 bis 071, lokales Schema 9 in der App), zuletzt
+  `3ce835a`. Jetzt T-148a (online / vor Ort: Server, Web, Export; Brief in TASK). Der gemeinsame Deploy kommt nach
+  T-147 (D-166); die Messung zu T-144 vorher und nachher macht der PO.
 - **CI:** läuft seit dem 29.11. fest auf `ubuntu-24.04`, wie der Server. `ubuntu-latest` ist jetzt Ubuntu 26.04; dessen
   `timeout` bricht die Frist der Retention (T-153, BEKANNTE).
 - **frogs:** Der Pilot ist zugesagt (CEO, Ende November). Wünsche: nur zugeordnete Schüler, Gruppenstunden, online und
@@ -27,10 +27,10 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Weg zum Pilot
 
-Deploy mit T-144 und T-055, dann die App-Builds → T-148 (online / vor Ort, D-164) → T-149 (White Label, D-165) → T-150
-(strenge Zuordnung) → T-151 (Gruppenstunden, Entwurf zuerst) → T-147 und T-152 (eigene Zeiten, Monatsabschluss) →
-T-123b (Lohnformat) → T-146 und restliche Geräteabnahme → Pilot (D-152). Ziel des TL: 1. März 2027, Start an einem
-Monatsersten.
+T-148a → T-148b (App) → T-149 (White Label, D-165) → T-147 (eigene Zeiten, D-163) → ein Deploy mit T-144, T-055,
+T-148, T-149 und T-147, danach die App-Builds (Reihenfolge in DEPLOY.md) → T-150 (strenge Zuordnung) → T-151
+(Gruppenstunden, Entwurf zuerst) → T-152 (Monatsabschluss) → T-123b (Lohnformat) → T-146 und restliche Geräteabnahme →
+Pilot (D-152). Ziel des TL: 1. März 2027, Start an einem Monatsersten.
 
 **Vor echten Daten (D-116):**
 - Gewerbeanmeldung, danach Supabase Pro (D-130) und D-U-N-S;

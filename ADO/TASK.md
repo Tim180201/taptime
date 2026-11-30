@@ -1,65 +1,67 @@
 # Aktuelle Aufgabe
 
-> **Stand 29.11.2026:** T-055c ist auf main (`674aec3`; CI-Nachbesserungen `15bd548` und `32ff849`, CI und Images
-> grün). Jetzt T-055d. Danach ein App-Build und ein Deploy mit T-144, dann T-148 (online / vor Ort).
+> **Stand 30.11.2026:** T-055d ist auf main (`3ce835a`). Der Deploy mit T-144 und T-055 kommt nach T-147 (D-166).
+> Jetzt T-148a. Danach T-148b (App), T-149, T-147, dann ein Deploy und die App-Builds.
 
-## T-055d · App: Wiederaufnahme erkennen und Belege erneut anbieten (D-162)
+## T-148a · Online oder vor Ort: Server, Web und Export (D-164, D-166)
 
-**Für:** Development (Astra, Extra High) · **Risiko:** hoch. Es geht um erfasste Zeiten auf dem Gerät: Nichts darf
-verloren gehen, nichts doppelt zählen · **Zeitbox:** zwei Sitzungen. Reißt sie, wird geschnitten und gemeldet
-(AGENTS 3).
+**Für:** Development (Astra, Extra High) · **Risiko:** mittel bis hoch. Eine neue Angabe an Zeiten, neue
+Vertragsversionen und der Export, an dem Lohn und Abrechnung hängen · **Zeitbox:** zwei Sitzungen. Reißt sie, wird
+geschnitten und gemeldet (AGENTS 3).
 
-**Grundlage:** D-162, `.t055-review/entwurf.md` (Abschnitt 4 und „Gemeinsame Voraussetzung“), `restoreRecovery.ts` und
-`restoreEvidence.ts` im Offline-Vertrag, die TL-Reviews zu T-055a bis c.
+**Grundlage:** D-164, D-166, D-156 (feste Exportformate), D-070 (Nachtragen bleibt gekennzeichnet).
+
+### Festlegungen des TL
+
+1. **Schalter:** Jeder Betrieb hat einen Schalter „Online / vor Ort“, Standard aus. Nur der Betreiber setzt ihn, im
+   Betreiber-Bereich, mit Grund und Protokolleintrag wie bei der Paketgröße. Web und App erfahren ihn über neue
+   Vertragsversionen.
+2. **Angabe:** Es gibt genau zwei Werte, „vor Ort“ und „online“. Die Angabe entsteht am Ereignis und kommt über die
+   Business Engine an den Zeiteintrag (Vision-Check 2). Gespeichert wird nur, was ein Mensch gewählt hat. Die wirksame
+   Angabe eines Eintrags ist: der gespeicherte Wert, sonst „vor Ort“, wenn der Start per Karte kam, sonst „nicht
+   angegeben“.
+3. **Nie eine Erfassung abweisen:** Fehlt die Angabe (alte App, alter Web-Stand), wird trotzdem gebucht; der Eintrag
+   ist dann „nicht angegeben“. Eine mitgeschickte Angabe wird auch bei ausgeschaltetem Schalter gespeichert, aber
+   nirgends gezeigt.
+4. **Ändern:** Verwaltung und Standortleitung (eigener Bereich) ändern die Angabe über den bestehenden Korrekturweg,
+   als Revision mit Grund.
+5. **Verträge:** nur neue, versionierte Verträge und Lesefunktionen; bestehende Versionen bleiben unverändert. Dazu
+   gehört die nächste Belegversion des Offline-Vertrags für manuelle Starts mit der Angabe, samt Testvektoren. Der
+   Server nimmt sie an; die App folgt in T-148b.
 
 ### Umfang
 
-1. **Erkennen:** Die App liest `GET /v1/restore-recovery` beim Start mit Netz, nach der Anmeldung und wenn der Abgleich
-   einen bestätigten Beleg nicht kennt. Sie merkt sich je Konto die zuletzt gesehene Vorgangs-ID. Eine neue ID startet
-   die Wiederaufnahme für dieses Konto. Eine fehlende Antwort im Abgleich ist allein kein Restore-Nachweis.
-2. **Erneut anbieten:** Alle Belege dieses Kontos, die beim Erkennen auf dem Gerät liegen, gehen über
-   `POST /v1/restore-recovery/evidence`: bestätigte, die auf den Archivnachweis warten (`localState: confirmed`), und
-   noch nicht bestätigte (`pending`). Unverändert, einzeln und in Gerätefolge: gleiche IDs, Lease, Bindung, Sequenz,
-   Uhrbeleg und Quittung. Der Server entscheidet je Beleg. Neue Erfassungen warten, bis alle älteren eine Antwort haben.
-3. **Antworten:**
-   - Normales Ergebnis: wie heute weiterverarbeiten.
-   - `recovery_pending`: Die Quittung gilt nur, wenn Ereignis-ID, Quittungs-ID, Sequenz und der selbst berechnete
-     Digest (`encodeRestoreEvidenceV1`) passen. Den Beleg behalten und als „wird nach Wiederherstellung geprüft“ führen.
-   - `recovery_rejected`: bei `capture_after_activation` den normalen Weg nehmen, bei `operation_unavailable` behalten
-     und später erneut versuchen.
-   - Alles andere, auch Netzfehler und unlesbare Antworten: nichts löschen, mit Wartezeit wiederholen. Der exakte
-     Retry ist erlaubt und repariert den Archivbedarf.
-4. **Löschen:** Die Telefonkopie eines Wiederaufnahme-Belegs wird erst gelöscht, wenn genau diese Eingangsquittung
-   `offsite_archived` meldet. Eine alte Ereignisquittung oder ein Abschluss in der Prüfung reicht nicht.
-5. **Anzeige:** Unter „Übertragung“ und bei den eigenen Zeiten steht der Zustand in Klartext. Keine neue Entscheidung
-   für die Lehrkraft, kein Knopf. Dass neue Erfassungen zur Prüfung gehen und der Sperrbildschirm keine Knöpfe zeigt,
-   liefert der Server schon; die App erklärt es mit einem Satz.
-6. **Gerätedatenbank:** additive Migration auf Schema 9 (Vorgangs-ID je Konto, Wiederaufnahme-Zustand je Beleg). Der
-   Aufstieg von 8 ist mit Bestand getestet. Die Kontowechselregeln bleiben: Belege eines anderen Kontos werden weder
-   angeboten noch gelöscht.
-7. **Alte App-Versionen** lassen bestätigte Belege liegen. Der Weg ist der Mindest-Build in `minimumAppBuilds.json`
-   (426, „Bitte App aktualisieren“). Die Zahlen hebt ein eigener kleiner Commit an, sobald der PO die Build-Nummern
-   nennt. Den PO-Schritt in `infrastructure/DEPLOY.md` beschreiben (AGENTS 7).
-8. **Lebenszyklus (AGENTS 1.5):** Die App legt die lokalen Zustände an, ändert sie nur nach exakt passenden Antworten
-   und entfernt sie mit dem archivierten Beleg.
+1. **Migration:** Schalter, Angabe an Ereignis, Zeiteintrag und Revision, wirksame Angabe in neuen Lesefunktionen,
+   Betreiberfunktion mit Protokoll. Mandantenbindung, RLS und minimale Rechte wie bisher; Lebenszyklus benennen
+   (AGENTS 1.5).
+2. **Erfassen im Web:** Beim manuellen Starten und bei jedem Nachtragen (eigene Zeit, „Zeit hinzufügen“ der
+   Verwaltung, „Zeit nachtragen“ in der Prüfung) wählt man „Vor Ort“ oder „Online“, ohne Vorauswahl; ohne Wahl kein
+   Absenden. Nur bei eingeschaltetem Schalter sichtbar. Pause, Weiter und Stopp fragen nicht.
+3. **Anzeigen im Web:** Zeitenlisten, Personen- und Kundenansicht und die Prüfung zeigen die wirksame Angabe als
+   Text. Farbe trägt die Bedeutung nie allein.
+4. **Export:** die nächste Version der Einzelzeiten-CSV mit einer Spalte für die wirksame Angabe („vor Ort“,
+   „online“, leer) und die nächste Version der Monatsübersicht mit den Stunden vor Ort, online und nicht angegeben je
+   Person. Das Web fordert die neuen Versionen nur bei eingeschaltetem Schalter an; sonst bleibt der Export bytegleich.
+5. **Betreiber-Bereich:** Schalter je Betrieb mit Grund; die Übersicht zeigt den Zustand.
+6. **`infrastructure/DEPLOY.md`:** der PO-Schritt, den Schalter für einen Betrieb zu setzen (AGENTS 7).
 
 ### Tests und Nachweis
 
-- **Reihenfolge und Unverändertheit:** bytegleiche Belege in Gerätefolge; neue Erfassungen warten.
-- **Kein Verlust:** Bei jeder Antwort außer dem exakten Archivnachweis bleibt der Beleg. Das gilt auch nach einem
-  App-Neustart mitten im Lauf, bei Kontowechsel und bei abweichendem Digest.
-- **Kein Doppel:** Ein dem Server bekanntes Ereignis behält sein Ergebnis; ein Retry erzeugt nichts Neues.
-- **Ende zu Ende:** der echte App-Code (Datenbank, Scheduler, Client) gegen den echten Server nach verlorenem Stand,
-  einmal mit verlorener Entscheidung und einmal mit verlorener Herkunft, bis zum Abschluss in der Prüfung und zur
-  Freigabe.
-- **Migration:** 8 → 9 mit Bestand; ein erneuter Start ändert nichts.
-- **Rot zuerst** gegen `32ff849`. Die CI ganz lokal nachbauen. Ein unabhängiges Review (AGENTS 4).
-- **Bericht:** `.t055d-review/bericht.md` mit den PO-Schritten für Build, Mindest-Build und Deploy.
+- **Schalter aus:** alle bisherigen Antworten und Exporte bytegleich.
+- **Wirksame Angabe:** Karte, manuell mit Wahl, manuell ohne Wahl, Nachtragen, Korrektur mit Revision, alte Einträge.
+- **Rechte:** Nur der Betreiber schaltet. Die Standortleitung ändert nur im eigenen Bereich; ein fremder Betrieb wird
+  abgewiesen.
+- **Export:** Spalte und Summen stimmen mit den Einzelzeiten überein, auch über Mitternacht und Monatsgrenze; der
+  Formelschutz bleibt.
+- **Offline-Vertrag:** neue Belegversion mit Vektoren; alte Versionen werden unverändert angenommen.
+- **Web:** Layout- und Barrierefreiheitsprüfung (alle Chrome-Shards), Tastatur, schmale Breite.
+- **Rot zuerst** gegen `3ce835a`. Die CI ganz lokal nachbauen. Ein unabhängiges Review (AGENTS 4).
+- **Bericht:** `.t148a-review/bericht.md` mit den PO-Schritten.
 
 ### Grenzen
 
-- Keine Server-Änderung außer Punkt 7. Fehlt dem Server etwas, melden statt erweitern.
-- Keine nativen Änderungen (Swift, Kotlin), keine Vorbeugung aus T-055e.
+- Keine App-Änderung (T-148b). Keine Preise, Löhne oder Lohnarten (T-123b). Keine Gruppen (T-151).
+- Widerspricht der Code einer Festlegung oben, melden statt umdeuten.
 - Kein Deploy, kein Server, kein Supabase, kein EAS-Build, keine GHCR-Paketaktion, keine Image-Pulls, nichts
   installieren.
 - Kein Commit vor `APPROVED`. `acceptance.yml`, `.dossier/`, `junit-*.xml` und `Claude outputs/` gehören dem PO: nicht

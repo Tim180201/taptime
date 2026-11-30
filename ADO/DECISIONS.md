@@ -2169,3 +2169,10 @@ Statusfarben „läuft“ und „braucht dich“ sind nur in „Marke Plus“ ä
 **Warum:** Wunsch von frogs und an alle Kunden verkaufbar (PO 29.11.). Apple lässt Vorlagen-Apps nur vom Inhaltsanbieter
 einreichen (Richtlinie 4.2.6), und vor der Anmeldung kennt die App den Betrieb nicht. Die Einrichtung durch den
 Betreiber spart den Datei-Upload für Kunden und hält die Lesbarkeit in einer Hand.
+
+## D-166 · Der Betreiber schaltet „Online / vor Ort“; ein Deploy nach T-147 · 30.11.2026 · Tim (PO)
+Ergänzt D-164: Den Schalter je Betrieb setzt nur der Betreiber im Betreiber-Bereich, wie beim White Label (D-165). Der
+gemeinsame Deploy mit T-144 und T-055 wandert hinter T-147. Er liefert dann auch T-148, T-149 und T-147 aus, mit einem
+App-Build für alles. Die Reihenfolge Server, Apps, Mindest-Builds aus DEPLOY.md bleibt.
+**Warum:** Der Schalter ist eine Entscheidung bei der Einführung eines Kunden. Der PO ist derzeit nicht am Mac, und ein
+Build statt mehrerer spart Geräteabnahmen. Bis zum Deploy kann der harmlose WAL-Fehlalarm aus T-144 erneut auftreten.
