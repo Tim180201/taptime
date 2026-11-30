@@ -217,6 +217,10 @@ it('restricts direct table access and function execution for resolver and operat
     }
   }
   await expectDenied('taptime_identity_resolver', 'SELECT 1 FROM taptime_server.organization_branding');
+  // The writer also raises 42501 internally. Check that the resolver cannot enter it at all.
+  const writerAccess = await pool.query(`SELECT has_function_privilege('taptime_identity_resolver',
+    'taptime_server.operator_set_organization_branding_v1(uuid,uuid,jsonb,text,bigint)', 'EXECUTE') AS allowed`);
+  expect(writerAccess.rows[0].allowed).toBe(false);
   await expectDenied('taptime_identity_resolver',
     "SELECT taptime_server.operator_set_organization_branding_v1($1,$2,NULL,'Test',1)", [randomUUID(), member.organizationId]);
   await expectDenied('taptime_platform_operator', 'SELECT taptime_server.read_organization_branding_v1($1,$2,$3)',
