@@ -26,6 +26,7 @@ it('T149b reads its own cached row and sends the persisted ETag only on the next
     expect(init?.method).toBe('GET');
     expect(new Headers(init?.headers).get('authorization')).toBe('Bearer session-token');
     expect(new Headers(init?.headers).has('if-none-match')).toBe(false);
+    expect.soft(new Headers(init?.headers).get('cache-control'),'initial request cache policy').toBe('no-store');
     expect(mobile.forOwner(owner)).toEqual(first);
     const cold = new MobileBranding('https://api.example.invalid/',send,async () => {});
     const query = vi.spyOn(connection,'getFirstAsync');
@@ -37,6 +38,7 @@ it('T149b reads its own cached row and sends the persisted ETag only on the next
     send.mockResolvedValueOnce(new Response(null,{status:304}));
     await cold.refresh(owner,'session-token',current);
     expect(new Headers(send.mock.calls[1]?.[1]?.headers).get('if-none-match')).toBe(first.etag);
+    expect.soft(new Headers(send.mock.calls[1]?.[1]?.headers).get('cache-control'),'conditional request cache policy').toBe('no-store');
     expect(cold.forOwner(owner)).toEqual(first);
     send.mockResolvedValueOnce(response({...brandResponse,version:2,organizationName:'Werk Zwei'},'"two"'));
     await cold.refresh(owner,'session-token',current);

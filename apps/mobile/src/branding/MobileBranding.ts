@@ -114,7 +114,13 @@ export class MobileBranding {
     try {
       const response = await this.send(this.endpoint.href,{
         method:'GET', credentials:'omit', redirect:'error', cache:'no-store', signal:abort.signal,
-        headers:{Accept:'application/json',Authorization:`Bearer ${accessToken}`,...(etag ? {'If-None-Match':etag} : {})},
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+          // Expo's native fetch forwards headers and omits RequestInit.cache.
+          'Cache-Control': 'no-store',
+          ...(etag ? {'If-None-Match':etag} : {}),
+        },
       });
       if (response.status === 304) return; // Retain both the cached variant and its validator.
       if (response.status !== 200 || response.redirected || !current()) return;

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import type { ProductScanState } from '../../src/scan/contracts';
 import type { MobileSessionState } from '../../src/auth/contracts';
 import { mobileThemes } from '../../src/design/tokens';
 import { MobileThemeContext } from '../../src/design/useMobileTheme';
@@ -20,11 +21,11 @@ const identity = {...brandOwner,role:'administrator' as const,nfcSetupAvailable:
 const brand = {organizationName:brandResponse.organizationName,branding:sampleBrand,etag:null};
 const ready = {status:'offline_ready' as const,queueCount:0,outcome:null};
 const inactive = {status:'inactive' as const};
-function view(theme: 'dark'|'light', state: MobileSessionState) {
+function view(theme: 'dark'|'light', state: MobileSessionState, scanState: ProductScanState = ready, branding: typeof brand | null = brand) {
   return <MobileThemeContext.Provider value={{theme,preference:theme,tokens:mobileThemes[theme],setPreference(){}}}>
-    <FontReadyContext.Provider value><AppNavigator branding={{getState:()=>brand,subscribe}}
+    <FontReadyContext.Provider value><AppNavigator branding={{getState:()=>branding,subscribe}}
       session={{getState:()=>state,subscribe} as never}
-      scan={{getState:()=>ready,subscribe,scan:noop,cancel:noop,retry:noop}}
+      scan={{getState:()=>scanState,subscribe,scan:noop,cancel:noop,retry:noop}}
       administration={{getState:()=>inactive,subscribe,refresh:noop,cancel:noop} as never}
       offlineManual={{} as never} /></FontReadyContext.Provider>
   </MobileThemeContext.Provider>;
@@ -57,3 +58,33 @@ it.each(['light','dark'] as const)('T149b fits the correct tenant image in every
     expect(screen.queryByText('von Taptura')).toBeNull();
   }
 });
+
+for (const theme of ['light','dark'] as const) {
+  it.each([true,false])(`T149b keeps confirmed and pending status colors in the ${theme} navigator (branded: %s)`, branded => {
+    const branding = branded ? brand : null;
+    const session = {status:'authenticated' as const,session:identity};
+    const confirmed: ProductScanState = {status:'server_decision',queueCount:0,outcome:{status:'time_entry_started'}};
+    const palette = mobileThemes[theme].color;
+    function cssColor(hex: string) {
+      const probe = document.createElement('span');
+      probe.style.color = hex;
+      return probe.style.color;
+    }
+    const rendered = render(view(theme,session,confirmed,branding));
+    const transmission = screen.getByRole('button',{name:'Übertragung: alles bestätigt'});
+    expect.soft(getComputedStyle(transmission.firstElementChild!).backgroundColor,'confirmed dot').toBe(cssColor(palette.success));
+    expect.soft(getComputedStyle(screen.getByText('GESTARTET')).color,'confirmed scan').toBe(cssColor(palette.success));
+    const scanGlyph = screen.getByTestId('scan-ring').querySelector('svg')!;
+    expect(scanGlyph.getAttribute('color')).toBe(branded ? sampleBrand.dark.onAccent : palette.scanOnResult);
+    expect(getComputedStyle(scanGlyph.parentElement!).backgroundColor).toBe(
+      cssColor(branded ? sampleBrand.dark.accent : palette.scanAccent),
+    );
+    fireEvent.click(transmission);
+    expect.soft(getComputedStyle(screen.getByText('Alles bestätigt')).color,'synchronization status').toBe(cssColor(palette.success));
+
+    rendered.rerender(view(theme,session,{status:'saved_locally',queueCount:1},branding));
+    expect(getComputedStyle(screen.getByText('Wird nachgereicht')).color).toBe(cssColor(palette.notice));
+    fireEvent.click(screen.getByRole('tab',{name:'Erfassen'}));
+    expect(getComputedStyle(screen.getByText('GESPEICHERT')).color).toBe(cssColor(palette.notice));
+  });
+}

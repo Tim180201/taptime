@@ -333,7 +333,7 @@ const createStyles = (mobileTokens: MobileTokens) => StyleSheet.create({
   title: { color: mobileTokens.color.text, fontSize: 22, lineHeight: 28, fontWeight: '800' },
   subtitle: { color: mobileTokens.color.textMuted, fontSize: 13, fontWeight: '600' },
   iconAction: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
-  confirmedDot: { width: 10, height: 10, borderRadius: 999, backgroundColor: mobileTokens.color.accent },
+  confirmedDot: { width: 10, height: 10, borderRadius: 999, backgroundColor: mobileTokens.color.success },
   pendingBadge: { minWidth: 24, height: 24, paddingHorizontal: 4, borderRadius: 999,
     backgroundColor: mobileTokens.color.notice, alignItems: 'center', justifyContent: 'center' },
   badgeText: { color: mobileTokens.color.onAccent, fontSize: 13, fontWeight: '800' },

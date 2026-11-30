@@ -106,7 +106,7 @@ export function ScanScreen({ actor, scan, signOut, retryRecovery, embedded = fal
         </TouchTarget>
         <View style={styles.copy} testID="scan-copy" onLayout={({ nativeEvent: { layout } }) => setCopyHeight(layout.height)}>
         <Text style={[styles.statusTitle, showMoment && { color: moment.confirmed
-          ? mobileTokens.color.accent : mobileTokens.color.notice }]}>
+          ? mobileTokens.color.success : mobileTokens.color.notice }]}>
           {state.transmissionPaused ? `${presentation.title}: ${presentation.message}` : showMoment ? moment.title : resting ? ios ? 'Karte scannen' : 'Karte antippen' : presentation.title}
         </Text>
         <Text style={styles.statusMessage}>
