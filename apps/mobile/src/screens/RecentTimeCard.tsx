@@ -1,3 +1,4 @@
+import { WorkModeText } from './WorkModeField';
 import { useSyncExternalStore } from 'react';
 import { View } from 'react-native';
 import type { MobileWorkCapability } from '../work/contracts';
@@ -20,6 +21,7 @@ export function RecentTime({ ownTime }: { readonly ownTime: MobileOwnTimeQueryRe
     <Text style={{ fontSize: 15, fontWeight: '800' }}>Zuletzt</Text>
     {latest && at ? <View style={{ gap: 4 }}>
       <Text style={{ fontWeight: '600' }}>{latest.stoppedAt === null ? 'Start' : 'Stopp'} {formatClock(at)} · {latest.targetDisplayName}</Text>
+      <WorkModeText record={latest}/>
       <Text style={{ fontSize: 13, color: mobileTokens.color.textMuted }}>
         {businessDay(at).split('-').reverse().join('.')} · {latest.stoppedAt === null ? 'läuft'
           : `Zeitspanne ${formatDuration(Date.parse(latest.stoppedAt) - Date.parse(latest.startedAt))}`}

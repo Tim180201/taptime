@@ -1,3 +1,4 @@
+import type { WorkMode } from '@taptime/core';
 import { EMPTY_OWN_TIME_DISPLAY } from '../work/ProvisionalOwnTime';
 import type { LockScreenCapability, CaptureBoundary } from '../lockScreen/contracts';
 import type { MobileAppActivity } from './MobileAppActivity';
@@ -232,7 +233,7 @@ export class DefaultProductMobileRuntime implements ProductMobileRuntime {
       refresh: () => this.mobileWorkCoordinator.refresh(),
       ensureOwnTime: () => this.mobileWorkCoordinator.ensureOwnTime?.() ?? this.mobileWorkCoordinator.refresh(),
       loadMoreOwnTime: () => this.mobileWorkCoordinator.loadMoreOwnTime(),
-      triggerManual: (target: SafeWorkTarget) => this.mobileWorkCoordinator.triggerManual(target),
+      triggerManual: (target: SafeWorkTarget, workMode?: WorkMode) => this.mobileWorkCoordinator.triggerManual(target, workMode),
       triggerBreak: () => this.mobileWorkCoordinator.triggerBreak(),
       stopActiveTime: () => this.mobileWorkCoordinator.stopActiveTime(),
     });
@@ -242,7 +243,7 @@ export class DefaultProductMobileRuntime implements ProductMobileRuntime {
       ...(this.lockScreenOwner ? {prepareActiveCapture:()=>this.lockScreenOwner!.beforeCapture(),activeCaptureRejection:()=>this.lockScreenOwner!.getCaptureRejection?.()??null,finishActiveCapture:()=>this.lockScreenOwner!.afterCapture()} : {}),
       readOfflineManualTargets: () => offlineManualCapture.readOfflineManualTargets(),
       hasUnconfirmedCapture: () => offlineManualCapture.hasUnconfirmedCapture?.() ?? Promise.resolve(true),
-      captureManual: (target: SafeWorkTarget) => offlineManualCapture.captureManual(target),
+      captureManual: (target: SafeWorkTarget, workMode?: WorkMode) => offlineManualCapture.captureManual(target, workMode),
       captureBreak: () => offlineManualCapture.captureBreak?.()
         ?? Promise.resolve({ status: 'unavailable' as const }),
       readManualAcknowledgement: (workEventId: string) => (

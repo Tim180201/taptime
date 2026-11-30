@@ -1,3 +1,4 @@
+import { WorkModeText } from './WorkModeField';
 import { indexCalendarDays } from './indexCalendarDays';
 import {VoidedTimeRows} from '../timeEditing/TimeVoidControls';
 import { AddTimeControl, TimeRecordControls } from '../timeEditing/TimeEditingControls';
@@ -80,6 +81,7 @@ export function TimeCalendar({value: ownTime,onRefresh,onMonthChange,targetMembe
         record.stoppedAt === null ? 'läuft' : formatClock(Math.min(dayStart(shiftDay(selected, 1)), Date.parse(record.stoppedAt)))} · {origin}</Text>
       <Text style={styles.duration}>{formatDuration(recordDaySummary(record,selected).milliseconds)}</Text>
       </>}
+      <WorkModeText record={record}/>
       <TimeRecordControls record={record} targetMembershipId={targetMembershipId} onSaved={onRefresh} />
     </Card>; })}
     <VoidedTimeRows day={selected} value={ownTime} targetMembershipId={targetMembershipId}/>

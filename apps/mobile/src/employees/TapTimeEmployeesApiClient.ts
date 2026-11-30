@@ -1,7 +1,7 @@
 import { readSearch } from '../search/readSearch';
 import type { SearchRequests } from '@taptime/mobile-work-contract';
 import { isManagedActiveSummaryRequestV5,isManagedActiveSummaryV5,type ManagedActiveSummaryRequestV5,isManagedActiveSummaryV4,isManagedActiveSummaryV3, isManagedActiveSummaryV2, isManagedActiveSummary, isManagedActiveSummaryRequest, isManagedPersonTimeRequest, type ManagedActiveSummaryRequest, type ManagedPersonTimeRequest } from '@taptime/administration-contract/managed-people';
-import { isCalendarTimeResponse, validateOwnTimeResponse, type MobileOwnTimeQueryResponse } from '@taptime/mobile-work-contract';
+import { isArchiveResponse, isCalendarTimeResponse, validateOwnTimeResponse, type MobileOwnTimeQueryResponse } from '@taptime/mobile-work-contract';
 import type { AuthenticatedJsonPostPort } from '../transport/AuthenticatedHttpRequestExecutor';
 import { hasExactKeys, isJsonContentType, isObject, isUuid, parseJsonObject } from '../transport/strictJson';
 import type { EmployeesApiPort, InvitationCommand, InvitationStatus, ReadResult } from './contracts';
@@ -18,17 +18,19 @@ export class TapTimeEmployeesApiClient implements EmployeesApiPort {
     if (!(selectedMonth ? isManagedActiveSummaryRequestV5(request) : isManagedActiveSummaryRequest(request))) return Promise.resolve({status:'unavailable'} as const);
     return this.read('managed-active-summary',request,(v): v is import('@taptime/administration-contract/managed-people').ManagedActiveSummary => selectedMonth ? isManagedActiveSummaryV5(v) : isManagedActiveSummaryV4(v) || isManagedActiveSummaryV3(v) || isManagedActiveSummaryV2(v) || isManagedActiveSummary(v));
   }
-  personTime(request: ManagedPersonTimeRequest) {
+  personTime(request: ManagedPersonTimeRequest, includeWorkMode = false) {
     if (!isManagedPersonTimeRequest(request)) return Promise.resolve({status:'unavailable'} as const);
+    const validResponse = (value:unknown):value is MobileOwnTimeQueryResponse =>
+      includeWorkMode ? isArchiveResponse('person_time', value, true) : isCalendarTimeResponse(value);
     return this.read('managed-person-time',request,(value): value is MobileOwnTimeQueryResponse =>
-      isCalendarTimeResponse(value) && value.records.length <= request.limit
+      validResponse(value) && value.records.length <= request.limit
       && value.windowStartedAt === request.fromInclusive && value.windowEndedAt === request.toExclusive
       && (value.activeRecord === null || (value.activeRecord.status === 'started' && value.activeRecord.stoppedAt === null))
       && value.records.every(record => record.status === 'stopped' && record.stoppedAt !== null
         && Date.parse(record.stoppedAt) >= Date.parse(record.startedAt)
         && Date.parse(record.stoppedAt) > Date.parse(request.fromInclusive) && Date.parse(record.startedAt) < Date.parse(request.toExclusive))
       && new Set(value.records.map(record => record.timeRecordId)).size === value.records.length
-      && (value.nextCursor === null || value.records.length > 0));
+      && (value.nextCursor === null || value.records.length > 0), includeWorkMode);
   }
   async locations(expectedMembershipId: string, cursor: string | null): ReturnType<EmployeesApiPort['locations']> {
     if (!isUuid(expectedMembershipId) || (cursor !== null && !locationCursor.test(cursor))) return {status:'unavailable'};
@@ -62,8 +64,8 @@ export class TapTimeEmployeesApiClient implements EmployeesApiPort {
       && invitationFailures.has(body.error.code as InvitationStatus)) return {status:String(body.error.code)};
     return {status:'unavailable'};
   }
-  private async read<T>(path: string, request: unknown, validate: (v: unknown)=>v is T): Promise<ReadResult<T>> {
-    const response = await this.requests.post(new URL(`v1/administration/${path}`,this.base),JSON.stringify(request),path==='managed-person-time'?{includeTimeDetails:true,includeCalendarBreaks:true}:path==='managed-active-summary'?{includePackageUsage:true,...(typeof request==='object' && request!==null && 'fromInclusive' in request ? {includeSelectedMonth:true} : {})}:undefined);
+  private async read<T>(path: string, request: unknown, validate: (v: unknown)=>v is T, includeWorkMode = false): Promise<ReadResult<T>> {
+    const response = await this.requests.post(new URL(`v${includeWorkMode ? 2 : 1}/administration/${path}`,this.base),JSON.stringify(request),path==='managed-person-time'?{includeTimeDetails:true,includeCalendarBreaks:true, ...(includeWorkMode ? {includeWorkMode} : {})}:path==='managed-active-summary'?{includePackageUsage:true,...(typeof request==='object' && request!==null && 'fromInclusive' in request ? {includeSelectedMonth:true} : {})}:undefined);
     if (response.status !== 'response') return response;
     if (response.statusCode === 401 || response.statusCode === 403) return {status:'authority_rejected'};
     if (response.statusCode !== 200 || !isJsonContentType(response.contentType)) return {status:'unavailable'};

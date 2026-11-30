@@ -1,3 +1,5 @@
+import type { WorkMode } from '@taptime/core';
+import { SessionWorkMode, WorkModeField } from './WorkModeField';
 import {useAssignedTargets,combineTargets,targetLabel} from '../search/useAssignedTargets';
 import {SearchStatus} from '../search/SearchControls';
 import { useDebouncedSearch } from '../search/useSearchPages';
@@ -6,7 +8,7 @@ import {manualCaptureOutcome} from '../work/manualCaptureFeedback';
 import { ActiveTimeCard } from './ActiveTimeCard';
 import { WorkRefreshNotice } from './WorkRefreshNotice';
 import { useRequiredForm, RequiredField } from '../design/RequiredField';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import {
   AccessibilityInfo,
   Keyboard,
@@ -22,6 +24,7 @@ import { useThemedStyles } from '../design/useMobileTheme';
 import type { MobileTokens } from '../design/tokens';
 
 export function ManualCaptureScreen({ work }: { readonly work: MobileWorkCapability }) {
+  const sessionWorkMode = useContext(SessionWorkMode);
   const styles = useThemedStyles(createStyles);
 
   const state = useSyncExternalStore(
@@ -29,6 +32,7 @@ export function ManualCaptureScreen({ work }: { readonly work: MobileWorkCapabil
     () => work.getState(),
     () => work.getState(),
   );
+  const [workMode, setWorkMode] = useState<WorkMode>();
   const form = useRequiredForm();
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<SafeWorkTarget | null>(null);
@@ -56,6 +60,7 @@ export function ManualCaptureScreen({ work }: { readonly work: MobileWorkCapabil
     </Screen>;
   }
 
+  const workModeEnabled = sessionWorkMode ?? state.workModeEnabled;
   return <Screen title="Manuell erfassen" eyebrow="ARBEITSZEIT">
     <ScrollView style={{flex: 1}} contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
       <WorkRefreshNotice message={state.refreshError} onRetry={()=>work.refresh()}/>
@@ -72,7 +77,7 @@ export function ManualCaptureScreen({ work }: { readonly work: MobileWorkCapabil
         {favorites.length?<View style={styles.list}><Text accessibilityRole="header">Meine Kunden und Projekte</Text>
           {favorites.map(target=><ActionButton key={`${target.targetType}:${target.targetId}`} title={target.displayName} disabled={state.submitting||assigned.state.busy||assigned.state.failed}
             tone={selected?.targetId===target.targetId?'primary':'secondary'} accessibilityState={{selected:selected?.targetId===target.targetId}}
-            onPress={()=>{Keyboard.dismiss();setSelected(target);AccessibilityInfo.announceForAccessibility(`Ausgewählt: ${target.displayName}`);}}/>)}
+            onPress={()=>{Keyboard.dismiss();setSelected(target);setWorkMode(undefined);AccessibilityInfo.announceForAccessibility(`Ausgewählt: ${target.displayName}`);}}/>)}
           {assigned.state.nextCursor?<ActionButton title="Weitere zugeordnete laden" disabled={assigned.state.busy||state.submitting} onPress={()=>assigned.pager.loadMore()}/>:null}
           <Text>Weitere Kunden und Projekte über die Suche</Text>
         </View>:null}
@@ -85,13 +90,14 @@ export function ManualCaptureScreen({ work }: { readonly work: MobileWorkCapabil
               {targets.map(target => <ActionButton key={`${target.targetType}:${target.targetId}`} title={targetLabel(target,query)}
                 disabled={state.submitting} tone={selected?.targetId === target.targetId ? 'primary' : 'secondary'}
                 accessibilityState={{selected:selected?.targetId === target.targetId}}
-                onPress={() => {Keyboard.dismiss();setSelected(target); AccessibilityInfo.announceForAccessibility(`Ausgewählt: ${target.displayName}`);}} />)}
+                onPress={() => {Keyboard.dismiss();setSelected(target);setWorkMode(undefined); AccessibilityInfo.announceForAccessibility(`Ausgewählt: ${target.displayName}`);}} />)}
             </View>;
           })}
         </View>
         {state.targets.nextCursor!==null?<ActionButton title="Weitere laden" disabled={state.targetsBusy||state.submitting} onPress={()=>work.searchTargets?.(query,true)}/>:null}
         </>:null}
         </RequiredField>
+        {workModeEnabled && selectedTarget ? <WorkModeField value={workMode} onChange={setWorkMode} disabled={state.submitting}/> : null}
       </>}
       {state.submitting ? <Text accessibilityLiveRegion="polite">Bestätigung wird angefordert …</Text> : null}
       {state.feedback || state.outcome ? <Text accessibilityLiveRegion="polite" style={styles.outcome}>{state.feedback ?? manualCaptureOutcome(state.outcome!)}</Text> : null}
@@ -99,8 +105,10 @@ export function ManualCaptureScreen({ work }: { readonly work: MobileWorkCapabil
     </ScrollView>
     {!state.ownTime.activeRecord && selectedTarget ? <Card style={{flexShrink: 0}}>
       <Text style={styles.selection}>{selectedTarget.displayName}</Text>
-      <ActionButton title="Zeit starten" tone="cta" disabled={state.submitting || state.capturePending || state.targetsBusy || state.targetsFailed || (!visible.some(t=>t.targetId===selectedTarget.targetId&&t.targetType===selectedTarget.targetType)&&(assigned.state.busy||assigned.state.failed))} loading={state.submitting}
-        onPress={() => {if(form.validate())void work.triggerManual(selectedTarget);}} />
+      <ActionButton title="Zeit starten" tone="cta" disabled={Boolean(workModeEnabled && !workMode) || state.submitting || state.capturePending || state.targetsBusy || state.targetsFailed || (!visible.some(t=>t.targetId===selectedTarget.targetId&&t.targetType===selectedTarget.targetType)&&(assigned.state.busy||assigned.state.failed))} loading={state.submitting}
+        onPress={() => {if (!form.validate() || workModeEnabled && !workMode) return;
+          void work.triggerManual(selectedTarget, ...(workModeEnabled && workMode ? [workMode] as const : []));
+          setWorkMode(undefined);}} />
     </Card> : null}
   </Screen>;
 }

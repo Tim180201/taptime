@@ -10,6 +10,25 @@ const session = {
 };
 
 describe('TapTimeSessionApiClient', () => {
+  it.each([true, false])('reads the work mode switch from a v4 session (%s)', async workModeEnabled => {
+    const body = { ...session, locationsEnabled: false, managementScope: null, workModeEnabled };
+    const client = new TapTimeSessionApiClient('https://api.example/', async () => Response.json(body));
+    expect(await client.resolve('token')).toEqual({ status: 'resolved', session: body });
+  });
+
+  it('negotiates the existing management and NFC capabilities on a pre-v4 server', async () => {
+    const {nfcSetupAvailable: _, ...v1} = {...session,role:'administrator'};
+    const v3 = {...v1,nfcSetupAvailable:true,locationsEnabled:true,managementScope:{kind:'organization'}};
+    const accepts: string[] = [];
+    const client = new TapTimeSessionApiClient('https://api.example/', async (_url, init) => {
+      const accept = new Headers(init?.headers).get('Accept')!;
+      accepts.push(accept);
+      return Response.json(accept === 'application/vnd.taptime.mobile-session.v3+json' ? v3 : v1);
+    });
+    expect(await client.resolve('token')).toEqual({status:'resolved',session:v3});
+    expect(accepts).toEqual(['application/vnd.taptime.mobile-session.v4+json','application/vnd.taptime.mobile-session.v3+json']);
+  });
+
   it('T-096 reports update required without rejecting authority', async () => {
     const client = new TapTimeSessionApiClient('https://api.example/', async () => Response.json({error:{code:'app_update_required'}},{status:426}));
     expect(await client.resolve('token')).toEqual({status:'update_required'});
@@ -96,7 +115,7 @@ describe('TapTimeSessionApiClient', () => {
     expect(String(url)).toBe('https://api.taptime.example/base/v1/session');
     expect(init).toEqual({
       method: 'GET',
-      headers: { Accept: 'application/vnd.taptime.mobile-session.v3+json', Authorization: 'Bearer memory-only-access' },
+      headers: { Accept: 'application/vnd.taptime.mobile-session.v4+json', Authorization: 'Bearer memory-only-access' },
       cache: 'no-store',
       credentials: 'omit',
       redirect: 'error',

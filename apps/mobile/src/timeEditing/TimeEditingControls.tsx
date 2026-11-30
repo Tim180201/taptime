@@ -1,3 +1,5 @@
+import { WorkModeField } from '../screens/WorkModeField';
+import type { WorkMode } from '@taptime/core';
 import {useAssignedTargets,combineTargets,targetLabel,targetKey} from '../search/useAssignedTargets';
 import {useSearchPages} from '../search/useSearchPages';
 import {SearchField,SearchStatus} from '../search/SearchControls';
@@ -16,6 +18,7 @@ import { ActionButton, AppText as Text, Card } from '../design/primitives';
 import type { TimeEditKind, TimeEditResult, TimeEditingCapability } from './TimeEditingCoordinator';
 
 export interface TimeEditingContextValue {
+  readonly workModeEnabled?: boolean;
   readonly capability:TimeEditingCapability;
   readonly membershipId:string;
   readonly role:'employee'|'administrator'|'standortleitung';
@@ -28,10 +31,10 @@ export const TimeEditingContext=createContext<TimeEditingContextValue|null>(null
 const inactive={status:'inactive'} as const;
 const offline={online:false,busy:false};
 const noSubscribe=()=>()=>{};
-export function TimeEditingProvider({capability,work,membershipId,role,managementScope,children}:{capability?:TimeEditingCapability;work?:MobileWorkCapability;membershipId:string;role:TimeEditingContextValue['role'];managementScope?:MobileManagementScope|null;children:ReactNode}) {
+export function TimeEditingProvider({capability,work,membershipId,role,managementScope,workModeEnabled,children}:{capability?:TimeEditingCapability;work?:MobileWorkCapability;workModeEnabled?:boolean;membershipId:string;role:TimeEditingContextValue['role'];managementScope?:MobileManagementScope|null;children:ReactNode}) {
   const state=useSyncExternalStore(capability?.subscribe??noSubscribe,capability?.getState??(()=>offline),()=>offline);
   const workState=useSyncExternalStore(work?(l)=>work.subscribe(l):noSubscribe,()=>work?.getState()??inactive,()=>inactive);
-  return <TimeEditingContext.Provider value={capability?{capability,membershipId,role,managementScope,targets:workState.status==='ready'?workState.targets.targets:[],...state}:null}>{children}</TimeEditingContext.Provider>;
+  return <TimeEditingContext.Provider value={capability?{capability,membershipId,role,managementScope,workModeEnabled,targets:workState.status==='ready'?workState.targets.targets:[],...state}:null}>{children}</TimeEditingContext.Provider>;
 }
 export const timeEditMessages:Record<TimeEditResult['status'],string>={
   forbidden:'Du darfst diesen Zeiteintrag nicht löschen.',
@@ -91,7 +94,10 @@ function TimeEditForm({kind,day,record,targetMembershipId,onSaved,onClose,person
   const context=useContext(TimeEditingContext)!;
   const [target,setTarget]=useState<SafeWorkTarget|null>(null);
   const own=targetMembershipId===context.membershipId;
-  const reasonRequired=!own && context.role==='standortleitung';
+  const [choice, setChoice] = useState<WorkMode>();
+  const workMode = context.workModeEnabled ? choice : undefined;
+  const changingMode = kind === 'correct' && workMode !== undefined && workMode !== record?.details?.workMode;
+  const reasonRequired=changingMode || !own && context.role==='standortleitung';
   const managedBackfill=kind==='backfill' && context.role!=='employee' && targetMembershipId!==context.membershipId;
   const page=useSearchPages((search,cursor)=>managedBackfill
     ?context.capability.querySearch?.('backfill_targets',{targetMembershipId,search,cursor})??Promise.resolve({status:'unavailable'} as const)
@@ -118,7 +124,7 @@ function TimeEditForm({kind,day,record,targetMembershipId,onSaved,onClose,person
   const pendingInput=useRef<Record<string,unknown>|null>(null);
   useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
   const save=async()=>{
-    if(saving || !form.validate()) return;
+    if(saving || !form.validate() || kind === 'backfill' && context.workModeEnabled && !workMode) return;
     if(!context.online) {setNotice({ kind: 'error', text: timeEditMessages.offline });return;}
     const input:Record<string,unknown>={};
     if(kind==='comment') {input.timeRecordId=record!.timeRecordId;input.comment=comment;}
@@ -134,7 +140,8 @@ function TimeEditForm({kind,day,record,targetMembershipId,onSaved,onClose,person
       const to=startedAt?`${kind==='backfill'?(end<=start?shiftDay(date,1):date):endDate}T${end}`:'';
       const stoppedAt=kind==='backfill'?parseZonedLocalTimestamp(to):parseEditedZonedMinute(to,originalEnd);
       if(!startedAt || !stoppedAt) {setNotice({ kind: 'error', text: 'Prüfe Datum und Uhrzeiten in deutscher Ortszeit. Eine nicht eindeutige Uhrzeit bei der Zeitumstellung kann nicht übernommen werden.' });return;}
-      Object.assign(input,{startedAt,stoppedAt,reason:own?null:reason});
+      Object.assign(input,{startedAt,stoppedAt,reason:own && !changingMode ? null : reason});
+      if (workMode && (kind === 'backfill' || changingMode)) input.workMode = workMode;
       if(kind==='backfill') {
         if(page.state.busy || page.state.failed || !target || !targets.some(t=>t.targetType===target.targetType && t.targetId===target.targetId)) {setNotice({ kind: 'error', text: 'Wähle einen Kunden oder ein Projekt.' });return;}
         Object.assign(input,{targetMembershipId,targetType:target.targetType,targetId:target.targetId,comment:own&&comment.trim()?comment:null});
@@ -188,11 +195,14 @@ function TimeEditForm({kind,day,record,targetMembershipId,onSaved,onClose,person
       {kind!=='backfill'?field('Ende am (JJJJ-MM-TT)',endDate,setEndDate,false,!endDateValue):null}
       {field('Bis (HH:MM)',end,setEnd,false,(kind==='backfill'?!!dateValue&&!!startValue:!!endDateValue)&&!endValue,intervalError)}
       <Text>Deutsche Ortszeit{kind==='backfill'?' · Liegt „bis“ vor oder gleich „von“, endet die Zeit am nächsten Tag. Pausen bitte als Lücke zwischen zwei Einträgen lassen.':''}</Text></>:null}
+    {context.workModeEnabled && (kind === 'correct' || kind === 'backfill') ?
+      <WorkModeField value={choice ?? (kind === 'correct' ? record?.details?.workMode ?? undefined : undefined)}
+        onChange={setChoice} disabled={saving}/> : null}
     {kind==='comment'||(kind==='backfill'&&own)?field(kind==='comment'?'Kommentar':'Kommentar (optional)',comment,setComment,true):null}
-    {kind!=='comment'&&!own?field(reasonRequired?'Grund der Änderung (Pflicht)':'Grund (freiwillig)',reason,setReason,true,false,null,!reasonRequired):null}
+    {kind!=='comment'&&(!own || changingMode)?field(reasonRequired?'Grund der Änderung (Pflicht)':'Grund (freiwillig)',reason,setReason,true,false,null,!reasonRequired):null}
     {notice?<Text accessibilityRole={notice.kind==='error'?'alert':'text'}>{notice.text}</Text>:null}
     {!context.online?<Text>Nur online möglich. Deine Eingaben bleiben erhalten.</Text>:null}
-    <ActionButton title={saving?(archivePending?ADMINISTRATION_ARCHIVE_PENDING:'Wird gespeichert …'):archivePending?'Erneut prüfen':kind==='stop'?'Zeit beenden':'Speichern'} loading={saving} disabled={saving||!context.online} onPress={()=>{void save();}} />
+    <ActionButton title={saving?(archivePending?ADMINISTRATION_ARCHIVE_PENDING:'Wird gespeichert …'):archivePending?'Erneut prüfen':kind==='stop'?'Zeit beenden':'Speichern'} loading={saving} disabled={saving || !context.online || Boolean(context.workModeEnabled && kind === 'backfill' && !workMode)} onPress={()=>{void save();}} />
     <ActionButton title="Abbrechen" tone="quiet" disabled={saving} onPress={onClose} />
   </View>;
 }

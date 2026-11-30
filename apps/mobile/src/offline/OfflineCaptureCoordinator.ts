@@ -1,3 +1,4 @@
+import type { WorkMode } from '@taptime/core';
 import {manualCaptureOutcome} from '../work/manualCaptureFeedback';
 import { projectOwnTime, ownTimeOwnerKey, EMPTY_OWN_TIME_DISPLAY, type ConfirmedOwnTime, type OwnTimeDisplay, type OwnTimeEvidence, type OwnTimeOwner } from '../work/ProvisionalOwnTime';
 import { OrganizationId, UserId, WorkEventId, createTimestamp, type WorkEvent } from '@taptime/core';
@@ -151,7 +152,7 @@ export interface ManualOfflineCapturePort {
   captureManual(target: {
     readonly targetType: 'customer' | 'project' | 'general_work';
     readonly targetId: string;
-  }): Promise<ManualOfflineCaptureResult>;
+  }, workMode?: WorkMode): Promise<ManualOfflineCaptureResult>;
   captureBreak?(): Promise<ManualOfflineCaptureResult>;
   readManualAcknowledgement?(workEventId: string): ManualOfflineAcknowledgement | null;
   subscribeManualAcknowledgements?(listener: () => void): () => void;
@@ -160,7 +161,7 @@ export interface ManualOfflineCapturePort {
 
 export interface OfflineManualCaptureCapability extends ManualOfflineCapturePort {
   readOfflineManualTargets(): Promise<
-    | { readonly status: 'ready'; readonly targets: readonly SafeWorkTarget[] }
+    | { readonly status: 'ready'; readonly targets: readonly SafeWorkTarget[]; readonly workModeEnabled?: boolean }
     | { readonly status: 'unavailable' | 'protected' }
   >;
 }
@@ -206,13 +207,13 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     if(!database||!current()||readStartedAt===null)return;
     const active=value.activeRecord;
     if(active&&(!active.targetId||!active.calendar))return;
-    const base:ConfirmedOwnTime={activeTimeId:active?.timeRecordId??null,
+    const base:ConfirmedOwnTime={...(active?.details?.workMode !== undefined ? {workMode:active.details.workMode} : {}),activeTimeId:active?.timeRecordId??null,
       target:active?{targetType:active.targetType,targetId:active.targetId!,displayName:active.targetDisplayName}:null,
       startedAt:active?.startedAt??null,breakStartedAt:active?.breakStartedAt??null,confirmedAt:active?.calendar?.asOf??readStartedAt};
     if(!await database.saveConfirmedOwnTime(owner,base,current)||!current())return;
     const expected=this.lastPrediction??this.ownTimeDisplay;
     const signature=(r:OwnTimeDisplay['activeRecord'])=>JSON.stringify(r?[r.targetType,r.targetId,r.startedAt,r.breakStartedAt??null]:null);
-    const actual=projectOwnTime(base,owner,[]);
+    const actual=projectOwnTime(base,owner,[],snapshot?.session.workModeEnabled);
     const expectedId=expected.activeRecord?(this.ownTimeServerIds.get(expected.activeRecord.timeRecordId)
       ??(expected.activeRecord.timeRecordId===this.ownTimeBase?.activeTimeId?expected.activeRecord.timeRecordId:null)):null;
     const changed=expected.pending&&(signature(expected.activeRecord)!==signature(actual.activeRecord)
@@ -255,14 +256,14 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       if(command.organizationId!==context.organizationId||command.expectedMembershipId!==context.membershipId)throw Error('Foreign display evidence');
       const event=command.workEvent;
       // Legacy evidence cannot be interpreted with a guessed subject or identity.
-      if(command.provenanceVersion!==3){this.publishOwnTime({...EMPTY_OWN_TIME_DISPLAY,owner});return;}
+      if(command.provenanceVersion!==3 && command.provenanceVersion!==4){this.publishOwnTime({...EMPTY_OWN_TIME_DISPLAY,owner});return;}
       if(!('trigger' in event)||!event.trigger){this.publishOwnTime({...EMPTY_OWN_TIME_DISPLAY,owner});return;}
       const trigger=event.trigger;
       const resolved={...event,id:WorkEventId(event.id),organizationId:OrganizationId(context.organizationId),triggeredBy:UserId(context.userId),
         occurredAt:createTimestamp(event.occurredAt),...(trigger.type==='nfc'?{assignmentId:trigger.assignmentId,nfcTagId:trigger.nfcTagId}:{})} as WorkEvent;
       this.ownTimeEvidence.set(event.id,{sequence:command.deviceSequence,event:resolved,displayName});
     }
-    const projected=projectOwnTime(initial,context,[...this.ownTimeEvidence.values()]);
+    const projected=projectOwnTime(initial,context,[...this.ownTimeEvidence.values()],snapshot ? snapshot.session.workModeEnabled === true : context.workModeEnabled);
     if(this.ownTimeExpiry)clearTimeout(this.ownTimeExpiry);
     this.ownTimeExpiry=setTimeout(()=>{this.ownTimeExpiry=null;void this.refreshOwnTimeDisplay();},Math.max(1,Date.parse(context.expiresAt)-this.now().getTime()+1));
     this.publishOwnTime({...projected,validUntil:context.expiresAt,notice:this.ownTimeDisplay.notice});
@@ -975,7 +976,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
         userId: snapshot.session.userId,
         membershipId: snapshot.session.membershipId,
         installationBindingDigest: mobileSha256Hex(decodedBinding),
-      });
+      }, snapshot.session.workModeEnabled === true);
     } catch {
       if (this.isCurrent(generation) && this.session.isCurrent(snapshot)) {
         this.setState(protectedScanState(
@@ -1273,15 +1274,15 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     void this.scheduler?.trigger('event_append');
   }
 
-  captureManual(target: { readonly targetType: 'customer' | 'project' | 'general_work'; readonly targetId: string }): Promise<ManualOfflineCaptureResult> {
+  captureManual(target: { readonly targetType: 'customer' | 'project' | 'general_work'; readonly targetId: string }, workMode?: WorkMode): Promise<ManualOfflineCaptureResult> {
     this.ownTimeRevision++;
-    return this.trackManual(() => this.performManual(target));
+    return this.trackManual(() => this.performManual(target, workMode));
   }
 
   private async performManual(target: {
     readonly targetType: 'customer' | 'project' | 'general_work';
     readonly targetId: string;
-  }): Promise<ManualOfflineCaptureResult> {
+  }, workMode?: WorkMode): Promise<ManualOfflineCaptureResult> {
     const generation = this.generation;
     const database = this.database;
     const secrets = this.secrets;
@@ -1329,6 +1330,9 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
         && !sameActiveCaptureContext(context, expectedOfflineContext)
       )
     ) return { status: 'protected' };
+    // A stop remains a mode-less toggle even if the server now considers the person idle.
+    const enabled = mode === 'offline' ? context.workModeEnabled : this.session.capture()?.session.workModeEnabled;
+    const chosenMode = enabled ? workMode : undefined;
     let workEventId: string;
     let receiptId: string;
     try {
@@ -1348,10 +1352,11 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       leaseId: item.leaseId,
       leaseItemId: item.leaseItemId,
       installationBinding: secrets.installationBinding,
-      provenanceVersion: OFFLINE_PROVENANCE_VERSION_V3,
+      provenanceVersion: chosenMode ? 4 : OFFLINE_PROVENANCE_VERSION_V3,
       clock: clockEvidence(item, sample),
       workEvent: Object.freeze({
         id: workEventId,
+        ...(chosenMode ? {workMode:chosenMode} : {}),
         subject: Object.freeze({ type: 'work' as const }),
         target: Object.freeze({
           targetType: item.targetType,
@@ -1433,7 +1438,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
   }
 
   async readOfflineManualTargets(): Promise<
-    | { readonly status: 'ready'; readonly targets: readonly SafeWorkTarget[] }
+    | { readonly status: 'ready'; readonly targets: readonly SafeWorkTarget[]; readonly workModeEnabled?: boolean }
     | { readonly status: 'unavailable' | 'protected' }
   > {
     const generation = this.generation;
@@ -1448,7 +1453,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       if(context===null || !this.isCaptureCurrent(generation,mode,null) || !this.session.isCurrent(snapshot))return {status:'protected'};
       const targets=await database.listActiveManualTargets(context.leaseId);
       if(!this.isCaptureCurrent(generation,mode,null) || !this.session.isCurrent(snapshot))return {status:'protected'};
-      return {status:'ready',targets};
+      return {status:'ready',targets, ...(snapshot.session.workModeEnabled ? {workModeEnabled:true} : {})};
     }
     if (
       this.captureMode !== 'offline'
@@ -1468,7 +1473,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       !this.isCaptureCurrent(generation, 'offline', restorationSnapshot)
       || !this.session.isOfflineRestorationSnapshotCurrent(restorationSnapshot)
     ) return { status: 'protected' };
-    return { status: 'ready', targets };
+    return { status: 'ready', targets, ...(currentContext.workModeEnabled ? {workModeEnabled:true} : {}) };
   }
 
   private async publishReady(

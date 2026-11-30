@@ -1,10 +1,11 @@
+import {encodeRestoreEvidenceV1,encodeRestoreEvidenceV2,type RestoreEvidenceCommandV1,type RestoreEvidenceCommandV2} from '@taptime/offline-sync-contract';
 import { MobileWorkCoordinator } from '../../src/work/MobileWorkCoordinator';
 import {LockScreenCoordinator,ownLockScreenState} from '../../src/lockScreen/LockScreenCoordinator';
 import {nativeAuthorityHarness} from '../lockScreen/nativeAuthorityHarness';
 import type {MobileOwnTimeQueryResponse} from '@taptime/mobile-work-contract';
 import type {OfflineCanonicalDecision,OfflineLifecycleEventCommandV3} from '@taptime/offline-sync-contract';
 import {OfflineActiveCapture} from '../../src/work/OfflineActiveCapture';
-import { OFFLINE_LOCAL_SCHEMA_VERSION_V9 } from '../../src/offline/OfflineCaptureDatabase';
+import { OFFLINE_LOCAL_SCHEMA_VERSION_V10 } from '../../src/offline/OfflineCaptureDatabase';
 import { legacyOfflineSchemas } from '../support/LegacyOfflineSchemas';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -81,6 +82,97 @@ describe('T140 confirmed baseline and RAM projection with the real queue',()=>{
   async function confirm(h:Awaited<ReturnType<typeof accountHarness>>,value:import('@taptime/mobile-work-contract').MobileOwnTimeQueryResponse=idle){
     await h.coordinator.confirmOwnTime(session,value,h.coordinator.ownTimeReadFence(),h.now());
   }
+  it.each([true,false])('keeps the selected mode in the original across restart and switch-off (offline=%s)', async offline => {
+    const enabled = {...session,workModeEnabled:true};
+    const h = await accountHarness(false,true);
+    try {
+      h.change(enabled);
+      await vi.waitFor(async()=>expect(await h.coordinator.readOfflineManualTargets()).toMatchObject({workModeEnabled:true}));
+      await confirm(h);
+      h.mode='unconfirmed';
+      if (offline) {
+        h.suspend();
+        await vi.waitFor(()=>expect(h.coordinator.getState().status).toBe('offline_ready'));
+      }
+      expect(await h.coordinator.captureManual(target,'online')).toMatchObject({status:'saved'});
+      await h.scheduler().whenIdle();
+      const original = (await h.database().readOwnTimeEvidence())[0]!.command;
+      expect(original).toMatchObject({provenanceVersion:4,workEvent:{workMode:'online'}});
+      expect(h.coordinator.getOwnTimeDisplay().activeRecord).toMatchObject({provisionalWorkMode:'online'});
+      await h.coordinator.stop();
+      h.suspend();
+      await h.coordinator.start();
+      await vi.waitFor(async()=>expect(await h.coordinator.readOfflineManualTargets()).toMatchObject({workModeEnabled:true}));
+      expect(JSON.stringify((await h.database().readOwnTimeEvidence())[0]!.command)).toBe(JSON.stringify(original));
+      h.change({...session,workModeEnabled:false});
+      h.advance();
+      await vi.waitFor(async()=> {
+        expect((await h.coordinator.readOfflineManualTargets())).toMatchObject({status:'ready'});
+        expect((await h.database().readActiveCaptureContext())?.workModeEnabled).toBeUndefined();
+      });
+      h.mode='v5_rollback';
+      h.advance();
+      await h.scheduler().trigger('manual');
+      await h.scheduler().whenIdle();
+      expect(h.rollbackRequests).toContainEqual({path:'/v5/lifecycle-events/offline',body:JSON.stringify(original)});
+      expect((await h.database().readOwnTimeEvidence()).map(row=>row.command)).toEqual([original]);
+      h.mode='archived';
+      h.advance();
+      await h.scheduler().trigger('manual');
+      await h.scheduler().whenIdle();
+      expect(h.sent).toContainEqual(original);
+      expect(await h.database().queueCount()).toBe(0);
+    } finally {await h.close();}
+  });
+
+  it.each([false,true])('routes versioned restore offers in device order through exact archive acknowledgement (mixed=%s)', async mixed => {
+    const h = await accountHarness(false,true);
+    try {
+      h.change({...session,workModeEnabled:true});
+      await vi.waitFor(async()=>expect(await h.coordinator.readOfflineManualTargets()).toMatchObject({workModeEnabled:true}));
+      h.suspend();
+      await vi.waitFor(()=>expect(h.coordinator.getState().status).toBe('offline_ready'));
+      const db = h.database();
+      if (mixed) await h.coordinator.captureBreak();
+      await h.coordinator.captureManual(target,'online');
+      if (mixed) await h.coordinator.captureManual(target);
+      const originals = (await db.readOwnTimeEvidence()).map(row=>row.command);
+      expect(originals.map(c=>c.provenanceVersion)).toEqual(mixed ? [3,4,3] : [4]);
+      const owner=await db.readOwner();
+      expect(await db.observeRestore(owner!, ids.lease)).toBe(true);
+      let archived=false;
+      const client = new OfflineLifecycleClient(new URL('https://test.invalid'), {
+        async post(url, body) {
+          const envelope: RestoreEvidenceCommandV1 | RestoreEvidenceCommandV2 = JSON.parse(body);
+          const {evidence}=envelope;
+          const version=evidence.provenanceVersion===4 ? 2 : 1;
+          expect(envelope.contractVersion).toBe(version);
+          expect(url.pathname).toBe(`/v${version}/restore-recovery/evidence`);
+          expect(evidence).toEqual(originals[evidence.deviceSequence-1]);
+          const bytes=envelope.contractVersion===2 ? encodeRestoreEvidenceV2(envelope) : encodeRestoreEvidenceV1(envelope);
+          return {status:'response',statusCode:200,contentType:'application/json',body:JSON.stringify({
+            status:'recovery_pending',operationId:envelope.operationId,evidenceId:evidence.workEvent.id,
+            workEventId:evidence.workEvent.id,receiptId:evidence.receipt.id,deviceSequence:evidence.deviceSequence,
+            evidenceDigest:mobileSha256Hex(bytes),reason:'origin_lost',idempotentRetry:archived,
+            archiveStatus:archived?'offsite_archived':'archive_pending',
+          })};
+        },
+      });
+      for (const proof of [false,true]) {
+        archived=proof;
+        for (const original of originals) {
+          const delivery=await db.readRestoreDelivery(proof);
+          expect(delivery?.command.evidence).toEqual(original);
+          const receipt=await client.offerEvidence(delivery!.command);
+          if (receipt.status!=='recovery_pending') throw Error('Missing recovery receipt');
+          if (proof) await expect(db.acceptRestore(delivery!,{...receipt,evidenceDigest:'0'.repeat(64)})).rejects.toThrow();
+          await db.acceptRestore(delivery!,receipt);
+        }
+        expect(await db.readRestoreReviews()).toHaveLength(proof ? 0 : originals.length);
+        expect(await db.readOwnerReleaseBlock()).toBe(proof ? null : 'archive_pending');
+      }
+    } finally {await h.close();}
+  });
   it('replays start, pause, resume and stop in capture order, retaining only the confirmed idle baseline',async()=>{
     const h=await accountHarness(false,true);
     try{
@@ -124,13 +216,16 @@ describe('T140 confirmed baseline and RAM projection with the real queue',()=>{
   it('T139 cold NFC ingress without network uses the persisted baseline and keeps the real capture chain',async()=>{
     const h=await accountHarness();
     try{
+      h.change({...session,workModeEnabled:true});
+      await vi.waitFor(async()=>expect(await h.coordinator.readOfflineManualTargets()).toMatchObject({workModeEnabled:true}));
       await confirm(h);await h.coordinator.stop();h.suspend();h.initializing(true);await h.coordinator.start();
       h.coordinator.bindNativeNfcIngressRuntimeStart();h.initializing(false);
       await vi.waitFor(()=>expect(h.coordinator.getState().status).toBe('offline_ready'));
       const authority=await h.coordinator.captureNativeNfcIngressAuthority({bootMarker:'boot-1',intentOrigin:'process_start_intent',processStartElapsedRealtimeMilliseconds:0,elapsedRealtimeMilliseconds:1});
       expect(authority).not.toBeNull();
       await h.coordinator.scanNativeNfcIngress();
-      expect(h.coordinator.getOwnTimeDisplay()).toMatchObject({known:true,pending:true,activeRecord:{targetId:ids.customer,startedVia:'nfc'}});
+      expect(h.coordinator.getOwnTimeDisplay()).toMatchObject({known:true,pending:true,activeRecord:{targetId:ids.customer,startedVia:'nfc',provisionalWorkMode:'onsite'}});
+      expect((await h.database().readOwnTimeEvidence())[0]?.command.provenanceVersion).toBe(3);
       expect(await h.database().queueCount()).toBe(1);expect(h.sent).toEqual([]);
     }finally{await h.close();}
   });
@@ -639,7 +734,7 @@ describe('OfflineCaptureCoordinator', () => {
       let database = new OfflineCaptureDatabase(async () => connection, new Uint8Array(32).fill(8));
       try {
         await expect(database.initialize()).resolves.toEqual({ status: 'ready' });
-        expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: OFFLINE_LOCAL_SCHEMA_VERSION_V9 });
+        expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: OFFLINE_LOCAL_SCHEMA_VERSION_V10 });
         expect(await connection.getAllAsync('PRAGMA foreign_key_check')).toEqual([]);
         if (version !== 0) expect(await connection.getFirstAsync(`SELECT membership_role,
           generation_state, lease_schema_version, manifest_version FROM offline_lease_generations`))
@@ -679,9 +774,9 @@ describe('OfflineCaptureCoordinator', () => {
     const database = new OfflineCaptureDatabase(async () => connection, new Uint8Array(32).fill(8));
     try {
       await expect(database.initialize()).resolves.toEqual({ status: 'ready' });
-      expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: OFFLINE_LOCAL_SCHEMA_VERSION_V9 });
+      expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: OFFLINE_LOCAL_SCHEMA_VERSION_V10 });
       const after=await sqliteSnapshot(connection);
-      for(const [table,rows] of Object.entries(before)) expect(after[table]).toEqual(table==='offline_owner'?rows.map(row=>({...row as Record<string,unknown>,confirmed_own_time_json:null,restore_operation_id:null,restore_rebind_pending:0})):rows);
+      for(const [table,rows] of Object.entries(before)) expect(after[table]).toEqual(table==='offline_owner'?rows.map(row=>({...row as Record<string,unknown>,confirmed_own_time_json:null,restore_operation_id:null,restore_rebind_pending:0,work_mode_enabled:0})):rows);
       expect(after.offline_quarantine_reports).toEqual([]);
       expect(await connection.getAllAsync('PRAGMA foreign_key_check')).toEqual([]);
       await expect(connection.runAsync("UPDATE offline_lease_generations SET membership_role = 'standortleitung'", []))
@@ -718,7 +813,7 @@ describe('OfflineCaptureCoordinator', () => {
       installationBinding: binding, lookupKey: encodeBase64Url(new Uint8Array(32).fill(7)) });
     if (lease.status !== 'ready') throw new Error('Invalid fixture');
     await seedV5PendingRoleChange(setup, lease.page);
-    if (mode === 'future_version') await setup.execAsync(`PRAGMA user_version = ${OFFLINE_LOCAL_SCHEMA_VERSION_V9 + 1};`);
+    if (mode === 'future_version') await setup.execAsync(`PRAGMA user_version = ${OFFLINE_LOCAL_SCHEMA_VERSION_V10 + 1};`);
     const before = await sqliteSnapshot(setup);
     const schemaBefore = await setup.getAllAsync('SELECT * FROM sqlite_master ORDER BY name');
     await setup.closeAsync();
@@ -740,7 +835,7 @@ describe('OfflineCaptureCoordinator', () => {
       try {
         expect(await sqliteSnapshot(reopened)).toEqual(before);
         expect(await reopened.getAllAsync('SELECT * FROM sqlite_master ORDER BY name')).toEqual(schemaBefore);
-        expect(await reopened.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: mode === 'rollback' ? 5 : OFFLINE_LOCAL_SCHEMA_VERSION_V9 + 1 });
+        expect(await reopened.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: mode === 'rollback' ? 5 : OFFLINE_LOCAL_SCHEMA_VERSION_V10 + 1 });
       } finally { await reopened.closeAsync(); }
     } finally { await database.close(); rmSync(root, { recursive: true, force: true }); }
   });
@@ -2279,7 +2374,8 @@ async function accountHarness(newBusiness=false,withBreak=false,decide?:(command
   const bindings: string[] = [];
   const sent: Array<Pick<import('@taptime/offline-sync-contract').OfflineLifecycleEventCommandV3,'deviceSequence'|'expectedMembershipId'|'workEvent'>> = [];
   const records = new Map<string, {workEventId: string; receiptId: string; deviceSequence: number; decision?: OfflineCanonicalDecision}>();
-  const h = { renewLeaseClock:false, hasTag: !newBusiness, mode: 'archived', bindings, sent, legacyBlocked: false, ingestGate: null as Promise<void> | null, reconcileGate: null as Promise<void> | null, reconcileWaiting: false, sampleGate: null as Promise<void> | null, sampleWaiting: false,
+  const rollbackRequests: {path:string;body:string}[] = [];
+  const h = { rollbackRequests, renewLeaseClock:false, hasTag: !newBusiness, mode: 'archived', bindings, sent, legacyBlocked: false, ingestGate: null as Promise<void> | null, reconcileGate: null as Promise<void> | null, reconcileWaiting: false, sampleGate: null as Promise<void> | null, sampleWaiting: false,
     advance: () => { time += OFFLINE_ARCHIVE_POLL_MILLISECONDS; },
     tick:(milliseconds=10000)=>{time+=milliseconds;},
     now:()=>new Date(time+clockSkew).toISOString(),
@@ -2300,6 +2396,14 @@ async function accountHarness(newBusiness=false,withBreak=false,decide?:(command
     async ingest(command: import('@taptime/offline-sync-contract').OfflineLifecycleEventCommandV3) {
       sent.push(command);
       if (h.ingestGate) await h.ingestGate;
+      if (h.mode === 'v5_rollback') {
+        return new OfflineLifecycleClient(new URL('https://test.invalid'), {
+          async post(url, body) {
+            rollbackRequests.push({path:url.pathname,body});
+            return {status:'response',statusCode:404,contentType:'text/html',body:'Not Found'};
+          },
+        }).ingest(command);
+      }
       if (h.mode === 'authority_rejected') return { status: 'authority_rejected' as const };
       if (h.mode === 'unconfirmed') return { status: 'unavailable' as const };
       if (h.mode === 'endpoint_unavailable') return {status:'system_failure' as const,reason:'http_404'};

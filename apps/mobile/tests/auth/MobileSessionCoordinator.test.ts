@@ -1187,6 +1187,16 @@ describe('MobileSessionCoordinator', () => {
       .toBeGreaterThan(snapshot!.generation);
   });
 
+  it('retains the authority for a pending operation when only the work mode switch changes', async () => {
+    const {coordinator,backend} = setup();
+    await coordinator.signIn('employee@example.invalid','password');
+    const before = coordinator.captureAuthenticatedSessionSnapshot()!;
+    backend.implementation = async () => ({status:'resolved',session:{...productSession,workModeEnabled:true}});
+    await coordinator.refresh();
+    expect(coordinator.captureAuthenticatedSessionSnapshot()).toMatchObject({generation:before.generation,session:{workModeEnabled:true}});
+    expect(coordinator.isAuthenticatedSessionSnapshotCurrent(before)).toBe(true);
+  });
+
   it('invalidates a private snapshot when authoritative Membership context changes', async () => {
     const { coordinator, backend } = setup();
     await coordinator.signIn('employee@example.invalid', 'password');

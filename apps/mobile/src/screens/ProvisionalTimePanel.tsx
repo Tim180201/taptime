@@ -1,3 +1,4 @@
+import { WorkModeText } from './WorkModeField';
 import {useEffect,useState,useSyncExternalStore} from 'react';
 import {captureClock,captureDuration} from '@taptime/mobile-work-contract';
 import type {ManualOfflineCapturePort} from '../offline/OfflineCaptureCoordinator';
@@ -29,8 +30,9 @@ export function ProvisionalTimePanel({manual,capture,disabled=false,compact=fals
     </>:null}
     {display.known&&display.pending?<Text accessibilityLiveRegion="polite">offline gespeichert</Text>:null}
     {display.known&&history?display.records.map(record=><Card key={record.timeRecordId}><Text>Zeit beendet · {record.targetDisplayName}</Text>
+      <WorkModeText record={record}/>
       <Text>{captureClock(record.startedAt)} – {captureClock(record.stoppedAt!)}</Text></Card>):null}
-    {display.known&&!history&&lastStopped?<Text numberOfLines={1}>Zeit beendet · {lastStopped.targetDisplayName} · {captureClock(lastStopped.startedAt)} – {captureClock(lastStopped.stoppedAt!)}</Text>:null}
+    {display.known&&!history&&lastStopped?<><Text numberOfLines={1}>Zeit beendet · {lastStopped.targetDisplayName} · {captureClock(lastStopped.startedAt)} – {captureClock(lastStopped.stoppedAt!)}</Text><WorkModeText record={lastStopped}/></>:null}
     {display.notice?<Text accessibilityLiveRegion="polite">{display.notice}</Text>:null}
     {controls.feedback?<Text accessibilityLiveRegion="polite">{controls.feedback}</Text>:null}
   </>;

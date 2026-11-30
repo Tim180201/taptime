@@ -1,3 +1,4 @@
+import { WorkModeText } from './WorkModeField';
 import {captureStatus,captureDuration,type SafeOwnTimeRecord} from '@taptime/mobile-work-contract';
 import {StyleSheet,View} from 'react-native';
 import {ActionButton,AppText as Text,Card} from '../design/primitives';
@@ -12,6 +13,7 @@ export function ActiveTimeCard({record,disabled,onStop,onBreak,disabledReason,co
       <Text style={{fontWeight:'800'}}>{captureStatus(record)}</Text>
       {record.calendar ? <Text>{captureDuration(record.calendar.workDurationSeconds)}</Text> : null}
     </>}
+    <WorkModeText record={record}/>
     {disabled?<Text>{disabledReason??'Die Erfassung wird verarbeitet. Bitte warte kurz.'}</Text>:null}
     {compact ? <View style={styles.actions}>
       <ActionButton style={styles.action} title="Zeit beenden" tone="cta" disabled={disabled} onPress={onStop}/>

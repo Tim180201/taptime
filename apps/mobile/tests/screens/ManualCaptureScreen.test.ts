@@ -13,11 +13,11 @@ vi.mock('react-native', () => {
     View: element, Text: element, ScrollView: element, TextInput: () => null,
     ActivityIndicator: () => null,
     Keyboard: { dismiss: vi.fn() }, StyleSheet: { create: (value: unknown) => value, flatten: () => ({}) },
-    Pressable: ({ children, onPress, disabled, accessibilityState, accessibilityHint }: {
+    Pressable: ({ children, onPress, disabled, accessibilityLabel, accessibilityState, accessibilityHint }: {
       children?: ReactNode; onPress?: () => void; disabled?: boolean;
-      accessibilityState?: { selected?: boolean }; accessibilityHint?: string;
+      accessibilityLabel?: string; accessibilityState?: { selected?: boolean }; accessibilityHint?: string;
     }) => createElement('button', { onClick: onPress, disabled,
-      'aria-pressed': accessibilityState?.selected, 'aria-description': accessibilityHint }, children),
+      'aria-label': accessibilityLabel, 'aria-pressed': accessibilityState?.selected, 'aria-description': accessibilityHint }, children),
   };
 });
 
@@ -74,4 +74,52 @@ describe('T103 ManualCaptureScreen states', () => {
     await act(async()=>root.render(createElement(ManualCaptureScreen,{work})));
     expect([...container.querySelectorAll('button')].every(b=>b.disabled)).toBe(true);
   });
+});
+
+it('requires an explicit accessible choice for each start and clears it after submission',async()=>{
+  const enabled = {...state,workModeEnabled:true};
+  work.getState=()=>enabled;
+  await act(async()=>root.render(createElement(ManualCaptureScreen,{work})));
+  await press(target.displayName);
+  for (const label of ['Vor Ort','Online']) {
+    expect(button(label).getAttribute('aria-label')).toBe(label);
+    expect(button(label).getAttribute('aria-pressed')).toBe('false');
+  }
+  expect(button('Zeit starten').disabled).toBe(true);
+  await press('Online');
+  expect(button('Online').getAttribute('aria-pressed')).toBe('true');
+  await press('Zeit starten');
+  expect(work.triggerManual).toHaveBeenCalledExactlyOnceWith(target,'online');
+  expect(button('Zeit starten').disabled).toBe(true);
+});
+
+it('requires a fresh choice for a different offline target and skips the choice for stop and pause', async () => {
+  const { OfflineManualCaptureScreen } = await import('../../src/screens/OfflineManualCaptureScreen');
+  const other = {...target,targetId:'other',displayName:'Anderes Ziel'};
+  const active = {timeRecordId:'entry',source:'canonical' as const,targetType:target.targetType,targetId:target.targetId,
+    targetDisplayName:target.displayName,status:'started' as const,startedAt:'2026-09-18T08:00:00Z',
+    stoppedAt:null,startedVia:'manual' as const,stoppedVia:null};
+  const manual = {
+    readOfflineManualTargets: async () => ({status:'ready' as const,targets:[target,other],workModeEnabled:true}),
+    captureManual: vi.fn(async () => ({status:'saved' as const,workEventId:'event'})),
+    captureBreak: vi.fn(async () => ({status:'saved' as const,workEventId:'break'})),
+  };
+  const confirmedOwnTime = {...state.ownTime,activeRecord:active};
+  await act(async()=>root.render(createElement(OfflineManualCaptureScreen,{manual,confirmedOwnTime,restorationKey:'account'})));
+  await press(other.displayName);
+  expect(button('Jetzt erfassen').disabled).toBe(true);
+  await press('Online');
+  await press(target.displayName);
+  expect(container.textContent).not.toContain('Arbeitsort');
+  await press('Jetzt erfassen');
+  expect(manual.captureManual).toHaveBeenLastCalledWith(target);
+  await press(other.displayName);
+  expect(button('Jetzt erfassen').disabled).toBe(true);
+  await press('Vor Ort');
+  await press('Jetzt erfassen');
+  expect(manual.captureManual).toHaveBeenLastCalledWith(other,'onsite');
+  await press('Pause');
+  expect(container.textContent).not.toContain('Arbeitsort');
+  await press('Jetzt erfassen');
+  expect(manual.captureBreak).toHaveBeenCalledOnce();
 });

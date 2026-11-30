@@ -1,3 +1,4 @@
+import type { WorkMode } from '@taptime/core';
 import type {QuotaAlertsCapability as importQuotaAlertsCapability} from '../search/search';
 import type { ClientSearchCapability } from '../search/search';
 import type {
@@ -35,6 +36,7 @@ export type MobileWorkState =
       readonly targetsFailed?:boolean;
       readonly submitting: boolean;
       readonly capturePending?: boolean;
+      readonly workModeEnabled?: boolean;
       readonly captureBlockedReason?: string | null;
       readonly loadingMore: boolean;
       readonly outcome: ManualTriggerOutcome | null;
@@ -52,7 +54,7 @@ export interface MobileWorkCapability extends ClientSearchCapability, importQuot
   refresh(): Promise<void>;
   ensureOwnTime?(): Promise<void>;
   loadMoreOwnTime(): Promise<void>;
-  triggerManual(target: SafeWorkTarget): Promise<void>;
+  triggerManual(target: SafeWorkTarget, workMode?: WorkMode): Promise<void>;
   triggerBreak(): Promise<void>;
   stopActiveTime(): Promise<void>;
 }
@@ -87,14 +89,17 @@ export interface MobileWorkApiPort {
   read(
     expectedMembershipId: string,
     targetsSearch?: string | null,
+    includeWorkMode?: boolean,
   ): Promise<MobileWorkReadResult>;
   readOwnTimePage(
     expectedMembershipId: string,
     cursor: string,
+    includeWorkMode?: boolean,
   ): Promise<MobileOwnTimePageResult>;
   triggerManual(
     expectedMembershipId: string,
     target: SafeWorkTarget,
+    workMode?: WorkMode,
   ): Promise<ManualTriggerResult>;
   triggerBreak?(expectedMembershipId: string): Promise<ManualTriggerResult>;
 }

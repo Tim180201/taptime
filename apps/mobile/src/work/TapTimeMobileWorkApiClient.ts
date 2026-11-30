@@ -1,3 +1,4 @@
+import type { WorkMode } from '@taptime/core';
 import { parseQuotaAlertsResponse, parseSearchResponse } from '../search/search';
 import { readSearch } from '../search/readSearch';
 import type { SearchKind, SearchRequests } from '@taptime/mobile-work-contract';
@@ -60,14 +61,14 @@ export class TapTimeMobileWorkApiClient implements MobileWorkApiPort {
     } catch { return {status:'unavailable'}; }
   }
 
-  async read(expectedMembershipId: string, targetsSearch: string | null = null): Promise<MobileWorkReadResult> {
+  async read(expectedMembershipId: string, targetsSearch: string | null = null, includeWorkMode = false): Promise<MobileWorkReadResult> {
     const body = JSON.stringify({
       expectedMembershipId,
       cursor: null,
       limit: 20,
     });
     const [ownTime, targets] = await Promise.all([
-      this.requests.post(new URL('/v1/mobile/own-time/query', this.baseUrl), body, {includeTimeDetails:true,includeCalendarBreaks:true,includeActiveCapture:true}),
+      this.requests.post(new URL('/v1/mobile/own-time/query', this.baseUrl), body, {includeTimeDetails:true,includeCalendarBreaks:true,includeActiveCapture:true, ...(includeWorkMode ? {includeWorkMode} : {})}),
       this.requests.post(new URL('/v2/mobile/work-targets/query', this.baseUrl), JSON.stringify({
         expectedMembershipId,
         cursor: null,
@@ -89,7 +90,7 @@ export class TapTimeMobileWorkApiClient implements MobileWorkApiPort {
       const ownTimeValue: unknown = JSON.parse(ownTime.body);
       const targetsValue: unknown = JSON.parse(targets.body);
       const targetPage=parseSearchResponse('work_targets',targetsValue);
-      if (!isCaptureTimeResponse(ownTimeValue)||!targetPage) return {status:'unavailable'};
+      if (!isCaptureTimeResponse(ownTimeValue, includeWorkMode)||!targetPage) return {status:'unavailable'};
       return {
         status: 'ready',
         ownTime: ownTimeValue,
@@ -103,11 +104,12 @@ export class TapTimeMobileWorkApiClient implements MobileWorkApiPort {
   async readOwnTimePage(
     expectedMembershipId: string,
     cursor: string,
+    includeWorkMode = false,
   ): Promise<MobileOwnTimePageResult> {
     const response = await this.requests.post(
       new URL('/v1/mobile/own-time/query', this.baseUrl),
       JSON.stringify({ expectedMembershipId, cursor, limit: 20 }),
-      {includeTimeDetails:true,includeCalendarBreaks:true,includeActiveCapture:true},
+      {includeTimeDetails:true,includeCalendarBreaks:true,includeActiveCapture:true, ...(includeWorkMode ? {includeWorkMode} : {})},
     );
     if (response.status === 'authority_rejected') return response;
     if (
@@ -117,7 +119,7 @@ export class TapTimeMobileWorkApiClient implements MobileWorkApiPort {
     ) return { status: 'unavailable' };
     try {
       const value: unknown = JSON.parse(response.body);
-      return isCaptureTimeResponse(value)
+      return isCaptureTimeResponse(value, includeWorkMode)
         ? { status: 'ready', ownTime: value }
         : { status: 'unavailable' };
     } catch {
@@ -128,13 +130,15 @@ export class TapTimeMobileWorkApiClient implements MobileWorkApiPort {
   async triggerManual(
     expectedMembershipId: string,
     target: SafeWorkTarget,
+    workMode?: WorkMode,
   ): Promise<ManualTriggerResult> {
     const response = await this.requests.post(
-      new URL('/v1/lifecycle-events/manual', this.baseUrl),
+      new URL(workMode ? '/v2/lifecycle-events/manual' : '/v1/lifecycle-events/manual', this.baseUrl),
       JSON.stringify({
         expectedMembershipId,
         workEvent: {
           id: this.createUuid(),
+          ...(workMode ? {workMode} : {}),
           target: {
             targetType: target.targetType,
             targetId: target.targetId,

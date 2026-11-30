@@ -1,8 +1,10 @@
+import type { WorkMode } from '@taptime/core';
+import { SessionWorkMode, WorkModeField } from './WorkModeField';
 import {ProvisionalTimePanel,useOwnTimeDisplay} from './ProvisionalTimePanel';
 import type {OfflineActiveCapture} from '../work/OfflineActiveCapture';
 import {OfflineActiveTimeCard} from './OfflineActiveTimeCard';
 import { useRequiredForm, RequiredField } from '../design/RequiredField';
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { captureStatus, captureClock, type MobileOwnTimeQueryResponse, type SafeWorkTarget } from '@taptime/mobile-work-contract';
 import type {
@@ -15,7 +17,7 @@ import type { MobileTokens } from '../design/tokens';
 
 type ProjectionState =
   | { readonly status: 'loading' }
-  | { readonly status: 'ready'; readonly targets: readonly SafeWorkTarget[] }
+  | { readonly status: 'ready'; readonly targets: readonly SafeWorkTarget[]; readonly workModeEnabled?: boolean }
   | { readonly status: 'unavailable' | 'protected' };
 type OfflineManualOutcome =
   | 'pending'
@@ -43,12 +45,14 @@ export function OfflineManualCaptureScreen({
   readonly transmissionRetryAvailable?: boolean;
   readonly restorationKey: string;
 }) {
+  const sessionWorkMode = useContext(SessionWorkMode);
   const ownDisplay=useOwnTimeDisplay(manual);
   const styles = useThemedStyles(createStyles);
 
   const [projection, setProjection] = useState<ProjectionState>({ status: 'loading' });
   const [selected, setSelected] = useState<SafeWorkTarget | null>(null);
   const [pause, setPause] = useState(false);
+  const [workMode, setWorkMode] = useState<WorkMode>();
   const form = useRequiredForm();
   const [search, setSearch] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -58,6 +62,7 @@ export function OfflineManualCaptureScreen({
   const load = async (): Promise<void> => {
     setProjection({ status: 'loading' });
     setSelected(null);
+    setWorkMode(undefined);
     const result = await manual.readOfflineManualTargets();
     setProjection(result);
   };
@@ -65,6 +70,7 @@ export function OfflineManualCaptureScreen({
     let current = true;
     setProjection({ status: 'loading' });
     setSelected(null);
+    setWorkMode(undefined);
     void manual.readOfflineManualTargets().then((result) => {
       if (current) setProjection(result);
     });
@@ -104,20 +110,24 @@ export function OfflineManualCaptureScreen({
     </Screen>;
   }
 
+  const active = ownDisplay.known ? ownDisplay.activeRecord : confirmedOwnTime?.activeRecord;
+  const needsMode = (sessionWorkMode ?? projection.workModeEnabled) && !pause && selected !== null
+    && !(active && active.targetType === selected.targetType && active.targetId === selected.targetId);
   const trigger = async (): Promise<void> => {
     if (
-      submitting || !form.validate()
+      submitting || (needsMode && !workMode) || !form.validate()
     ) return;
     if (!pause && (selected === null || !projection.targets.some((target) => sameTarget(target, selected)))) return;
     setSubmitting(true);
     const result = pause ? await manual.captureBreak?.() ?? { status: 'unavailable' as const }
-      : await manual.captureManual(selected!);
+      : await manual.captureManual(selected!, ...(needsMode && workMode ? [workMode] as const : []));
     setSubmitting(false);
     if (result.status !== 'saved') {
       setPendingWorkEventId(null);
       setOutcome('rejected');
       return;
     }
+    setWorkMode(undefined);
     const acknowledgement = manual.readManualAcknowledgement?.(result.workEventId);
     if (acknowledgement?.status === 'server_decision') {
       setPendingWorkEventId(null);
@@ -169,6 +179,7 @@ export function OfflineManualCaptureScreen({
               accessibilityState={{ selected: selected !== null && sameTarget(selected, target) }}
               onPress={() => {
                 setSelected(target);
+                setWorkMode(undefined);
                 setPause(false);
                 setOutcome(null);
               }}
@@ -180,12 +191,13 @@ export function OfflineManualCaptureScreen({
           accessibilityHint="Beginnt oder beendet deine Pause automatisch, sobald die Erfassung übertragen ist."
           onPress={() => { setSelected(null); setPause(true); setOutcome(null); }} />
       </View></RequiredField>
+      {needsMode ? <WorkModeField value={workMode} onChange={setWorkMode} disabled={submitting}/> : null}
       <Card>
         <Text>{pause ? 'Pause' : selected?.displayName ?? 'Noch kein Arbeitsziel ausgewählt'}</Text>
         <ActionButton
           tone="cta"
           title={submitting ? 'Wird sicher gespeichert …' : 'Jetzt erfassen'}
-          disabled={submitting}
+          disabled={submitting || Boolean(needsMode && !workMode)}
           loading={submitting}
           accessibilityHint={pause ? 'Beginnt oder beendet deine Pause automatisch, sobald die Erfassung übertragen ist.'
             : 'Startet oder stoppt deine Arbeitszeit automatisch, sobald die Erfassung übertragen ist.'}
