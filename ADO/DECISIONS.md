@@ -2214,3 +2214,24 @@ nachgetragen, Rolle egal; der Durchschnitt ist das Mittel der Monatszahlen. Offe
 Betrag je Person oder Staffeln, Mindestbetrag, Vertragstext (durch einen Anwalt prüfen). D-087 bleibt die Regel für
 andere Kunden.
 **Warum:** frogs zahlt für echte Nutzung, und beide Seiten rechnen an derselben Zahl nach (T-156).
+
+## D-171 · Der TL prüft nach Risiko; voller CI-Nachbau nur noch im Paket · 30.11.2026 · Tim (PO), Claude (TL)
+Seit D-167 läuft die echte CI vor dem Merge auf dem Pull Request. Der TL baut sie deshalb nicht mehr nach jeder
+Aufgabe nach. Immer: den Diff am Quelltext lesen und das Ergebnis der CI prüfen; Development legt dafür die Ausgabe
+von `gh pr checks` in den Review-Ordner. Bei Anmeldung, Mandantentrennung, personenbezogenen Daten, Geld und Umbau der
+Datenbank zusätzlich: Tests der betroffenen Workspaces selbst ausführen und Stichproben der Schwächungsproben. Der
+volle Nachbau läuft vor jedem Deploy, nach einem roten Lauf auf GitHub und wenn eine Aufgabe die CI selbst ändert.
+Blockiert wird nur mit P0 oder P1 (AGENTS 5); fehlt ein im Brief verlangter Nachweis, ist das P1 und heißt auch so.
+**Warum:** Der Nachbau (40 Minuten) hat in T-148b, T-149a und T-149b nichts gefunden, was die CI nicht zeigt. Gefunden
+haben das Lesen und die eigenen Angriffe. In T-149a wurde wegen P2 eine Runde verlangt; das war unsauber eingestuft.
+
+## D-172 · Eigene Zeiten: Grenzen für T-147 · 30.11.2026 · Tim (PO)
+Präzisiert D-163. Im laufenden Kalendermonat (Europe/Berlin, nach dem Beginn des Eintrags) darf jede Person eigene
+abgeschlossene Zeiten ändern, nachtragen und löschen, ohne Grund (D-131). Ändern heißt alles: Beginn, Ende, Kunde oder
+Schüler, online oder vor Ort. Die Grenze gilt jetzt auch für das Löschen; bisher hatte es keine. In älteren Monaten
+ändern Administrator und Standortleitung die Zeiten anderer Personen wie heute mit Grund. Eigene ältere Zeiten ändert
+nur ein Administrator, mit Grund; eine Standortleitung fragt dafür einen Administrator. Was jemand selbst geändert,
+nachgetragen oder gelöscht hat, steht im Web unter „Zeiten prüfen“ in einer Liste „Selbst geändert“, nur zum Lesen
+und ohne Freigabe; die Standortleitung sieht ihren Bereich.
+**Warum:** Eine Grenze für alle drei Wege, sonst umgehen Löschen und Nachtragen die Regel. Über Löschen und Nachtragen
+ging „alles ändern“ schon; beim Ändern bleiben vorher und nachher sichtbar.

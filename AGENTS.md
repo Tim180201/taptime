@@ -157,8 +157,12 @@ Alles unter `ADO/99_Archive/` ist Historie und wird nicht gelesen.
      (Abschnitt 8), ohne Namen, Geheimnisse und Inhalte aus Prüfordnern. Die CI läuft auf dem
      Pull Request.
   3. **Meldung an den Technical Lead:** Zweig, Commit-SHA, Nummer des Pull Requests sowie
-     Lauf-ID und Ergebnis der CI für genau diesen Commit. Der Technical Lead holt den Zweig
-     selbst.
+     Lauf-ID und Ergebnis der CI für genau diesen Commit. Die Ausgabe von `gh pr checks` zu
+     diesem Commit liegt im Review-Ordner. Der Technical Lead holt den Zweig selbst und prüft
+     nach Risiko (D-171): immer den Diff am Quelltext; bei Anmeldung, Mandantentrennung,
+     personenbezogenen Daten, Geld und Umbau der Datenbank zusätzlich eigene Tests der
+     betroffenen Workspaces und Stichproben der Schwächungsproben. Den vollen Nachbau der CI
+     nur vor einem Deploy, nach einem roten Lauf oder wenn die Aufgabe die CI selbst ändert.
   4. **Nachbesserungen** sind weitere Commits auf dem Zweig: kein Amend, kein Rebase, kein
      Force-Push. Neues von `main` kommt als Merge in den Zweig.
   5. **Merge** nur, wenn `APPROVED` für genau den Kopf-Commit vorliegt und dessen CI grün ist
