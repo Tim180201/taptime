@@ -92,6 +92,9 @@ Annahmen ersetzt.
 - Nachgebaute Fremdwerkzeuge in Tests (Borg, Docker, tar) folgen der dokumentierten Semantik
   der produktiv installierten Version. Ein Test, der dem Skript sein eigenes falsches Muster
   bestätigt, prüft nichts — am 18.09. hat genau das drei Produktions-Deploys gekostet.
+- **Schwächungsprobe für Sperren.** Jede neue Sperre (Mandantenbindung, Rolle, Größen- oder Mengengrenze) wird für den
+  Bericht einmal probeweise entfernt: Mindestens ein Test muss dann rot werden. Bleibt alles grün, fehlt der Test.
+  In T-149a waren vier von fünf Bedingungen einer Lesefunktion ohne Test; das kostete eine Review-Runde.
 
 ---
 

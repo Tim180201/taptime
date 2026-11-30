@@ -2203,3 +2203,14 @@ neue Vertragsversion mit weiteren Farben.
 **Warum:** Eine Farbe, die auf Weiß lesbar ist, ist es auf Dunkel selten. PNG sieht in Web und App gleich aus und
 braucht keine Bereinigung wie SVG. Die Sitzung wird bei jedem Start gelesen und soll klein bleiben; ein eigener Leseweg
 lässt alte Apps unberührt. Die CSP des Web erlaubt Bilder als `data:` schon heute.
+
+## D-170 · Preis für frogs nach tatsächlicher Nutzung · 30.11.2026 · Tim (PO)
+Ersetzt den Preisrahmen für frogs aus D-116. Mit frogs vereinbart: Etwa drei Monate wird beobachtet, wie viele
+Personen das System im Schnitt nutzen; daran hängt ein Festpreis. Gezählt werden je Monat nur Personen, die in diesem
+Monat wirklich Zeiten erfasst haben, nicht alle aktiven Zugänge. Plan des PO, mit frogs noch zu verhandeln: Zahlung im
+Voraus für je drei Monate, berechnet aus dem Durchschnitt der drei Monate davor, zuerst aus den Pilotmonaten.
+Zählregel (TL): mindestens ein gültiger, nicht gelöschter Zeiteintrag mit Beginn im Kalendermonat (Europe/Berlin), auch
+nachgetragen, Rolle egal; der Durchschnitt ist das Mittel der Monatszahlen. Offen: Pilotmonate kostenlos oder nicht,
+Betrag je Person oder Staffeln, Mindestbetrag, Vertragstext (durch einen Anwalt prüfen). D-087 bleibt die Regel für
+andere Kunden.
+**Warum:** frogs zahlt für echte Nutzung, und beide Seiten rechnen an derselben Zahl nach (T-156).

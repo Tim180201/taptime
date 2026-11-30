@@ -12,32 +12,30 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
   Am 09.11. um 13:48 UTC kam ein Fehlalarm „WAL-Segment wartet seit 2 min“ ohne Datenverlust; der Status war danach
   wieder `ok` (T-144).
 - **Apps:** iPhone aus `62266b4` (Build 14, iOS 26.5), Android aus `5ba70b8`. Geräteprüfung PO 10.11. bestanden:
-  - Initialen auf dem Sperrbildschirm;
-  - iPhone-Knöpfe wirken nach Face ID, auch bei geschlossener App (D-161);
-  - „Meine Zeiten“ am iPhone sofort, am Android 0,85–1,5 s.
-
-  Lokales Schema 8: keine ältere App darüber installieren.
-- **Aufgabe:** T-144, T-055a bis d, T-148a und T-148b sind auf main (Migrationen 069 bis 072, lokales Schema 10 in der
-  App), zuletzt `280e912`. Jetzt T-149a (White Label: Server, Betreiber-Bereich, Web; Brief in TASK). Der gemeinsame
-  Deploy kommt nach T-147 (D-166); die Messung zu T-144 vorher und nachher macht der PO.
-- **Ablauf:** Seit dem 30.11. läuft jede Umsetzung über einen Pull Request (D-167, AGENTS 7). T-148b war die erste
-  (Pull Request #8); ein CI-Lauf verbraucht 49 Minuten Kontingent. Der technische Schutz von `main` folgt mit T-155.
+  Initialen auf dem Sperrbildschirm; iPhone-Knöpfe wirken nach Face ID, auch bei geschlossener App (D-161); „Meine
+  Zeiten“ am iPhone sofort, am Android 0,85–1,5 s. Lokales Schema 8: keine ältere App darüber installieren.
+- **Aufgabe:** T-144, T-055a bis d, T-148a, T-148b und T-149a sind auf main (Migrationen 069 bis 073, lokales Schema 10
+  in der App), zuletzt `8f19105`. Jetzt T-149b (White Label in der App, dazu ein kleiner Web-Nachzug; Brief in TASK).
+  Der gemeinsame Deploy kommt nach T-147 (D-166); die Messung zu T-144 vorher und nachher macht der PO.
+- **Ablauf:** Seit dem 30.11. läuft jede Umsetzung über einen Pull Request (D-167, AGENTS 7): T-148b (#8) und T-149a
+  (#9), beide mit zwei Review-Runden und ohne roten Lauf auf `main`. Ein CI-Lauf verbraucht 49 Minuten Kontingent. Neu
+  in AGENTS 4: die Schwächungsprobe für Sperren. Der technische Schutz von `main` folgt mit T-155.
 - **CI:** läuft seit dem 29.11. fest auf `ubuntu-24.04`, wie der Server. `ubuntu-latest` ist jetzt Ubuntu 26.04; dessen
   `timeout` bricht die Frist der Retention (T-153, BEKANNTE).
 - **frogs:** Der Pilot ist zugesagt (CEO, Ende November). Wünsche: nur zugeordnete Schüler, Gruppenstunden, online und
   vor Ort getrennt, White Label, später ein Identity Provider. Der Folgetermin klärt die Fragen im PLAN. Ein Entwurf
-  für das White Label ging am 30.11. an den CEO (`Claude outputs/`).
+  für das White Label ging am 30.11. an den CEO (`Claude outputs/`). Preis nach Nutzung (D-170), Betrag offen.
 
 ## Weg zum Pilot
 
-T-149a und T-149b (White Label, D-165, D-169) → T-147 (eigene Zeiten, D-163) → ein Deploy mit T-144, T-055,
+T-149b (White Label in der App, D-165, D-169) → T-147 (eigene Zeiten, D-163) → ein Deploy mit T-144, T-055,
 T-148, T-149 und T-147, danach die App-Builds (Reihenfolge in DEPLOY.md) → T-150 (strenge Zuordnung) → T-151
 (Gruppenstunden, Entwurf zuerst) → T-152 (Monatsabschluss) → T-123b (Lohnformat) → T-146 und restliche Geräteabnahme →
 Pilot (D-152). Ziel des TL: 1. März 2027, Start an einem Monatsersten.
 
 **Vor echten Daten (D-116):**
 - Gewerbeanmeldung, danach Supabase Pro (D-130) und D-U-N-S;
-- AVV und Haftpflicht;
+- AVV und eine IT-Haftpflicht (Vermögensschäden) mit Betriebshaftpflicht- und Cyber-Baustein;
 - beide Apps in den Stores (D-129).
 
 Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen vollständigen Monatsabschluss übersteht.
@@ -47,6 +45,8 @@ Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen 
 - **Gewerbe:** Die Anmeldung bei der Stadt Mayen ist eingereicht (29.11.). Die steuerliche Erfassung über ELSTER folgt,
   sobald das Zertifikat erneuert ist. Mit der Bestätigung: Supabase Pro (D-130) und D-U-N-S.
 - AVV mit Hetzner und Brevo, Drittlandfrage (D-006), Anschrift und Kontakt für die Rechtstexte (T-134).
+- **Haftpflicht:** Angebot einholen (Recherche TL 30.11.). Vorher schriftlich bestätigen lassen: SaaS als
+  Auftragsverarbeiter mit Daten Minderjähriger, Art. 82 DSGVO und AVV, Inhalt des Cyber-Bausteins.
 - **Einladungsvorlage:** `docs/T-047-Einladungsvorlage.md` vollständig in Supabase übertragen und `https://tb-infra.de/app`
   prüfen.
 - **Store-Links:** TestFlight- und Play-Test-Link liefern; Development trägt sie in `apps/landing-web/src/appLinks.json`

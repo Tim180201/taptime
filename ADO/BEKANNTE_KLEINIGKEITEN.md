@@ -4,6 +4,11 @@ Hierher gehören die nicht blockierenden Befunde aus Reviews und Tests (AGENTS 5
 Klammern, Einzelheiten in Git. Erledigte Zeilen werden entfernt, nicht durchgestrichen. Keine Seitengrenze, aber nichts
 als diese Liste. Einordnung in die Analyse-Pakete mit B16. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
 
+- **T-149a, TL-Review (P3):** „Marke ändern“ im Betreiber-Bereich zeigt die gesetzten Werte nicht; beide Farben und beide Dateien müssen jedes Mal neu angegeben werden.
+- **T-149a, TL-Review (P3):** Textblöcke und Bytes hinter den Bilddaten bleiben im gespeicherten PNG. Unschädlich, weil das Logo nur als Bild angezeigt wird; bei Gelegenheit beim Speichern entfernen.
+- **T-149a, TL-Review (P3):** Logo und Betriebsname liegen nach dem Abmelden noch im privaten Browser-Cache (`private, no-cache`). Keine Personendaten.
+- **T-149a, Bericht (P2):** Rund 87 ms Uhrenversatz zwischen Anwendung und Docker-Testdatenbank ließ lokal zwei Sperrbildschirm-Tests mit `invalid_interval` scheitern (wie T-132). In der CI nicht aufgetreten.
+- **T-149a, Bericht (P3):** Der HTTP-Server zählt Anfragen je Instanz. Tests mit vielen Anfragen an eine Instanz bekommen 429; solche Tests starten je Fall eine eigene Instanz.
 - **T-148b, TL-Review (P3):** Zeiten verwalteter Personen liest die App bei eingeschaltetem „Online / vor Ort“ über `/v2/administration/managed-person-time`, sonst über v1. Vereinheitlichen, sobald v1 an dieser Stelle nicht mehr gebraucht wird.
 - **T-148b, TL-Review (P3):** An einem Server vor T-148a (nach einem Rollback) fragt die App die Sitzung zweimal an, erst in Version 4, dann in Version 3.
 - **T-148b, TL-Review (P3):** Die Kundenstunden in der App zeigen „Online / vor Ort“ nicht; das Web zeigt die Angabe je Tag.
