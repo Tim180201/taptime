@@ -84,23 +84,26 @@ it.each([
   ['Vor Ort starten', 'onsite'],
   ['Online starten', 'online'],
 ] as const)('starts the selected target with a single press on %s in the fixed card', async (label, mode) => {
-  const enabled = {...state,workModeEnabled:true};
+  const longTarget = {...target, displayName:'Musikunterricht für Fortgeschrittene am städtischen Gymnasium'};
+  const enabled = {...state,workModeEnabled:true,targets:{targets:[longTarget],nextCursor:null}};
   work.getState = () => enabled;
   await act(async () => root.render(createElement(ManualCaptureScreen, {work})));
-  await press(target.displayName);
+  await press(longTarget.displayName);
 
   const list = container.querySelector('[data-scroll-view]')!;
   const card = list.nextElementSibling!;
-  expect(card.textContent).toContain(target.displayName);
+  const nameArea = card.querySelector('[data-scroll-view]')!;
+  expect(nameArea.textContent).toBe(longTarget.displayName);
   expect(container.textContent).not.toContain('Zeit starten');
   for (const title of ['Vor Ort starten','Online starten']) {
     const start = button(title);
     expect(card.contains(start)).toBe(true);
     expect(list.contains(start)).toBe(false);
+    expect(nameArea.contains(start)).toBe(false);
     expect(start.getAttribute('aria-label')).toBe(title);
   }
   await press(label);
-  expect(work.triggerManual).toHaveBeenCalledExactlyOnceWith(target, mode);
+  expect(work.triggerManual).toHaveBeenCalledExactlyOnceWith(longTarget, mode);
 
   const submitting = {...enabled,submitting:true};
   work.getState = () => submitting;

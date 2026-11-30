@@ -64,6 +64,7 @@ export function ManualCaptureScreen({ work }: { readonly work: MobileWorkCapabil
     target.targetId === selectedTarget.targetId && target.targetType === selectedTarget.targetType);
   const startDisabled = state.submitting || state.capturePending || state.targetsBusy || state.targetsFailed
     || (!fromList && (assigned.state.busy || assigned.state.failed));
+  const targetName = <Text style={styles.selection}>{selectedTarget?.displayName}</Text>;
   const startButton = (title: string, mode?: WorkMode) => (
     <ActionButton title={title} accessibilityLabel={title} tone="cta"
       style={mode ? styles.startButton : undefined} disabled={startDisabled} loading={state.submitting}
@@ -114,8 +115,8 @@ export function ManualCaptureScreen({ work }: { readonly work: MobileWorkCapabil
       {state.feedback || state.outcome ? <Text accessibilityLiveRegion="polite" style={styles.outcome}>{state.feedback ?? manualCaptureOutcome(state.outcome!)}</Text> : null}
       <RecentTime ownTime={state.ownTime} />
     </ScrollView>
-    {!state.ownTime.activeRecord && selectedTarget ? <Card style={{flexShrink: 0}}>
-      <Text style={styles.selection}>{selectedTarget.displayName}</Text>
+    {!state.ownTime.activeRecord && selectedTarget ? <Card style={workModeEnabled ? styles.startCard : {flexShrink: 0}}>
+      {workModeEnabled ? <ScrollView style={styles.targetName}>{targetName}</ScrollView> : targetName}
       {workModeEnabled ? <View style={styles.startActions}>
         {startButton('Vor Ort starten', 'onsite')}
         {startButton('Online starten', 'online')}
@@ -131,6 +132,9 @@ function groupLabel(type: WorkTargetType): string {
 }
 
 const createStyles = (mobileTokens: MobileTokens) => StyleSheet.create({
+  // A long name can scroll independently while the target list and start buttons stay reachable.
+  startCard: { flexShrink: 0, maxHeight: '70%' },
+  targetName: { flexGrow: 0, flexShrink: 1 },
   startActions: { flexDirection: 'row', flexWrap: 'wrap', gap: mobileTokens.spacing.sm },
   startButton: { flexGrow: 1, maxWidth: '100%' },
   explanation: { color: mobileTokens.color.inkMuted, fontSize: 13, lineHeight: 20 },
