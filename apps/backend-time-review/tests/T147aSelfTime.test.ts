@@ -147,7 +147,7 @@ it('keeps self history in the selected tenant when a person moves between organi
   expect((await history(c,admin)).map(row=>row.person)).toEqual(['employee','employee']);
   expect(await history(c,foreignAdmin)).toEqual([]);
 }));
-it('rejects employee writes for another person and another organization through every correction contract',async()=>scenario(async c=>{
+it('rejects employee writes for another person and another organization through the v1 and v2 correction contracts',async()=>scenario(async c=>{
   const local=await backfill(c,admin,admin,today,null);
   expect(local.status).toBe('committed');
   await c.query('RESET ROLE');
@@ -164,6 +164,77 @@ it('rejects employee writes for another person and another organization through 
     expect((await cancel(c,employee,record)).status).toBe('forbidden');
   }
 }));
+
+async function correctBackfilledCustomer(
+  c: PoolClient, actor: Actor, recordId: string, start: string, customerId: string, reason: string | null,
+) {
+  await as(c, actor);
+  const {rows} = await c.query<{result_status: string}>(`
+    SELECT result_status FROM taptime_server.correct_time_record_v3(
+      $1, $2, $3, $4, repeat('a',64), $5, 0, 1, $6, $7, $8, NULL, 'customer', $9
+    )`, [org, actor.user, actor.member, randomUUID(), recordId, start, addMinutes(start, 2), reason, customerId]);
+  return rows[0]!.result_status;
+}
+
+it.each([manager, admin])('v3 keeps the customer of a managed time record fixed for $role', async lead => scenario(async c => {
+  const alternate = randomUUID();
+  const home = randomUUID();
+  await c.query(`INSERT INTO taptime_server.customers(id,organization_id,display_name,active,activated_at)
+    VALUES($1,$2,'Zweites Ziel',true,'2026-07-01')`, [alternate, org]);
+  await c.query("INSERT INTO taptime_server.locations(id,organization_id,display_name) VALUES($1,$2,'Standort')", [home, org]);
+  await c.query(`INSERT INTO taptime_server.membership_home_location_assignments(id,organization_id,membership_id,location_id)
+    SELECT gen_random_uuid(),organization_id,id,$1 FROM taptime_server.memberships WHERE organization_id=$2`, [home, org]);
+  await c.query(`INSERT INTO taptime_server.membership_management_location_grants(id,organization_id,membership_id,location_id)
+    VALUES(gen_random_uuid(),$1,$2,$3)`, [org, manager.member, home]);
+  await c.query(`INSERT INTO taptime_server.work_target_location_assignments(id,organization_id,target_type,target_id,location_id)
+    SELECT gen_random_uuid(),$1,'customer',customer_id,$2 FROM unnest($3::uuid[]) AS customer_id`, [org, home, [ids.customerA, alternate]]);
+  await c.query('UPDATE taptime_server.organizations SET locations_enabled=true,row_version=row_version+1 WHERE id=$1', [org]);
+
+  const entry = await backfill(c, employee, employee, today, null);
+  expect(entry.status).toBe('committed');
+  const correctCustomer = (customerId: string, reason: string | null) =>
+    correctBackfilledCustomer(c, lead, entry.timeRecordId, today, customerId, reason);
+  const effectiveCustomer = async () => {
+    await c.query('RESET ROLE');
+    const {rows} = await c.query('SELECT target_id FROM taptime_server.effective_time_records_v2 WHERE organization_id=$1 AND time_record_id=$2',
+      [org, entry.timeRecordId]);
+    return rows[0]!.target_id;
+  };
+  expect(await correctCustomer(alternate, 'Korrektur')).toBe('authority_rejected');
+  expect(await correctCustomer(alternate, null)).toBe('authority_rejected');
+  expect(await effectiveCustomer()).toBe(ids.customerA);
+  expect(await correctCustomer(ids.customerA, 'Korrektur')).toBe('committed');
+  expect(await effectiveCustomer()).toBe(ids.customerA);
+}));
+
+it('v3 lets an employee correct only their own time record', async () => scenario(async c => {
+  const other = await backfill(c, admin, admin, today, null);
+  expect(other.status).toBe('committed');
+  expect(await correctBackfilledCustomer(c, employee, other.timeRecordId, today, ids.customerA, 'Korrektur')).toBe('authority_rejected');
+
+  const start = addMinutes(today, 10);
+  const own = await backfill(c, employee, employee, start, null);
+  expect(own.status).toBe('committed');
+  expect(await correctBackfilledCustomer(c, employee, own.timeRecordId, start, ids.customerA, null)).toBe('committed');
+}));
+
+it('requires the reader database role to read self time changes', async () => scenario(async c => {
+  expect((await backfill(c, employee, employee, today, null)).status).toBe('committed');
+  const read = () => c.query("SELECT person,kind FROM taptime_server.read_self_time_changes_v1('2026-10-01',NULL,NULL,51)");
+  await as(c, admin);
+  await c.query('SET LOCAL ROLE taptime_time_review_reader');
+  expect((await read()).rows).toEqual([{person:'employee', kind:'backfill'}]);
+
+  await c.query('SET LOCAL ROLE taptime_time_review_writer');
+  await c.query('SAVEPOINT writer_call');
+  await expect(read()).rejects.toMatchObject({code:'42501'});
+  await c.query('ROLLBACK TO SAVEPOINT writer_call');
+
+  // The fixture owner has EXECUTE, with the same administrator identity but no active reader role.
+  await c.query('RESET ROLE');
+  expect((await read()).rows).toEqual([]);
+}));
+
 it('uses Berlin midnight and both DST transitions with a fixed server clock',async()=>scenario(async c=>{
   for(const [reference,starts] of [
     ['2026-03-29T03:00:00Z',['2026-02-28T23:00:00Z','2026-03-29T00:59:59Z','2026-03-29T01:00:00Z']],
