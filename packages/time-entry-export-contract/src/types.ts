@@ -85,3 +85,12 @@ export interface TimeEntryExportRowV5 {
   readonly workWageType: string | null;
   readonly hasRunningTime: boolean;
 }
+
+export interface TimeEntryExportRowV6 extends TimeEntryExportRowV4 {
+  readonly workMode: 'onsite' | 'online' | null;
+}
+export interface TimeEntryExportRowV7 extends TimeEntryExportRowV5 {
+  readonly onsiteSeconds: string;
+  readonly onlineSeconds: string;
+  readonly unspecifiedSeconds: string;
+}

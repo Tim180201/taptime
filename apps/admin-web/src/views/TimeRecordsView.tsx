@@ -1,3 +1,4 @@
+import {workModeLabel} from '../WorkModeField';
 import { PayrollExportSettings } from './PayrollFields';
 import { useArchiveStatus } from '../archiveStatus';
 import {MissingNameNotice} from './MissingName';
@@ -40,7 +41,7 @@ export default function TimeRecordsView({state,administration,route,navigate}:{r
       <DataTable label="Geladene Arbeitszeiten" headers={['Mitarbeiter','Kunde oder Projekt','Von–Bis','Art','Status']}>
         {records.map(record=><tr key={record.timeRecordId}>
           <td>{record.employeeMembershipId?<a className={!record.employeeDisplayName.trim()?'access-notice':undefined} href={canonicalRoutePath({...defaultRoute('beschaeftigte',route.locationId),personId:record.employeeMembershipId,month})} onClick={e=>navigateFromLink(e,{...defaultRoute('beschaeftigte',route.locationId),personId:record.employeeMembershipId,month},navigate)}>{record.employeeDisplayName.trim() || 'Name fehlt'}</a>:<span className={!record.employeeDisplayName.trim()?'access-notice':undefined}>{record.employeeDisplayName.trim() || 'Name fehlt'}</span>}{archive.person(record.employeeMembershipId) ? <Pill>ehemalig</Pill> : null}</td>
-          <td>{record.targetDisplayName}{archive.target(record.targetType,record.targetId) ? <Pill>gelöscht</Pill> : null}</td><td>{formatZonedDateTime(record.startedAt)} – {record.stoppedAt?formatZonedDateTime(record.stoppedAt):'läuft'}</td>
+          <td>{record.targetDisplayName}{record.details?.workMode !== undefined ? <p>{workModeLabel(record.details.workMode)}</p> : null}{archive.target(record.targetType,record.targetId) ? <Pill>gelöscht</Pill> : null}</td><td>{formatZonedDateTime(record.startedAt)} – {record.stoppedAt?formatZonedDateTime(record.stoppedAt):'läuft'}</td>
           <td>{record.details?{nfc:'Karte',manual:'manuell',backfilled:'nachgetragen',recovered:'wiederhergestellt'}[record.details.origin]:record.source==='recovered'?'Wiederhergestellt':captureLabel(record.startedVia,record.stoppedVia)}</td>
           <td><Pill kind={record.status==='started'?'running':undefined}>{record.status==='started'?'läuft':'Abgeschlossen'}</Pill>{record.overlapsAnotherRecord?<Pill kind="notice">Überschneidung mit einer weiteren Zeit</Pill>:null}</td>
         </tr>)}

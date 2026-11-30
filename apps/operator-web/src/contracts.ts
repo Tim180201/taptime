@@ -1,4 +1,5 @@
 import { OperatorError } from "./OperatorError";
+export const OPERATOR_WORK_MODE_ACCEPT = 'application/vnd.taptime.operator.v4+json';
 export const OPERATOR_PACKAGE_ACCEPT = 'application/vnd.taptime.operator.v2+json';
 export const OPERATOR_NAMED_ADMIN_ACCEPT = 'application/vnd.taptime.operator.v3+json';
 export interface PackageUsage {
@@ -10,6 +11,7 @@ export interface PackageUsage {
   previous_month_peak: number;
 }
 export interface Organization {
+  work_mode_enabled?: boolean;
   package_usage?: PackageUsage;
   organization_id: string;
   name: string;
@@ -214,4 +216,14 @@ export function auditResultV2(v: Record<string,unknown>): Audit {
   });
   auditResult({...v,events});
   return v as unknown as Audit;
+}
+export function overviewResultV3(v: Record<string,unknown>): Overview {
+  if (!Array.isArray(v.organizations)) invalid();
+  const organizations = v.organizations.map(value => {
+    const {work_mode_enabled, ...row} = object(value);
+    if (typeof work_mode_enabled !== 'boolean') invalid();
+    return row;
+  });
+  overviewResultV2({...v, organizations});
+  return v as unknown as Overview;
 }

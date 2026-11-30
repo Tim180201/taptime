@@ -1,14 +1,14 @@
 import { isOrganizationPausedError } from '@taptime/backend-identity';
 import type { Pool } from 'pg';
 import type { AccessTokenVerifier } from '@taptime/backend-identity';
-import { isBackfillTimeRequest, isCommentTimeRequest, isTimeSupplementResult,
+import { isBackfillTimeRequest, isBackfillTimeRequestV2, isCommentTimeRequest, isTimeSupplementResult,
   type TimeSupplementResult } from '@taptime/mobile-work-contract';
 
 /** Online-only supplemental evidence. No WorkEvent, lease, or synchronization dependency. */
 export class TimeSupplementCoordinator {
   constructor(private readonly pool: Pool, private readonly verifier: AccessTokenVerifier) {}
-  async execute(accessToken: string, kind: 'backfill'|'comment', request: unknown): Promise<TimeSupplementResult> {
-    if (!(kind==='backfill' ? isBackfillTimeRequest(request) : isCommentTimeRequest(request))) return {status:'invalid_request'};
+  async execute(accessToken: string, kind: 'backfill'|'comment', request: unknown, includeWorkMode = false): Promise<TimeSupplementResult> {
+    if (!(kind==='backfill' ? (includeWorkMode ? isBackfillTimeRequestV2 : isBackfillTimeRequest)(request) : isCommentTimeRequest(request))) return {status:'invalid_request'};
     const expectedMembershipId=(request as {expectedMembershipId:string}).expectedMembershipId;
     const identity=await this.verifier.verify(accessToken);
     if (identity.status!=='verified') return {status:'authority_rejected'};
@@ -28,7 +28,7 @@ export class TimeSupplementCoordinator {
         set_config('app.membership_id',$3,true),set_config('app.membership_role',$4,true)`,
         [a.organization_id,a.user_id,a.membership_id,a.membership_role]);
       await client.query('SET LOCAL ROLE taptime_time_review_writer');
-      const result=(await client.query(`SELECT taptime_server.${kind==='backfill'?'backfill_time_record_v1':'comment_time_record_v1'}($1::jsonb) AS result`,[JSON.stringify(request)])).rows[0]?.result;
+      const result=(await client.query(`SELECT taptime_server.${kind==='backfill'?(includeWorkMode?'backfill_time_record_v2':'backfill_time_record_v1'):'comment_time_record_v1'}($1::jsonb) AS result`,[JSON.stringify(request)])).rows[0]?.result;
       if (!isTimeSupplementResult(result)) throw new Error('Invalid supplemental result');
       await client.query('COMMIT'); return result;
     } catch (error) {

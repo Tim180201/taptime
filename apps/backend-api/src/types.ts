@@ -66,6 +66,7 @@ import type {
 } from '@taptime/backend-lifecycle';
 
 export interface ResolvedProductSession {
+  readonly workModeEnabled?: boolean;
   readonly managementScope?: { readonly kind: 'organization' } | { readonly kind: 'location'; readonly locationId: string; readonly locationName: string } | null;
   readonly locationsEnabled?: boolean;
   readonly nfcSetupAvailable: boolean;
@@ -80,10 +81,11 @@ export type SessionAuthorityResolution =
   | { readonly status: 'rejected' };
 
 export interface SessionAuthorityResolver {
-  resolve(accessToken: string): Promise<SessionAuthorityResolution>;
+  resolve(accessToken: string, includeWorkMode?: boolean): Promise<SessionAuthorityResolution>;
 }
 
 export interface ResolvedAdministrationSession {
+  readonly workModeEnabled?: boolean;
   readonly role: MembershipRole;
   readonly userId: UserId;
   readonly membershipId: MembershipId;
@@ -111,7 +113,7 @@ export type AdministrationSessionAuthorityResolution =
   | { readonly status: 'rejected' };
 
 export interface AdministrationSessionAuthorityResolver {
-  resolve(accessToken: string): Promise<AdministrationSessionAuthorityResolution>;
+  resolve(accessToken: string, includeWorkMode?: boolean): Promise<AdministrationSessionAuthorityResolution>;
 }
 
 export interface ResolvedScanContext {
@@ -335,11 +337,11 @@ export type BackendApiRoute =
   | 'admin_setup_projection_v3'
   | 'admin_time_entry_export'
   | 'time_entry_export_v2'
-  | 'time_entry_export_v5'
+  | 'time_entry_export_v5' | 'time_entry_export_v6' | 'time_entry_export_v7'
   | 'time_entry_export_v4'
   | 'time_entry_export_v3'
   | 'administration_stop'
-  | 'time_backfill'
+  | 'time_backfill' | 'time_backfill_v2'
   | 'time_comment'
   | 'time_void'
   | 'time_voided_query'
@@ -347,14 +349,14 @@ export type BackendApiRoute =
   | 'admin_time_backfill_targets_v2'
   | 'admin_time_record_query'
   | 'admin_time_record_query_v2'
-  | 'admin_time_record_correction'
+  | 'admin_time_record_correction' | 'admin_time_record_correction_v2'
   | 'admin_review_item_query'
   | 'admin_review_item_query_v2'
   | 'admin_review_item_query_v3'
   | 'admin_review_item_query_v4'
   | 'admin_review_days_query_v2'
   | 'admin_review_item_query_v5'
-  | 'admin_restore_review_resolution'
+  | 'admin_restore_review_resolution' | 'admin_restore_review_resolution_v2'
   | 'admin_review_days_query'
   | 'admin_review_adjudication'
   | 'admin_project_query'
@@ -367,7 +369,7 @@ export type BackendApiRoute =
   | 'deferred_lifecycle'
   | 'employee_enrollment_redeem'
   | 'lifecycle'
-  | 'manual_lifecycle'
+  | 'manual_lifecycle' | 'manual_lifecycle_v2'
   | 'manual_break_lifecycle'
   | 'customer_hours'
   | 'customer_hours_detail'
@@ -387,6 +389,7 @@ export type BackendApiRoute =
   | 'offline_lifecycle'
   | 'offline_lifecycle_v2'
   | 'offline_lifecycle_v3'
+  | 'offline_lifecycle_v5'
   | 'offline_lifecycle_v4'
   | 'offline_sequence_skip'
   | 'offline_reconciliation'
@@ -396,7 +399,7 @@ export type BackendApiRoute =
   | 'scan_context_v2'
   | 'session'
   | 'session_v2'
-  | 'restore_recovery' | 'restore_evidence';
+  | 'restore_recovery' | 'restore_evidence' | 'restore_evidence_v2';
 
 export interface BackendApiDiagnostic {
   readonly code:

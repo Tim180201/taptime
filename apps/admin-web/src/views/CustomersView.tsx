@@ -1,3 +1,4 @@
+import {workModeLabel} from '../WorkModeField';
 import {CustomerPersonDays} from './CustomerPersonDays';
 import { Fragment } from 'react';
 import { useArchiveStatus } from '../archiveStatus';
@@ -78,7 +79,7 @@ export default function CustomersView({ administration, route, navigate, authori
           {archive.notice}
           <h3>{'people' in customer ? 'Stunden je Person' : 'Ihre Stunden je Tag'}</h3>
           <DataTable label={'people' in customer?'Stunden je Person':'Ihre Stunden je Tag'} headers={['people' in customer?'Person':'Datum',{label:'Stunden',numeric:true},'Status']}>
-            {('people' in customer?customer.people.map(p=>({key:p.membershipId,label:p.displayName,...p})):customer.days.map(d=>({key:d.date,label:d.date.split('-').reverse().join('.'),...d}))).map(p=><tr key={p.key}><td>{'people' in customer?<><button className="text-button" aria-label={`Tage von ${p.label}, ${formatHours(p.workDurationSeconds*1000)} Stunden${p.running?', läuft':''}`} onClick={()=>navigate({...route,customerPersonId:p.key})}><Person name={p.label}/></button>{archive.person(p.key)?<Pill>ehemalig</Pill>:null}</>:p.label}</td><td className="numeric">{formatHours(p.workDurationSeconds*1000)} h</td><td>{p.running?<Pill kind="running">läuft</Pill>:<span className="muted">–</span>}</td></tr>)}
+            {('people' in customer?customer.people.map(p=>({key:p.membershipId,label:p.displayName,...p})):customer.days.map(d=>({key:d.date,label:d.date.split('-').reverse().join('.'),...d}))).map(p=><tr key={p.key}><td>{'people' in customer?<><button className="text-button" aria-label={`Tage von ${p.label}, ${formatHours(p.workDurationSeconds*1000)} Stunden${p.running?', läuft':''}`} onClick={()=>navigate({...route,customerPersonId:p.key})}><Person name={p.label}/></button>{archive.person(p.key)?<Pill>ehemalig</Pill>:null}</>:p.label}{'workModes' in p && p.workModes ? <p>{p.workModes.map(workModeLabel).join(', ')}</p> : null}</td><td className="numeric">{formatHours(p.workDurationSeconds*1000)} h</td><td>{p.running?<Pill kind="running">läuft</Pill>:<span className="muted">–</span>}</td></tr>)}
           </DataTable>
           {detail.state.nextCursor!==null?<button disabled={detail.state.busy} onClick={()=>void detail.pager.loadMore()}>Weitere Personen laden</button>:null}
           {customer.workDurationSeconds===0 ? <p>In diesem Monat noch keine Stunden.</p> : null}

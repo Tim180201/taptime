@@ -295,6 +295,15 @@ export interface OfflineLifecycleEventCommandV3 {
   readonly receipt: { readonly id: string; readonly attemptNumber: 1 };
 }
 
+// A manual work capture uses an existing v3 manual-target lease item.
+export interface OfflineLifecycleEventCommandV4 extends Omit<OfflineLifecycleEventCommandV3, 'provenanceVersion'|'workEvent'> {
+  readonly provenanceVersion: 4;
+  readonly workEvent: Extract<OfflineLifecycleWorkEventV3, {readonly target: unknown}> & {
+    readonly trigger: {readonly type: 'manual'};
+    readonly workMode?: import('@taptime/core').WorkMode;
+  };
+}
+
 export type OfflineReviewReason =
   | 'identity_or_membership_not_current'
   | 'capture_time_out_of_bounds'

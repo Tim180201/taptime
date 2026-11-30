@@ -60,6 +60,19 @@ beforeAll(async () => {
 });
 afterAll(() => pool.end());
 
+it('T148a records recovered time at revision one within the current manager scope',async()=>{
+  const choice={type:'create_recovered_time_record',startedAt:'2026-07-19T08:00:00.000Z',stoppedAt:'2026-07-19T10:00:00.000Z',workMode:'online'};
+  for (const manager of managers) await actor('taptime_time_review_writer',async c=>{
+    const command=resolution({expectedMembershipId:manager.member,resolution:choice});
+    const value=(await c.query('SELECT taptime_server.resolve_restore_review_v2($1) AS value',[command])).rows[0].value;
+    if(manager.name==='outside') {expect(value.status).toBe('authority_rejected');return;}
+    expect(value).toMatchObject({status:'committed',revisionNumber:1});
+    await c.query('RESET ROLE');
+    expect((await c.query('SELECT work_mode,canonical_time_entry_id FROM taptime_server.time_record_revisions WHERE time_record_id=$1',[value.timeRecordId])).rows)
+      .toEqual([{work_mode:'online',canonical_time_entry_id:null}]);
+  },manager.name);
+});
+
 it.each(['manual', 'manual-break', 'direct', 'deferred'] as const)('T055c blocks %s without storing or booking while a recovery case is open', async route => {
   // A restore case must not be overtaken by any of the non-lease write paths (D-162).
   const workEventId = randomUUID(), receipt = {id:randomUUID(),attemptNumber:1 as const};

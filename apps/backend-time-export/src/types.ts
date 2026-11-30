@@ -36,6 +36,8 @@ export interface TimeEntryExportCoordinatorControls {
 
 export interface TimeEntryExporter {
   readonly exportTimeEntriesV5?: (command: TimeEntryExportCommand, controls?: TimeEntryExportCoordinatorControls) => Promise<TimeEntryExportResult>;
+  readonly exportTimeEntriesV6?: (command: TimeEntryExportCommand, controls?: TimeEntryExportCoordinatorControls) => Promise<TimeEntryExportResult>;
+  readonly exportTimeEntriesV7?: (command: TimeEntryExportCommand, controls?: TimeEntryExportCoordinatorControls) => Promise<TimeEntryExportResult>;
   exportTimeEntries(
     command: TimeEntryExportCommand,
     controls?: TimeEntryExportCoordinatorControls,

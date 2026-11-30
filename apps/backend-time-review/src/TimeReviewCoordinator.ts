@@ -1,3 +1,4 @@
+import { parseRestoreReviewRequestV2 } from '@taptime/time-review-contract';
 import { RECOVERY_REVIEW_MAXIMUM_RESPONSE_BYTES } from '@taptime/time-review-contract';
 import { parseReviewItemQueryResponseV5, parseRestoreReviewRequest, parseRestoreReviewReceipt, type RestoreReviewRequest, type RestoreReviewReceipt, type TimeReviewWriteResult } from '@taptime/time-review-contract';
 import { parseReviewDaysRequest, REVIEW_DAYS_MAXIMUM_ROWS, type ReviewDaysRequest } from '@taptime/time-review-contract';
@@ -16,7 +17,7 @@ import {
   isCanonicalTimeReviewUuid,
   validateReviewAdjudicationRequest,
   validateReviewItemQueryRequest,
-  validateTimeRecordCorrectionRequest,
+  validateTimeRecordCorrectionRequest, validateTimeRecordCorrectionRequestV2,
   validateTimeRecordQueryRequest,
   type TimeReviewReadResult,
   type CorrectedTimeRecord,
@@ -198,7 +199,7 @@ export class TimeReviewCoordinator implements TimeReviewPort {
       });
   }
 
-  async queryReviewDays(command: AuthenticatedTimeReviewCommand<ReviewDaysRequest>, controls: TimeReviewCoordinatorControls = {}, version: 1 | 2 = 1): ReturnType<NonNullable<TimeReviewPort['queryReviewDays']>> {
+  async queryReviewDays(command: AuthenticatedTimeReviewCommand<ReviewDaysRequest>, controls: TimeReviewCoordinatorControls = {}, version: 1 | 2 | 3 = 1): ReturnType<NonNullable<TimeReviewPort['queryReviewDays']>> {
     const request = parseReviewDaysRequest(command.request);
     if (!request) return { status: 'invalid_request' };
     const position = reviewDaysPosition(request);
@@ -209,20 +210,20 @@ export class TimeReviewCoordinator implements TimeReviewPort {
           `SELECT * FROM taptime_server.read_review_days_v${version}($1,$2,$3,$4,$5,$6)`,
           [request.reviewItemIds, ...(position ?? [null, null, null, null]), REVIEW_DAYS_MAXIMUM_ROWS + 1],
         )).rows;
-        return { status: 'ready' as const, value: reviewDaysPage(request, rows) };
+        return { status: 'ready' as const, value: reviewDaysPage(request, rows, version === 3) };
       });
   }
 
   async queryReviewDaysV2(command: AuthenticatedTimeReviewCommand<ReviewDaysRequest>, controls: TimeReviewCoordinatorControls = {}) {
-    return this.queryReviewDays(command, controls, 2);
+    return this.queryReviewDays(command, controls, command.includeWorkMode ? 3 : 2);
   }
 
   async resolveRestoreReview(command: AuthenticatedTimeReviewCommand<RestoreReviewRequest>, controls: TimeReviewCoordinatorControls = {}): Promise<TimeReviewWriteResult<RestoreReviewReceipt>> {
-    const request = parseRestoreReviewRequest(command.request);
+    const request = (command.includeWorkMode ? parseRestoreReviewRequestV2 : parseRestoreReviewRequest)(command.request);
     if (!request) return { status: 'invalid_evidence' };
     return this.withTimeManager(this.writePool, command.accessToken, request.expectedMembershipId, TIME_REVIEW_WRITER_ROLE, controls,
       async client => {
-        const row: unknown = (await client.query('SELECT taptime_server.resolve_restore_review_v1($1::jsonb) AS value', [JSON.stringify(request)])).rows[0]?.value;
+        const row: unknown = (await client.query(`SELECT taptime_server.resolve_restore_review_v${command.includeWorkMode ? 2 : 1}($1::jsonb) AS value`, [JSON.stringify(request)])).rows[0]?.value;
         const receipt = parseRestoreReviewReceipt(row);
         if (receipt) return { status: 'committed' as const, value: receipt };
         if (typeof row === 'object' && row !== null && 'status' in row) {
@@ -311,7 +312,7 @@ export class TimeReviewCoordinator implements TimeReviewPort {
            )`;
         const result = await client.query<TimeRecordRowV2 & {details?:unknown}>(
           command.includeTimeDetails ? `WITH page AS MATERIALIZED (${baseQuery}),
-            details AS MATERIALIZED (SELECT * FROM taptime_server.read_time_record_details_v1(
+            details AS MATERIALIZED (SELECT * FROM taptime_server.read_time_record_details_v${command.includeWorkMode ? 2 : 1}(
               ARRAY(SELECT time_record_id FROM page)))
             SELECT page.*,details.details FROM page LEFT JOIN details USING(time_record_id)
             ORDER BY page.started_at,page.time_record_id` : baseQuery,
@@ -334,7 +335,7 @@ export class TimeReviewCoordinator implements TimeReviewPort {
             records: Object.freeze(visible.map(row=>{
               const record=mapTimeRecordV2(row,command.includeTimeDetails);
               if(!command.includeTimeDetails) return record;
-              if(!isTimeRecordDetails(row.details)) throw new Error('Missing time details');
+              if(!isTimeRecordDetails(row.details, command.includeWorkMode)) throw new Error('Missing time details');
               return Object.freeze({...record,details:row.details});
             })),
             nextCursor: result.rows.length > validation.request.limit && last !== undefined
@@ -350,9 +351,11 @@ export class TimeReviewCoordinator implements TimeReviewPort {
     command: AuthenticatedTimeReviewCommand<Parameters<TimeReviewPort['correctTimeRecord']>[0]['request']>,
     controls: TimeReviewCoordinatorControls = {},
   ): ReturnType<TimeReviewPort['correctTimeRecord']> {
-    const validation = validateTimeRecordCorrectionRequest(command.request);
+    const validation: ReturnType<typeof validateTimeRecordCorrectionRequestV2> = command.includeWorkMode
+      ? validateTimeRecordCorrectionRequestV2(command.request)
+      : validateTimeRecordCorrectionRequest(command.request);
     if (validation.status === 'invalid_request') return { status: 'unavailable' };
-    const requestHash = digest(validation.request);
+    const requestHash = digest(validation.request, validation.request.workMode);
     return this.withTimeManager(
       this.writePool,
       command.accessToken,
@@ -363,9 +366,9 @@ export class TimeReviewCoordinator implements TimeReviewPort {
         const result = await client.query<CorrectionRow>(
           `SELECT result_status, time_record_id, revision_number, effective_started_at,
                   effective_stopped_at, idempotent_retry
-           FROM taptime_server.correct_time_record_v1(
+           FROM taptime_server.correct_time_record_v${command.includeWorkMode ? 2 : 1}(
              $1, $2, $3, $4, $5, $6, $7, $8,
-             $9::timestamptz, $10::timestamptz, $11
+             $9::timestamptz, $10::timestamptz, $11${command.includeWorkMode ? ', $12' : ''}
            )`,
           [
             actor.organization_id,
@@ -379,6 +382,7 @@ export class TimeReviewCoordinator implements TimeReviewPort {
             validation.request.startedAt,
             validation.request.stoppedAt,
             validation.request.reason,
+            ...(command.includeWorkMode ? [validation.request.workMode ?? null] : []),
           ],
         );
         return mapCorrectionResult(requireSingleRow(result.rows));
@@ -898,8 +902,10 @@ function mapAdjudicationResult(row: AdjudicationRow, commandId: string) {
   }
 }
 
-function digest(request: Parameters<typeof canonicalTimeReviewCommandPayload>[0]): string {
-  return createHash('sha256').update(canonicalTimeReviewCommandPayload(request)).digest('hex');
+function digest(request: Parameters<typeof canonicalTimeReviewCommandPayload>[0], workMode?: 'online'|'onsite'): string {
+  const prior = canonicalTimeReviewCommandPayload(request);
+  const payload = workMode === undefined ? prior : JSON.stringify(['time_record_correction_v2', prior, workMode]);
+  return createHash('sha256').update(payload).digest('hex');
 }
 
 function encodeCursor(timestamp: Date | string, id: string): string {

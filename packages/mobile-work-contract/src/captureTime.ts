@@ -11,9 +11,9 @@ export interface CaptureTimeResponse extends Omit<DetailedTimeResponse, 'activeR
   readonly activeRecord: ActiveCaptureRecord | null;
 }
 
-export function isCaptureTimeResponse(value: unknown): value is CaptureTimeResponse {
+export function isCaptureTimeResponse(value: unknown, includeWorkMode = false): value is CaptureTimeResponse {
   if (typeof value !== 'object' || value === null || !('activeRecord' in value)) return false;
-  if (value.activeRecord === null) return isCalendarTimeResponse(value);
+  if (value.activeRecord === null) return isCalendarTimeResponse(value, includeWorkMode);
   if (typeof value.activeRecord !== 'object' || value.activeRecord === null) return false;
   const { targetId, breakStartedAt, ...record } = value.activeRecord as Record<string, unknown>;
   if (!isCanonicalUuid(targetId) || record.status !== 'started' || record.stoppedAt !== null
@@ -25,7 +25,7 @@ export function isCaptureTimeResponse(value: unknown): value is CaptureTimeRespo
       || typeof record.calendar !== 'object' || record.calendar === null
       || !('asOf' in record.calendar)) return false;
   }
-  return isCalendarTimeResponse({ ...value, activeRecord: record });
+  return isCalendarTimeResponse({ ...value, activeRecord: record }, includeWorkMode);
 }
 
 export function captureClock(at: string): string {

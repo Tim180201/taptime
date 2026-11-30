@@ -28,6 +28,10 @@ Die Veröffentlichungen laufen nacheinander, damit Bau und Aufräumen verschiede
 überschneiden. Actions sind auf vollständige Commit-SHAs festgelegt; Dependabot schlägt wöchentlich
 Aktualisierungen vor. Diese durchlaufen die übliche Prüfung, keine automatische Übernahme.
 
+## Online / vor Ort nach dem gemeinsamen Deploy (T-148a)
+
+Für einen Betrieb mit getrennter Abrechnung öffnet der Betreiber die Übersicht im Betreiber-Bereich, wählt beim Betrieb „Online / vor Ort ändern“, gibt den Grund ein und bestätigt „Online / vor Ort einschalten“. Zustand in der Übersicht und Eintrag im Protokoll prüfen. Das Ausschalten erfolgt auf demselben Weg. Bei neuen und bestehenden Betrieben ist die Funktion zunächst aus.
+
 ## PO-Schritte für T-055d und den gemeinsamen Deploy mit T-144
 
 1. **Server.** TL und PO gehen die Schritte für T-144 und T-055a bis d durch. Nach grüner CI und erfolgreichem Image-Lauf startet der PO den gemeinsamen Deploy aus seiner interaktiven Terminalsitzung. Die Mindest-Builds bleiben unverändert, damit die bisherigen Apps weiterarbeiten.

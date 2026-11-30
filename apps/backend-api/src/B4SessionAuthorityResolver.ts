@@ -22,7 +22,7 @@ export class B4SessionAuthorityResolver implements SessionAuthorityResolver {
     private readonly projectionResolver: AdministrationSessionProjectionResolver,
   ) {}
 
-  async resolve(accessToken: string): Promise<SessionAuthorityResolution> {
+  async resolve(accessToken: string, includeWorkMode = false): Promise<SessionAuthorityResolution> {
     const verification = await this.verifier.verify(accessToken);
     if (verification.status === 'rejected') {
       return { status: 'rejected' };
@@ -36,7 +36,7 @@ export class B4SessionAuthorityResolver implements SessionAuthorityResolver {
       return { status: 'rejected' };
     }
 
-    const projected = await this.projectionResolver.resolveAdministrationSession(resolution.membership);
+    const projected = await this.projectionResolver.resolveAdministrationSession(resolution.membership, includeWorkMode);
     if (projected.status !== 'resolved') return { status: 'rejected' };
     return {
       status: 'resolved',
@@ -47,6 +47,7 @@ export class B4SessionAuthorityResolver implements SessionAuthorityResolver {
         role: resolution.membership.role,
         nfcSetupAvailable: projected.projection.nfcSetupAvailable,
         locationsEnabled: projected.projection.locationsEnabled,
+        ...(includeWorkMode ? {workModeEnabled: projected.projection.workModeEnabled} : {}),
         managementScope: mobileManagementScope(projected.projection),
       }),
     };
@@ -61,13 +62,13 @@ implements AdministrationSessionAuthorityResolver {
     private readonly projectionResolver: AdministrationSessionProjectionResolver,
   ) {}
 
-  async resolve(accessToken: string): Promise<AdministrationSessionAuthorityResolution> {
+  async resolve(accessToken: string, includeWorkMode = false): Promise<AdministrationSessionAuthorityResolution> {
     const verification = await this.verifier.verify(accessToken);
     if (verification.status === 'rejected') return { status: 'rejected' };
     const resolution = await this.membershipResolver.resolve(verification.identity);
     if (resolution.status === 'not_resolved') return { status: 'rejected' };
     const projected = await this.projectionResolver.resolveAdministrationSession(
-      resolution.membership,
+      resolution.membership, includeWorkMode,
     );
     if (projected.status === 'not_resolved') return { status: 'rejected' };
     return {
@@ -78,6 +79,7 @@ implements AdministrationSessionAuthorityResolver {
         organizationId: resolution.membership.organizationId,
         role: projected.projection.role,
         locationsEnabled: projected.projection.locationsEnabled,
+        ...(includeWorkMode ? {workModeEnabled: projected.projection.workModeEnabled} : {}),
         availableSections: projected.projection.availableSections,
         managementScope: projected.projection.managementScope,
       }),

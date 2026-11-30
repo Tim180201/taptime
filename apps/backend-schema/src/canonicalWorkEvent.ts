@@ -70,6 +70,12 @@ export function workEventContentHashV2(fields: CanonicalWorkEventV2Fields): stri
     .digest('hex');
 }
 
+export function manualWorkEventContentHash(fields: CanonicalWorkEventV2Fields, workMode?: 'onsite' | 'online'): string {
+  if (workMode === undefined) return workEventContentHashV2(fields);
+  return createHash(B3_CONTENT_HASH_ALGORITHM)
+    .update(JSON.stringify([5, canonicalWorkEventContentV2(fields), workMode]), 'utf8').digest('hex');
+}
+
 export interface CanonicalBreakWorkEventV3Fields {
   readonly id: string;
   readonly organizationId: string;

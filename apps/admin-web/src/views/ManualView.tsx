@@ -1,3 +1,5 @@
+import type {WorkMode} from '@taptime/core';
+import {WorkModeField,workModeLabel} from '../WorkModeField';
 import {businessDay} from '@taptime/core';
 import {PageHeader} from '../PageHeader';
 import {DataTable,EmptyState,Panel,Pill} from '../ui';
@@ -14,6 +16,7 @@ export default function ManualView({state,administration}: {
   readonly state:Extract<AdminWebState,{status:'ready'}>;readonly administration:AdminWebCapability;
 }) {
   const [selected,setSelected]=useState(''),[search,setSearch]=useState('');
+  const [workMode,setWorkMode]=useState<WorkMode|''>('');
   const query=useDebouncedSearch(search);
   useEffect(()=>{void administration.loadWorkTargets?.(query);},[administration,query]);
   useEffect(()=>{
@@ -24,6 +27,7 @@ export default function ManualView({state,administration}: {
   const favorites=query===null?assigned.state.items:[];
   const targets=state.workTargets,calendar=state.calendar;
   const active=calendar?.status==='ready' && calendar.targetMembershipId===null ? calendar.value.activeRecord : null;
+  useEffect(()=>{setWorkMode('');},[active?.timeRecordId,state.membershipId,state.workModeEnabled]);
   const ownReady=calendar?.status==='ready' && calendar.targetMembershipId===null;
   const visibleTargets=targets?.status==='ready' ? targets.value : [];
   const target=combineTargets(visibleTargets,favorites).find(item=>`${item.targetType}:${item.targetId}` === selected);
@@ -38,7 +42,7 @@ export default function ManualView({state,administration}: {
   const records=ownReady?calendar.value.records.filter(record=>(record.startedVia==='manual'||record.details?.origin==='manual')&&businessDay(Date.parse(record.startedAt))>=weekStart.toISOString().slice(0,10)):[];
   return <section className="manual-capture" aria-label="Manuell erfassen">
     <PageHeader organization={state.projection?.organization.name} title="Manuell" refreshDisabled={captureLocked||!!targets?.busy} subtitle="Die Zeit wird als manuell erfasst gekennzeichnet." actions={ownReady?<Pill kind={active?'running':undefined}>{active?'läuft':'Keine Zeit läuft'}</Pill>:undefined} onRefresh={()=>{void administration.refresh?.();void administration.loadWorkTargets?.(query);void administration.loadOwnTime?.(businessDay(Date.now()).slice(0,7));}}/>
-    <RequiredForm className="manual-steps" onSubmit={event=>{event.preventDefault();if(ownReady&&target&&!locked&&!assignedStartLocked&&!active)void administration.captureManual?.(target);}}>
+    <RequiredForm className="manual-steps" onSubmit={event=>{event.preventDefault();if(ownReady&&target&&!locked&&!assignedStartLocked&&!active&&(!state.workModeEnabled||workMode))void administration.captureManual?.(target,...(state.workModeEnabled&&workMode?[workMode] as const:[]));}}>
       <section className="panel manual-choice"><h2>1 · Wofür?</h2>
         <fieldset data-required-choice tabIndex={-1} data-field-error={active||target?'':'Bitte einen Kunden oder ein Projekt wählen.'} disabled={captureLocked||!!active}><legend className="sr-only">Wofür wird die Zeit erfasst?</legend>
           <SearchField value={search} onChange={setSearch} disabled={captureLocked||!!active}/>
@@ -56,11 +60,12 @@ export default function ManualView({state,administration}: {
       </section>
       <section className="panel manual-action"><h2>2 · Starten</h2>
         {!ownReady?calendar?.status==='unavailable'?<p role="status">{calendar.message}</p>:<DelayedSkeleton label="Ihre Zeiten werden geladen"/>:active?<>
-          <strong className="target-name">{active.targetDisplayName}</strong><p>{captureStatus(active)}</p>{active.calendar?<p className="manual-clock">{captureDuration(active.calendar.workDurationSeconds)}</p>:null}
+          <strong className="target-name">{active.targetDisplayName}</strong><p>{captureStatus(active)}</p>{active.details?.workMode !== undefined ? <p>{workModeLabel(active.details.workMode)}</p> : null}{active.calendar?<p className="manual-clock">{captureDuration(active.calendar.workDurationSeconds)}</p>:null}
           <button type="button" className="primary-action" disabled={captureLocked} onClick={()=>void administration.captureManual?.('stop')}>Zeit beenden</button>
           <button type="button" className="secondary" disabled={captureLocked} onClick={()=>void administration.captureManual?.('break')}>{active.breakStartedAt?'Pause beenden':'Pause starten'}</button>
         </>:<>
           {target?<><strong className="target-name">{target.displayName}</strong><time className="manual-clock">{new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',hour:'2-digit',minute:'2-digit'}).format(new Date())}</time><p className="supporting">Start jetzt · als manuell gekennzeichnet</p></>:<EmptyState>Wählen Sie links einen Kunden oder ein Projekt.</EmptyState>}
+          {state.workModeEnabled ? <WorkModeField required value={workMode} disabled={locked} onChange={setWorkMode}/> : null}
           <div className="manual-start-bar"><button className={target?'primary-action':'secondary'} aria-label={target?`Zeit starten · ${target.displayName}`:'Zeit starten'} disabled={locked||assignedStartLocked}>Zeit starten</button></div>
         </>}
       </section>
@@ -68,7 +73,7 @@ export default function ManualView({state,administration}: {
     {state.manual?.busy?<p className="notice" role="status">Bestätigung wird angefordert …</p>:state.manual?.pending?<div className="notice"><button className="text-button" onClick={()=>void administration.captureManual?.('break')}>Bestätigung erneut abrufen</button></div>:null}
     {state.manual?.message?<p className="notice" role="status" aria-live="polite">{state.manual.message}</p>:null}
     <Panel title="Zuletzt manuell" description="Diese Woche">{records.length?<DataTable label="Zuletzt manuell" headers={['Kunde oder Projekt','Beginn','Ende']}>
-      {records.map(record=><tr key={record.timeRecordId}><td>{record.targetDisplayName}</td><td>{new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(record.startedAt))}</td><td>{record.stoppedAt?new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',hour:'2-digit',minute:'2-digit'}).format(new Date(record.stoppedAt)):<Pill kind="running">läuft</Pill>}</td></tr>)}
+      {records.map(record=><tr key={record.timeRecordId}><td>{record.targetDisplayName}{record.details?.workMode !== undefined ? <p>{workModeLabel(record.details.workMode)}</p> : null}</td><td>{new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(record.startedAt))}</td><td>{record.stoppedAt?new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',hour:'2-digit',minute:'2-digit'}).format(new Date(record.stoppedAt)):<Pill kind="running">läuft</Pill>}</td></tr>)}
     </DataTable>:<EmptyState>{weekComplete?'Diese Woche noch keine manuell gestartete Zeit.':'Ihre Zeiten finden Sie unter „Meine Zeiten“.'}</EmptyState>}</Panel>
   </section>;
 }

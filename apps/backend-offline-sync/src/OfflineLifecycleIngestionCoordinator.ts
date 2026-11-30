@@ -10,7 +10,7 @@ import {
   DA5_CONTENT_HASH_VERSION,
   breakWorkEventContentHashV3,
   workEventContentHash,
-  workEventContentHashV2,
+  manualWorkEventContentHash,
 } from '@taptime/backend-schema';
 import {
   BusinessEngine,
@@ -43,6 +43,7 @@ import {
   OFFLINE_CLOCK_TOLERANCE_MILLISECONDS,
   OFFLINE_PROVENANCE_VERSION,
   OFFLINE_PROVENANCE_VERSION_V2,
+  isOfflineLifecycleEventCommandV4, isRestoreEvidenceCommandV2, encodeRestoreEvidenceV2,
   OFFLINE_PROVENANCE_VERSION_V3,
   isCanonicalOfflineUuid,
   isOfflineBase64Url32Bytes,
@@ -52,6 +53,7 @@ import {
   type OfflineLifecycleEventCommand,
   type OfflineLifecycleEventCommandV2,
   type OfflineLifecycleEventCommandV3,
+  type OfflineLifecycleEventCommandV4,
   type OfflineLifecycleEventResult,
   type OfflineLifecycleEventResultV4,
   type OfflineReviewReason,
@@ -73,7 +75,7 @@ const OFFLINE_ENGINE_VERSION = 'taptime-core-0.1.0-offline-v1';
 const ENGINE_ESCALATION_REVIEW_REASON = 'business_engine_escalation' as const;
 type OfflineCommand = OfflineLifecycleEventCommand
   | OfflineLifecycleEventCommandV2
-  | OfflineLifecycleEventCommandV3;
+  | OfflineLifecycleEventCommandV3 | OfflineLifecycleEventCommandV4;
 type LogicalDurableResult = Extract<OfflineLifecycleEventResult, {
   readonly status: 'synchronized' | 'review_pending';
 }>;
@@ -300,13 +302,13 @@ export class OfflineLifecycleIngestionCoordinator implements OfflineLifecycleIng
     return result;
   }
 
-  async recover(request: { readonly accessToken: string; readonly command: RestoreEvidenceCommandV1 }): Promise<RestoreEvidenceResultV1> {
-    if (!isRestoreEvidenceCommandV1(request.command)) throw new TypeError('Invalid recovery evidence');
+  async recover(request: { readonly accessToken: string; readonly command: RestoreEvidenceCommandV1 | import('@taptime/offline-sync-contract').RestoreEvidenceCommandV2 }): Promise<RestoreEvidenceResultV1> {
+    if (!isRestoreEvidenceCommandV1(request.command) && !isRestoreEvidenceCommandV2(request.command)) throw new TypeError('Invalid recovery evidence');
     return this.process({ accessToken: request.accessToken, command: request.command.evidence }, {}, request.command);
   }
 
   private async process(request: AuthenticatedOfflineLifecycleEventCommand,
-    controls: OfflineLifecycleIngestionControls, recovery?: RestoreEvidenceCommandV1): Promise<RestoreEvidenceResultV1> {
+    controls: OfflineLifecycleIngestionControls, recovery?: RestoreEvidenceCommandV1 | import('@taptime/offline-sync-contract').RestoreEvidenceCommandV2): Promise<RestoreEvidenceResultV1> {
     validateCommand(request.command);
     const verification = await this.accessTokenVerifier.verify(request.accessToken);
     if (verification.status === 'rejected') {
@@ -361,8 +363,8 @@ export class OfflineLifecycleIngestionCoordinator implements OfflineLifecycleIng
       if (recovery) {
         const response = await query<{ value: Exclude<RestoreEvidenceResultV1, RestoreEvidenceReceiptV1>
           | Omit<RestoreEvidenceReceiptV1, 'archiveStatus'> | { status: 'normal' } }>(client,
-          'SELECT taptime_server.receive_restore_evidence_v1($1::jsonb,$2,$3::bytea,$4) AS value',
-          [JSON.stringify(recovery),requestHash,bindingDigest,createHash('sha256').update(encodeRestoreEvidenceV1(recovery)).digest('hex')]);
+          `SELECT taptime_server.receive_restore_evidence_v${recovery.contractVersion}($1::jsonb,$2,$3::bytea,$4) AS value`,
+          [JSON.stringify(recovery),requestHash,bindingDigest,createHash('sha256').update(recovery.contractVersion === 2 ? encodeRestoreEvidenceV2(recovery) : encodeRestoreEvidenceV1(recovery)).digest('hex')]);
         const value = response.rows[0]?.value;
         if (!value) throw new Error('Missing recovery result');
         if (value.status !== 'normal') {
@@ -465,7 +467,7 @@ export class OfflineLifecycleIngestionCoordinator implements OfflineLifecycleIng
       const lease = leaseItem.rows[0];
       if (
         lease === undefined
-        || lease.lease_schema_version !== request.command.provenanceVersion
+        || lease.lease_schema_version !== (request.command.provenanceVersion === 4 ? 3 : request.command.provenanceVersion)
         || lease.subject_type !== commandSubject(request.command)
         || lease.target_type !== commandTargetType(request.command)
         || lease.target_customer_id !== commandTargetId(request.command)
@@ -715,6 +717,7 @@ function validateCommand(
       command.provenanceVersion !== OFFLINE_PROVENANCE_VERSION
       && command.provenanceVersion !== OFFLINE_PROVENANCE_VERSION_V2
       && command.provenanceVersion !== OFFLINE_PROVENANCE_VERSION_V3
+      && !isOfflineLifecycleEventCommandV4(command)
     )
     || command.clock.clockProofVersion !== OFFLINE_CLOCK_PROOF_VERSION
     || (
@@ -901,7 +904,7 @@ function workTarget(
 
 function workEventHashForVersion(
   event: WorkEvent,
-  provenanceVersion: 1 | 2 | 3,
+  provenanceVersion: 1 | 2 | 3 | 4,
 ): string {
   if (provenanceVersion === 1) {
     if (
@@ -939,7 +942,7 @@ function workEventHashForVersion(
       nfcTagId: nfcTagId ?? null,
     });
   }
-  return workEventContentHashV2({
+  return manualWorkEventContentHash({
     id: event.id,
     organizationId: event.organizationId,
     targetType: event.target.targetType,
@@ -949,7 +952,7 @@ function workEventHashForVersion(
     triggerType: manual ? 'manual' : 'nfc',
     assignmentId: assignmentId ?? null,
     nfcTagId: nfcTagId ?? null,
-  });
+  }, 'workMode' in event ? event.workMode : undefined);
 }
 
 function automaticReviewReason(input: {
@@ -1088,7 +1091,8 @@ function authoritativeWorkEvent(
   const workBase = { ...base, subject: { type: 'work' as const },
     target: workTarget(lease.target_type, lease.target_customer_id) };
   if (lease.item_type === 'manual_target') {
-    return { ...workBase, trigger: { type: 'manual' } };
+    return { ...workBase, trigger: { type: 'manual' },
+      ...(command.provenanceVersion === 4 && command.workEvent.workMode ? {workMode: command.workEvent.workMode} : {}) };
   }
   if (lease.assignment_id === null || lease.nfc_tag_id === null) {
     throw new Error('NFC lease item is incomplete');
@@ -1361,9 +1365,9 @@ async function persistWorkEvent(
     `INSERT INTO taptime_server.work_events (
        id, organization_id, assignment_id, nfc_tag_id, target_type, target_customer_id,
        triggered_by_user_id, occurred_at, content_hash, content_hash_algorithm,
-       content_hash_version, trigger_type, subject_type
+       content_hash_version, trigger_type, subject_type, work_mode
      ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6::uuid, $7::uuid,
-       $8::timestamptz, $9, $10, $11, $12, $13)
+       $8::timestamptz, $9, $10, $11, $12, $13, $14)
      ON CONFLICT DO NOTHING`,
     [
       event.id,
@@ -1376,12 +1380,13 @@ async function persistWorkEvent(
       event.occurredAt,
       contentHash,
       B3_CONTENT_HASH_ALGORITHM,
-      isBreakWorkEvent(event) ? 3
+      'workMode' in event && event.workMode ? 5 : isBreakWorkEvent(event) ? 3
         : event.trigger?.type === 'manual' || event.target.targetType !== 'customer'
           ? DA5_CONTENT_HASH_VERSION
           : B3_CONTENT_HASH_VERSION,
       event.trigger?.type ?? 'nfc',
       isBreakWorkEvent(event) ? 'break' : 'work',
+      'workMode' in event ? event.workMode : null,
     ],
   );
   if (result.rowCount !== 1) throw new Error('Offline WorkEvent conflict');
@@ -1397,9 +1402,9 @@ async function persistTimeEntryMutation(
       client,
       `INSERT INTO taptime_server.time_entries (
          id, organization_id, user_id, target_type, target_customer_id, status,
-         start_work_event_id, started_at, started_via
+         start_work_event_id, started_at, started_via, work_mode
        ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::uuid, 'started',
-         $6::uuid, $7::timestamptz, $8)`,
+         $6::uuid, $7::timestamptz, $8, $9)`,
       [
         entry.id,
         entry.organizationId,
@@ -1409,6 +1414,7 @@ async function persistTimeEntryMutation(
         entry.workEventId,
         entry.startedAt,
         entry.startedVia ?? 'nfc',
+        entry.workMode ?? null,
       ],
     );
   } else if (decision.status === 'time_entry_stopped') {
@@ -1722,6 +1728,7 @@ function offlineEventRequestHash(
     new Date(command.workEvent.occurredAt).toISOString(),
     command.receipt.id,
     command.receipt.attemptNumber,
+    ...(command.provenanceVersion === 4 ? [command.workEvent.workMode ?? null] : []),
   ]), 'utf8').digest('hex');
 }
 

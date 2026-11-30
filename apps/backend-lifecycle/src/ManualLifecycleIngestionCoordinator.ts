@@ -6,7 +6,7 @@ import {
   DA5_CONTENT_HASH_VERSION,
   T012_CONTENT_HASH_VERSION,
   breakWorkEventContentHashV3,
-  workEventContentHashV2,
+  manualWorkEventContentHash,
 } from '@taptime/backend-schema';
 import {
   BusinessEngine,
@@ -254,7 +254,7 @@ export class ManualLifecycleIngestionCoordinator {
       );
       const occurredAt = occurredAtResult.rows[0]!.occurred_at.toISOString();
       const canonicalCommand = isBreakCommand(command) ? command : {
-        ...command, workEvent: { id: command.workEvent.id, target: targetFromRow(target!) },
+        ...command, workEvent: { ...command.workEvent, target: targetFromRow(target!) },
       };
       const { event, decision } = await applyManualLifecycleEvent(
         client, actor, canonicalCommand, this.engine, occurredAt,
@@ -327,6 +327,7 @@ export async function applyManualLifecycleEvent(
         ...base,
         subject: { type: 'work' },
         target: command.workEvent.target,
+        ...(command.workEvent.workMode === undefined ? {} : {workMode: command.workEvent.workMode}),
       };
   const contentHash = isBreakWorkEvent(event)
     ? breakWorkEventContentHashV3({
@@ -338,7 +339,7 @@ export async function applyManualLifecycleEvent(
         assignmentId: null,
         nfcTagId: null,
       })
-    : workEventContentHashV2({
+    : manualWorkEventContentHash({
         id: event.id,
         organizationId: event.organizationId,
         targetType: event.target.targetType,
@@ -348,7 +349,7 @@ export async function applyManualLifecycleEvent(
         triggerType: 'manual',
         assignmentId: null,
         nfcTagId: null,
-      });
+      }, event.workMode);
 
   const active = await findActiveEntry(client, actor);
   const activeBreak = await findActiveBreak(client, actor, active);
@@ -466,7 +467,7 @@ async function exactReplay(
         assignmentId: null,
         nfcTagId: null,
       })
-    : workEventContentHashV2({
+    : manualWorkEventContentHash({
         id: command.workEvent.id,
         organizationId: actor.organization_id,
         targetType: command.workEvent.target.targetType,
@@ -476,7 +477,7 @@ async function exactReplay(
         triggerType: 'manual',
         assignmentId: null,
         nfcTagId: null,
-      });
+      }, command.workEvent.workMode);
   if (
     existing.trigger_type !== 'manual'
     || existing.triggered_by_user_id !== actor.user_id
@@ -680,9 +681,9 @@ async function insertEvent(
     `INSERT INTO taptime_server.work_events (
        id, organization_id, assignment_id, nfc_tag_id, target_type, target_customer_id,
        triggered_by_user_id, occurred_at, content_hash, content_hash_algorithm,
-       content_hash_version, trigger_type, subject_type${lockScreenAction === undefined ? '' : ', lock_screen_action'}
+       content_hash_version, trigger_type, subject_type, work_mode${lockScreenAction === undefined ? '' : ', lock_screen_action'}
      ) VALUES ($1::uuid, $2::uuid, NULL, NULL, $3, $4::uuid, $5::uuid,
-       $6::timestamptz, $7, $8, $9, 'manual', $10${lockScreenAction === undefined ? '' : ', $11'})
+       $6::timestamptz, $7, $8, $9, 'manual', $10, $11${lockScreenAction === undefined ? '' : ', $12'})
      ON CONFLICT DO NOTHING`,
     [
       event.id,
@@ -693,8 +694,9 @@ async function insertEvent(
       event.occurredAt,
       contentHash,
       B3_CONTENT_HASH_ALGORITHM,
-      isBreakWorkEvent(event) ? T012_CONTENT_HASH_VERSION : DA5_CONTENT_HASH_VERSION,
+      isBreakWorkEvent(event) ? T012_CONTENT_HASH_VERSION : event.workMode ? 5 : DA5_CONTENT_HASH_VERSION,
       isBreakWorkEvent(event) ? 'break' : 'work',
+      isBreakWorkEvent(event) ? null : event.workMode ?? null,
       ...(lockScreenAction === undefined ? [] : [lockScreenAction]),
     ],
   );
@@ -710,9 +712,9 @@ async function persistTimeEntry(
     await client.query(
       `INSERT INTO taptime_server.time_entries (
          id, organization_id, user_id, target_type, target_customer_id, status,
-         start_work_event_id, started_at, started_via
+         start_work_event_id, started_at, started_via, work_mode
        ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::uuid, 'started',
-         $6::uuid, $7::timestamptz, 'manual')`,
+         $6::uuid, $7::timestamptz, 'manual', $8)`,
       [
         entry.id,
         entry.organizationId,
@@ -721,6 +723,7 @@ async function persistTimeEntry(
         entry.target.targetId,
         entry.workEventId,
         entry.startedAt,
+        entry.workMode ?? null,
       ],
     );
   } else if (decision.status === 'time_entry_stopped') {

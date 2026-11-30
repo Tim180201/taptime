@@ -107,6 +107,14 @@ export function validateTimeRecordCorrectionRequest(
   }));
 }
 
+export function validateTimeRecordCorrectionRequestV2(value: unknown): ValidationResult<TimeRecordCorrectionRequest & {readonly workMode?: 'onsite'|'online'}> {
+  if (typeof value !== 'object' || value === null || !('workMode' in value)) return validateTimeRecordCorrectionRequest(value);
+  const {workMode, ...base} = value;
+  if (workMode !== 'onsite' && workMode !== 'online') return invalid();
+  const parsed = validateTimeRecordCorrectionRequest(base);
+  if (parsed.status !== 'valid' || !isValidTimeReviewReason(parsed.request.reason)) return invalid();
+  return valid({...parsed.request, workMode});
+}
 export function validateReviewItemQueryRequest(
   value: unknown,
 ): ValidationResult<ReviewItemQueryRequest> {

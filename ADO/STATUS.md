@@ -18,8 +18,8 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
   Lokales Schema 8: keine ältere App darüber installieren.
 - **Aufgabe:** T-144 und T-055a bis d sind auf main (Migrationen 069 bis 071, lokales Schema 9 in der App), zuletzt
-  `3ce835a`. Jetzt T-148a (online / vor Ort: Server, Web, Export; Brief in TASK). Der gemeinsame Deploy kommt nach
-  T-147 (D-166); die Messung zu T-144 vorher und nachher macht der PO.
+  `3ce835a`. T-148a ist auf main (online / vor Ort: Server, Web, Export; Migration 072). Jetzt T-148b (App), der Brief
+  folgt vom TL. Der gemeinsame Deploy kommt nach T-147 (D-166); die Messung zu T-144 vorher und nachher macht der PO.
 - **CI:** läuft seit dem 29.11. fest auf `ubuntu-24.04`, wie der Server. `ubuntu-latest` ist jetzt Ubuntu 26.04; dessen
   `timeout` bricht die Frist der Retention (T-153, BEKANNTE).
 - **frogs:** Der Pilot ist zugesagt (CEO, Ende November). Wünsche: nur zugeordnete Schüler, Gruppenstunden, online und
@@ -27,7 +27,7 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Weg zum Pilot
 
-T-148a → T-148b (App) → T-149 (White Label, D-165) → T-147 (eigene Zeiten, D-163) → ein Deploy mit T-144, T-055,
+T-148b (App) → T-149 (White Label, D-165) → T-147 (eigene Zeiten, D-163) → ein Deploy mit T-144, T-055,
 T-148, T-149 und T-147, danach die App-Builds (Reihenfolge in DEPLOY.md) → T-150 (strenge Zuordnung) → T-151
 (Gruppenstunden, Entwurf zuerst) → T-152 (Monatsabschluss) → T-123b (Lohnformat) → T-146 und restliche Geräteabnahme →
 Pilot (D-152). Ziel des TL: 1. März 2027, Start an einem Monatsersten.

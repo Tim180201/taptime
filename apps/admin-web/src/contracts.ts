@@ -1,3 +1,4 @@
+import type {WorkMode} from '@taptime/core';
 import type { RecoveryReview, RestoreReference } from '@taptime/time-review-contract';
 import type { MembershipPayroll, PayrollSettings } from '@taptime/administration-contract/payroll';
 import type { ReviewDay } from '@taptime/time-review-contract';
@@ -144,6 +145,7 @@ export interface TimeCorrectionIntent {
   readonly reason: string | null;
 }
 export interface ReviewAdjudicationIntent {
+  readonly workMode?: WorkMode;
   readonly commandId: string;
   readonly reviewItem: SafeReviewItem;
   readonly resolution: 'no_time_record_change' | 'adjust_existing_time_record'
@@ -192,6 +194,7 @@ export type AdminWebState =
       readonly workTargets?: RemoteValue<readonly SafeWorkTarget[]> & {readonly search?:string|null;readonly nextCursor?:string|null;readonly busy?:boolean;readonly failed?:boolean};
       readonly manual?: { readonly busy: boolean; readonly pending: boolean; readonly message: string | null; };
       readonly managedPeople?: ManagedPeopleState;
+      readonly workModeEnabled?: boolean;
       readonly locationsEnabled: boolean;
       readonly availableSections: readonly AdministrationSection[];
       readonly managementScope: AdministrationManagementScope;
@@ -234,7 +237,7 @@ export interface AdminWebCapability extends ClientSearchCapability, QuotaAlertsC
   readonly saveTimeEdit?: (input: TimeEditInput) => Promise<TimeEditResult>;
   readonly loadOwnTime?: (month: string) => Promise<void>;
   readonly loadWorkTargets?: (search?:string|null,append?:boolean) => Promise<void>;
-  readonly captureManual?: (target: SafeWorkTarget | 'break' | 'stop') => Promise<void>;
+  readonly captureManual?: (target: SafeWorkTarget | 'break' | 'stop', workMode?: WorkMode) => Promise<void>;
   readonly refreshManagedPeople?: (isRunning?: boolean | null, append?: boolean, month?: string,search?:string|null) => Promise<void>;
   readonly loadPersonTime?: (targetMembershipId: string, month: string) => Promise<void>;
   getState(): AdminWebState;
@@ -279,7 +282,7 @@ export interface AdminWebCapability extends ClientSearchCapability, QuotaAlertsC
     timeRecordId: string | null,
     startedAt: string | null,
     stoppedAt: string | null,
-    reason: string,
+    reason: string, workMode?: WorkMode,
   ): void;
   cancelAdjudication(): void;
   confirmAdjudication(): Promise<void>;

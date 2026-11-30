@@ -5,7 +5,7 @@ import { isManagedActiveSummary, isManagedActiveSummaryV2, isManagedActiveSummar
   type ManagedPersonTimeRequest } from '@taptime/administration-contract/managed-people';
 import { isCalendarTimeResponse, isDetailedTimeResponse, validateOwnTimeResponse, type MobileOwnTimeQueryResponse } from '@taptime/mobile-work-contract';
 
-export type ManagedPersonTimeCommand = ManagedPersonTimeRequest & { readonly accessToken: string; readonly includeTimeDetails?: boolean; readonly includeCalendarBreaks?: boolean };
+export type ManagedPersonTimeCommand = ManagedPersonTimeRequest & { readonly accessToken: string; readonly includeWorkMode?: boolean; readonly includeTimeDetails?: boolean; readonly includeCalendarBreaks?: boolean };
 export type ManagedActiveSummaryCommand = ManagedActiveSummaryRequest & { readonly accessToken: string; readonly includeDeparted?: boolean; readonly includeMonthHours?: boolean; readonly includePackageUsage?: boolean; readonly includeSelectedMonth?: boolean; readonly fromInclusive?: string; readonly toExclusive?: string };
 export type ManagedReadResult<T> = { readonly status: 'succeeded'; readonly value: T }
   | { readonly status: 'forbidden' | 'unauthorized' | 'invalid_request' };
@@ -61,7 +61,7 @@ export async function readManagedPerson(client: PoolClient, command: ManagedPers
   // Both STABLE readers share this statement's snapshot even under READ COMMITTED.
   // Never attach a newer correction version to older times.
   const result=await client.query(archive ? `WITH page AS MATERIALIZED (
-      SELECT * FROM taptime_server.read_managed_person_time_v2($1,$2,$3,$4,$5,$6) WITH ORDINALITY
+      SELECT * FROM taptime_server.read_managed_person_time_v${command.includeWorkMode ? 3 : 2}($1,$2,$3,$4,$5,$6) WITH ORDINALITY
     ), history AS MATERIALIZED (
       SELECT * FROM taptime_server.read_lock_screen_history_v1(ARRAY(SELECT time_record_id FROM page WHERE time_record_id IS NOT NULL))
     ) SELECT page.*,history.events AS lock_screen_actions FROM page LEFT JOIN history USING(time_record_id) ORDER BY page.ordinality` : command.includeTimeDetails ? `
@@ -91,7 +91,7 @@ export async function readManagedPerson(client: PoolClient, command: ManagedPers
   const value={activeRecord:active[0]?detailed(active[0]):null,records:page.map(detailed),
     windowStartedAt:timestamp(first.window_started_at),windowEndedAt:timestamp(first.window_ended_at),
     nextCursor:history.length>command.limit && last ? `${timePrefix(command)}/${timestamp(last.started_at)}/${last.time_record_id}`:null};
-  if (!(withCalendar ? isCalendarTimeResponse(value) : withDetails ? isDetailedTimeResponse(value) : validateOwnTimeResponse(value))) throw new Error('Invalid managed time response');
+  if (!(withCalendar ? isCalendarTimeResponse(value, command.includeWorkMode) : withDetails ? isDetailedTimeResponse(value) : validateOwnTimeResponse(value))) throw new Error('Invalid managed time response');
   if (archive && typeof first.can_manage_time !== 'boolean') throw new Error('Missing managed time authority');
   return {status:'succeeded',value: archive ? {...value,canManageTime:first.can_manage_time} : value};
 }

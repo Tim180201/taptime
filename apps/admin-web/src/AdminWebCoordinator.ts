@@ -1,3 +1,4 @@
+import type {WorkMode} from '@taptime/core';
 import type { RestoreReviewResolution } from '@taptime/time-review-contract';
 import { isPersonnelNumber, isWorkWageType, type MembershipPayroll, type PayrollSettings } from '@taptime/administration-contract/payroll';
 import type { PayrollReadResult } from './contracts';
@@ -16,7 +17,7 @@ import { normalizeCustomerNameV1 } from '@taptime/administration-contract/names'
 import {isVoidTimeRequest,loadVoidedTimePages,type VoidedTimeSelection} from '@taptime/mobile-work-contract';
 import type { Notice, MembershipNameResult, RenameMembershipResult } from './contracts';
 import type { TimeEditInput,TimeEditResult } from './timeEditing';
-import { isAdministrationStopRequest, isAdministrationStopResult, isBackfillTimeRequest,isCommentTimeRequest } from '@taptime/mobile-work-contract';
+import { isAdministrationStopRequest, isAdministrationStopResult, isBackfillTimeRequestV2,isCommentTimeRequest } from '@taptime/mobile-work-contract';
 import type { ManualBreakLifecycleRequest,ManualLifecycleRequest,MobileOwnTimeQueryResponse,SafeWorkTarget } from '@taptime/mobile-work-contract';
 import { TIME_ENTRY_EXPORT_MAXIMUM_RANGE_MILLISECONDS } from '@taptime/time-entry-export-contract';
 import { isValidTimeReviewReason, isOptionalTimeRecordReason, isTimeReviewRole } from '@taptime/time-review-contract';
@@ -189,6 +190,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
     if(input.kind!=='backfill' && ![...calendar.value.records,...(calendar.value.activeRecord?[calendar.value.activeRecord]:[])]
       .some(r=>r.timeRecordId===input.record.timeRecordId)) return {status:'authority_rejected'};
     if(input.kind==='correct' && (input.record.status!=='stopped' || !input.record.details)) return {status:'not_adjustable'};
+    if(input.kind==='backfill' && session.workModeEnabled && !input.workMode) return {status:'invalid_request'};
     if(input.kind==='correct' && !isOptionalTimeRecordReason(input.reason)) return {status:'invalid_request'};
     if(input.kind==='stop' && (input.record.status!=='started' || !input.record.details || (session.role==='administrator' && input.targetMembershipId===session.membershipId))) return {status:'not_adjustable'};
     const key=JSON.stringify(input);
@@ -225,15 +227,15 @@ export class AdminWebCoordinator implements AdminWebCapability {
       } else if(input.kind==='correct') {
         const record:SafeTimeRecord={...input.record,employeeDisplayName:'',...input.record.details!};
         const result=await this.auth.withAccessToken(token=>this.api.correctTimeRecord(token,session.membershipId,
-          commandId,record,input.startedAt,input.stoppedAt,input.reason));
+          commandId,record,input.startedAt,input.stoppedAt,input.reason,...(input.workMode ? [input.workMode] as const : [])));
         if(result?.status==='succeeded') outcome={status:'committed',timeRecordId:input.record.timeRecordId,idempotentRetry:false};
         else if(result===null || result.status==='rejected') outcome={status:'authority_rejected'};
         else if(result.status==='conflict') outcome={status:result.code==='reason_required'?'reason_required':result.code==='invalid_interval'?'invalid_interval':result.code==='after_departure'?'after_departure':result.code==='not_adjustable'?'not_adjustable':result.code==='command_id_conflict'?'command_id_conflict':'conflict'};
       } else {
         const request=input.kind==='backfill'?{expectedMembershipId:session.membershipId,commandId,targetMembershipId:input.targetMembershipId,
-          targetType:input.target.targetType,targetId:input.target.targetId,startedAt:input.startedAt,stoppedAt:input.stoppedAt,reason:input.reason,comment:input.comment}
+          ...(input.workMode ? {workMode:input.workMode} : {}),targetType:input.target.targetType,targetId:input.target.targetId,startedAt:input.startedAt,stoppedAt:input.stoppedAt,reason:input.reason,comment:input.comment}
           :{expectedMembershipId:session.membershipId,commandId,timeRecordId:input.record.timeRecordId,comment:input.comment};
-        if(!(input.kind==='backfill'?isBackfillTimeRequest(request):isCommentTimeRequest(request))) outcome={status:'invalid_request'};
+        if(!(input.kind==='backfill'?isBackfillTimeRequestV2(request):isCommentTimeRequest(request))) outcome={status:'invalid_request'};
         else {
           const result=await this.auth.withAccessToken(token=>this.api.supplementTime?.(token,input.kind as 'backfill'|'comment',request)??Promise.resolve({status:'unreachable' as const}));
           if(result?.status==='succeeded') outcome=result.value;
@@ -484,7 +486,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
     this.setState({...this.state,workTargets:append&&previous?{...previous,busy:false,failed:true}:{status:'unavailable',value:null,search,busy:false,failed:true,message:'Die Arbeitsziele konnten nicht geladen werden.'}});
   }
 
-  async captureManual(target: SafeWorkTarget | 'break' | 'stop'): Promise<void> {
+  async captureManual(target: SafeWorkTarget | 'break' | 'stop', workMode?: WorkMode): Promise<void> {
     const current=this.state,session=this.session;
     if (current.status !== 'ready' || session === null || !session.availableSections.includes('manual_capture') || current.manual?.busy) return;
     const generation=this.generation;
@@ -493,6 +495,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
       const before=current.calendar?.status==='ready' && current.calendar.targetMembershipId===null ? current.calendar.value : undefined;
       const active=before?.activeRecord;
       let followup:SafeWorkTarget|undefined;
+      if (session.workModeEnabled && typeof target !== 'string' && !workMode) return;
       if (target==='stop') {
         if(!active?.targetId)return;
         const activeTarget:SafeWorkTarget={targetType:active.targetType,targetId:active.targetId,displayName:active.targetDisplayName};
@@ -502,7 +505,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
         const selectedTarget=target;
         if(current.workTargets?.status !== 'ready' || current.workTargets.busy || current.workTargets.failed || ![...current.workTargets.value,...(current.workTargets.search==null&&this.assignedTargets?.session===session?this.assignedTargets.targets:[])].some(item=>item.targetId===selectedTarget.targetId && item.targetType===selectedTarget.targetType))return;
       }
-      pending={generation,request:this.manualRequest(session.membershipId,target),before,followup};this.pendingManual=pending;
+      pending={generation,request:this.manualRequest(session.membershipId,target,workMode),before,followup};this.pendingManual=pending;
     }
     this.setState({...current,manual:{busy:true,pending:true,message:'Die Bestätigung wird vom Server angefordert.'}});
     let result=await this.safeSectionRead(()=>this.auth.withAccessToken(token=>this.api.manualLifecycle?.(token,pending!.request)
@@ -531,10 +534,10 @@ export class AdminWebCoordinator implements AdminWebCapability {
     this.setState({...this.state,manual:{busy:false,pending:stillPending,message}});
   }
 
-  private manualRequest(membershipId:string,target:SafeWorkTarget|'break'):ManualLifecycleRequest|ManualBreakLifecycleRequest {
+  private manualRequest(membershipId:string,target:SafeWorkTarget|'break',workMode?:WorkMode):ManualLifecycleRequest|ManualBreakLifecycleRequest {
     const receipt={id:crypto.randomUUID(),attemptNumber:1 as const},id=crypto.randomUUID();
     return target==='break' ? {expectedMembershipId:membershipId,workEvent:{id,subject:{type:'break'}},receipt}
-      : {expectedMembershipId:membershipId,workEvent:{id,target:{targetType:target.targetType,targetId:target.targetId}},receipt};
+      : {expectedMembershipId:membershipId,workEvent:{id,...(workMode ? {workMode} : {}),target:{targetType:target.targetType,targetId:target.targetId}},receipt};
   }
 
   async loadPersonTime(targetMembershipId: string, month: string): Promise<void> {
@@ -1363,7 +1366,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
     this.session = session.value;
     const current = this.state;
     if (current.status !== 'ready') return;
-    this.setState({ ...current, locationsEnabled: session.value.locationsEnabled,
+    this.setState({ ...current, locationsEnabled: session.value.locationsEnabled, workModeEnabled: session.value.workModeEnabled,
       managementScope: session.value.managementScope,
       availableSections: session.value.availableSections });
     await this.refreshLocationSetup();
@@ -2029,7 +2032,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
         await this.rejectOutsideAuthentication(generation, 'Ihre Berechtigung wurde nicht bestätigt. Melden Sie sich erneut an.'); return {};
       }
       if (result.status !== 'succeeded') break;
-      const page = parseReviewDaysResponse(result.value, request);
+      const page = parseReviewDaysResponse(result.value, request, true);
       if (!page || page.nextCursor !== null && seen.has(page.nextCursor)) break;
       let valid = true;
       for (const day of page.days) {
@@ -2145,7 +2148,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
     timeRecordId: string | null,
     startedAt: string | null,
     stoppedAt: string | null,
-    reason: string,
+    reason: string, workMode?: WorkMode,
   ): void {
     const current = this.state;
     if (current.status !== 'ready' || current.timeReviewBusy || !isTimeReviewRole(current.role) || !current.availableSections.includes('review_items')) return;
@@ -2156,6 +2159,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
         text: 'Dieser Prüffall kann nur mit einer Begründung ohne Arbeitszeitänderung geschlossen werden.'}});
       return;
     }
+    if (current.workModeEnabled && reviewItem?.recovery && resolution==='create_recovered_time_record' && !workMode) return;
     const selection = current.reviewCorrectionRecords;
     const record = timeRecordId === null || selection?.reviewItemId !== reviewItemId
       || selection.targetMembershipId !== reviewItem?.employeeMembershipId || selection.status !== 'ready'
@@ -2175,7 +2179,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
       && record?.status === 'stopped' && record.stoppedAt !== null
       && startedAt !== null && stoppedAt !== null
       && isClosedInterval(startedAt, stoppedAt, this.now())
-      && (record.startedAt !== startedAt || record.stoppedAt !== stoppedAt);
+      && (record.startedAt !== startedAt || record.stoppedAt !== stoppedAt || !!workMode);
     if (reviewItem === undefined || !isValidTimeReviewReason(reason)
       || (!noChangeIsValid && !recoveredIsValid && !adjustmentIsValid)) {
       this.setState({ ...current, adjudicationIntent: null, notice: { kind: 'error', text: 'Die Entscheidung wurde nicht gespeichert, weil Angaben fehlen oder veraltet sind. Prüfen Sie die erhaltenen Eingaben und versuchen Sie es erneut.' } });
@@ -2187,7 +2191,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
       reassignmentIntent: null,
       correctionIntent: null,
       adjudicationIntent: Object.freeze({
-        commandId: crypto.randomUUID(), reviewItem, resolution,
+        commandId: crypto.randomUUID(), reviewItem, resolution, ...(workMode ? {workMode} : {}),
         timeRecord: record, startedAt, stoppedAt, reason,
       }),
       notice: null,
@@ -2284,7 +2288,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
     let result;
     try {
       result = await this.auth.withAccessToken((token) => this.api.exportTimeEntries(
-        token, membershipId, current.timeWindow.fromInclusive, current.timeWindow.toExclusive, ...(version===3?[]:[version] as const),
+        token, membershipId, current.timeWindow.fromInclusive, current.timeWindow.toExclusive, ...(version===3?[]:[current.workModeEnabled ? (version === 4 ? 6 : 7) : version] as const),
       ));
     } catch {
       result = { status: 'unreachable' as const };
@@ -2848,6 +2852,7 @@ function readyState(
     role: session.role,
     membershipId: session.membershipId,
     locationsEnabled: session.locationsEnabled,
+    workModeEnabled: session.workModeEnabled,
     availableSections: session.availableSections,
     managementScope: session.managementScope,
     selectedLocation,
@@ -3263,12 +3268,13 @@ function buildResolution(intent: ReviewAdjudicationIntent): RestoreReviewResolut
   if (intent.startedAt === null || intent.stoppedAt === null) return null;
   if (intent.resolution === 'create_recovered_time_record') {
     return Object.freeze({
-      type: intent.resolution, startedAt: intent.startedAt, stoppedAt: intent.stoppedAt,
+      type: intent.resolution, ...(intent.workMode ? {workMode:intent.workMode} : {}), startedAt: intent.startedAt, stoppedAt: intent.stoppedAt,
     });
   }
   if (intent.timeRecord === null) return null;
   return Object.freeze({
     type: intent.resolution,
+    ...(intent.workMode ? {workMode:intent.workMode} : {}),
     timeRecordId: intent.timeRecord.timeRecordId,
     expectedBaseRowVersion: intent.timeRecord.baseRowVersion,
     expectedRevisionNumber: intent.timeRecord.effectiveRevisionNumber,

@@ -27,7 +27,7 @@ const organization = {
   name: "Werkstatt",
   status: "active",
   created_at: "2026-09-01T10:00:00Z",
-  row_version: 3,
+  row_version: 3, work_mode_enabled: false,
   administrators: 1,
   location_managers: 0,
   employees: 8,

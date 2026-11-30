@@ -9,7 +9,7 @@ export interface CustomerHoursRequest {
   readonly toExclusive: string;
 }
 interface Duration { readonly workDurationSeconds: number; readonly running: boolean }
-export interface CustomerDay extends Duration { readonly date: string }
+export interface CustomerDay extends Duration { readonly workModes?: readonly (import('@taptime/core').WorkMode | null)[]; readonly date: string }
 export interface CustomerPerson extends Duration { readonly membershipId: string; readonly displayName: string }
 interface Customer extends Duration { readonly customerId: string; readonly displayName: string; readonly active: boolean }
 export type CustomerHoursResponse = {

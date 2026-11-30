@@ -1,12 +1,21 @@
-import type { OfflineLifecycleEventCommand, OfflineLifecycleEventCommandV2, OfflineLifecycleEventCommandV3,
+import type { OfflineLifecycleEventCommand, OfflineLifecycleEventCommandV2, OfflineLifecycleEventCommandV3, OfflineLifecycleEventCommandV4,
   OfflineLifecycleEventResultV4 } from './types.js';
-import { isCanonicalOfflineUuid, isOfflineLifecycleEventCommandV2, isOfflineLifecycleEventCommandV3 } from './validation.js';
+import { isCanonicalOfflineUuid, isOfflineLifecycleEventCommandV2, isOfflineLifecycleEventCommandV3, isOfflineLifecycleEventCommandV4 } from './validation.js';
 
 export interface RestoreEvidenceCommandV1 {
   readonly contractVersion: 1;
   readonly operationId: string;
   readonly localState: 'confirmed' | 'pending';
   readonly evidence: OfflineLifecycleEventCommand | OfflineLifecycleEventCommandV2 | OfflineLifecycleEventCommandV3;
+}
+export interface RestoreEvidenceCommandV2 extends Omit<RestoreEvidenceCommandV1, 'contractVersion'|'evidence'> {
+  readonly contractVersion: 2;
+  readonly evidence: OfflineLifecycleEventCommandV4;
+}
+export function isRestoreEvidenceCommandV2(value: unknown): value is RestoreEvidenceCommandV2 {
+  return fields(value,['contractVersion','operationId','localState','evidence']) && value.contractVersion === 2
+    && isCanonicalOfflineUuid(value.operationId) && (value.localState === 'pending' || value.localState === 'confirmed')
+    && isOfflineLifecycleEventCommandV4(value.evidence);
 }
 export interface RestoreEvidenceReceiptV1 {
   readonly status: 'recovery_pending';
@@ -49,6 +58,13 @@ function fields(value: unknown,keys: string[]): value is Record<string,unknown> 
  */
 export function encodeRestoreEvidenceV1(command: RestoreEvidenceCommandV1): Uint8Array {
   if (!isRestoreEvidenceCommandV1(command)) throw new TypeError('Invalid recovery evidence');
+  return encodeCanonicalEnvelope(command);
+}
+export function encodeRestoreEvidenceV2(command: RestoreEvidenceCommandV2): Uint8Array {
+  if (!isRestoreEvidenceCommandV2(command)) throw new TypeError('Invalid recovery evidence');
+  return encodeCanonicalEnvelope(command);
+}
+function encodeCanonicalEnvelope(command: RestoreEvidenceCommandV1 | RestoreEvidenceCommandV2): Uint8Array {
   const ordered = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(ordered);
     if (record(value)) return Object.fromEntries(Object.keys(value).sort().map(key => [key,ordered(value[key])]));

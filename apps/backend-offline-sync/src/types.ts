@@ -7,7 +7,7 @@ import type {
   OfflineCaptureLeaseResultV3,
   OfflineLifecycleEventCommand,
   OfflineLifecycleEventCommandV2,
-  OfflineLifecycleEventCommandV3,
+  OfflineLifecycleEventCommandV3, OfflineLifecycleEventCommandV4,
   OfflineLifecycleEventResultV4,
   OfflineReconciliationCommand,
   OfflineReconciliationResult,
@@ -31,7 +31,7 @@ export interface AuthenticatedOfflineCaptureLeasePageCommand {
 
 export interface AuthenticatedOfflineLifecycleEventCommand {
   readonly accessToken: string;
-  readonly command: OfflineLifecycleEventCommand | OfflineLifecycleEventCommandV2 | OfflineLifecycleEventCommandV3;
+  readonly command: OfflineLifecycleEventCommand | OfflineLifecycleEventCommandV2 | OfflineLifecycleEventCommandV3 | OfflineLifecycleEventCommandV4;
 }
 
 /** Test/evidence controls only; no actor, role, database handle, or query surface is exposed. */
@@ -72,7 +72,7 @@ export interface OfflineCaptureLeaseIssuer {
 
 export interface OfflineLifecycleIngestor {
   readonly recover?: (request: { readonly accessToken: string;
-    readonly command: import('@taptime/offline-sync-contract').RestoreEvidenceCommandV1;
+    readonly command: import('@taptime/offline-sync-contract').RestoreEvidenceCommandV1 | import('@taptime/offline-sync-contract').RestoreEvidenceCommandV2;
   }) => Promise<import('@taptime/offline-sync-contract').RestoreEvidenceResultV1>;
   readonly skip?: (request: { readonly accessToken: string; readonly command: OfflineSequenceSkipCommand }) => Promise<OfflineSequenceSkipResult>;
   ingest(

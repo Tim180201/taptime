@@ -25,6 +25,7 @@ interface ResolvedActorRow {
 }
 
 interface AdministrationSessionRow {
+  readonly work_mode_enabled?: boolean;
   readonly role: string;
   readonly own_time_available: boolean;
   readonly manual_capture_available: boolean;
@@ -103,7 +104,7 @@ export class PostgresIdentityMembershipResolver implements IdentityMembershipRes
   }
 
   async resolveAdministrationSession(
-    membership: ResolvedIdentityMembership,
+    membership: ResolvedIdentityMembership, includeWorkMode = false,
   ): Promise<AdministrationSessionProjectionResult> {
     const client = await this.pool.connect();
     try {
@@ -111,10 +112,10 @@ export class PostgresIdentityMembershipResolver implements IdentityMembershipRes
       await client.query(`SET LOCAL ROLE ${B4_IDENTITY_RESOLVER_ROLE}`);
       const result = await client.query<AdministrationSessionRow>(
         `SELECT role, own_time_available, manual_capture_available,
-                locations_enabled, setup_available, nfc_setup_available, employees_available,
+                ${includeWorkMode ? 'work_mode_enabled,' : ''} locations_enabled, setup_available, nfc_setup_available, employees_available,
                 time_records_available, time_export_available, review_items_available,
                 management_scope_kind, management_location_id, management_location_name
-         FROM ${B4_SCHEMA}.read_administration_session_v2($1, $2, $3)`,
+         FROM ${B4_SCHEMA}.read_administration_session_v${includeWorkMode ? 3 : 2}($1, $2, $3)`,
         [membership.organizationId, membership.userId, membership.membershipId],
       );
       if (result.rows.length === 0) {
@@ -122,6 +123,7 @@ export class PostgresIdentityMembershipResolver implements IdentityMembershipRes
         return { status: 'not_resolved' };
       }
       const first = result.rows[0]!;
+      if (includeWorkMode && typeof first.work_mode_enabled !== 'boolean') throw new Error('Missing organization work mode switch');
       const sections = availableSections(first);
       const locations: { readonly id: string; readonly name: string }[] = [];
       const seenLocations = new Set<string>();
@@ -156,6 +158,7 @@ export class PostgresIdentityMembershipResolver implements IdentityMembershipRes
         projection: Object.freeze({
           role: isMembershipRole(first.role) ? first.role : (() => { throw new Error("Invalid session role"); })(),
           locationsEnabled: first.locations_enabled,
+          ...(includeWorkMode ? {workModeEnabled: first.work_mode_enabled!} : {}),
           nfcSetupAvailable: first.nfc_setup_available,
           availableSections: Object.freeze(sections),
           managementScope: first.management_scope_kind === 'organization'

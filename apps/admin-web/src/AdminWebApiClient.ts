@@ -1,3 +1,5 @@
+import { WORK_MODE_ACCEPT } from '@taptime/mobile-work-contract';
+import type {WorkMode} from '@taptime/core';
 import { isPersonnelNumber, isWorkWageType, type MembershipPayroll, type PayrollSettings } from '@taptime/administration-contract/payroll';
 import { parseReviewDaysRequest, parseReviewDaysResponse, REVIEW_DAYS_MAXIMUM_BYTES, type ReviewDaysRequest, type ReviewDaysResponse } from '@taptime/time-review-contract';
 import { TIME_ENTRY_EXPORT_MAXIMUM_BYTES } from '@taptime/time-entry-export-contract';
@@ -11,7 +13,7 @@ import {isManageCustomerRequest,isManageCustomerResult,type ManageCustomerReques
 import { RECOVERY_REVIEW_MAXIMUM_RESPONSE_BYTES, RECOVERY_LIFECYCLE_ACCEPT, parseRestoreReviewReceipt, type RestoreReviewRequest, parseReviewItemQueryResponseV5 } from '@taptime/time-review-contract';
 import {isVoidTimeRequest,isVoidTimeResult,isVoidedTimeQuery,isVoidedTimeResponse,type VoidTimeResult,type VoidedTimeResponse,type VoidedTimeQuery} from '@taptime/mobile-work-contract';
 import { isCustomerHoursRequest, isCustomerHoursResponse, type CustomerHoursRequest, type CustomerHoursResponse } from '@taptime/mobile-work-contract';
-import { isBackfillTargetQueryRequest, isBackfillTargetQueryResponse, type BackfillTargetQueryRequest, isAdministrationStopRequest, isAdministrationStopResult, type AdministrationStopResult, TIME_CALENDAR_ACCEPT_V2, TIME_CALENDAR_ACCEPT, TIME_DETAILS_ACCEPT_V3 as TIME_DETAILS_ACCEPT, isTimeRecordDetails, isCaptureTimeResponse, isCalendarTimeResponse, isDetailedTimeResponse, isBackfillTimeRequest, isCommentTimeRequest, isTimeSupplementResult, type TimeSupplementResult } from '@taptime/mobile-work-contract';
+import { validateManualLifecycleRequestV2, isBackfillTimeRequestV2, WEB_SESSION_V3, isBackfillTargetQueryRequest, isBackfillTargetQueryResponse, type BackfillTargetQueryRequest, isAdministrationStopRequest, isAdministrationStopResult, type AdministrationStopResult, TIME_CALENDAR_ACCEPT_V2, TIME_CALENDAR_ACCEPT, TIME_DETAILS_ACCEPT_V3 as TIME_DETAILS_ACCEPT, isTimeRecordDetails, isCaptureTimeResponse, isCalendarTimeResponse, isDetailedTimeResponse, isBackfillTimeRequest, isCommentTimeRequest, isTimeSupplementResult, type TimeSupplementResult } from '@taptime/mobile-work-contract';
 import { MANAGED_PEOPLE_ACCEPT_V5,isManagedActiveSummaryRequestV5,isManagedActiveSummaryV5,type ManagedActiveSummaryRequestV5, MANAGED_PEOPLE_ACCEPT_V4,isManagedActiveSummaryV4,isManagedActiveSummaryV3,isManagedActiveSummaryV2,isManagedActiveSummary,isManagedActiveSummaryRequest,isManagedPersonTimeRequest,type ManagedActiveSummary,type ManagedActiveSummaryRequest,type ManagedPersonTimeRequest } from '@taptime/administration-contract/managed-people';
 import { parseAdministrationSetupProjectionV2 } from '@taptime/administration-contract/setup-projection';
 import {
@@ -62,6 +64,7 @@ export type Session = {
   readonly role: 'administrator' | 'standortleitung' | 'employee';
   readonly membershipId: string;
   readonly organizationId: string;
+  readonly workModeEnabled?: boolean;
   readonly locationsEnabled: boolean;
   readonly availableSections: readonly AdministrationSection[];
   readonly managementScope: AdministrationManagementScope;
@@ -195,7 +198,7 @@ export interface AdminWebApiPort {
     record: SafeTimeRecord,
     startedAt: string,
     stoppedAt: string,
-    reason: string | null,
+    reason: string | null, workMode?: WorkMode,
   ): Promise<ApiResult<true>>;
   resolveRestoreReview?(token: string, request: RestoreReviewRequest): Promise<ApiResult<true>>;
   adjudicateReviewItem(
@@ -211,7 +214,7 @@ export interface AdminWebApiPort {
     membershipId: string,
     fromInclusive: string,
     toExclusive: string,
-    version?: 3 | 4 | 5,
+    version?: 3 | 4 | 5 | 6 | 7,
   ): Promise<ApiResult<{ readonly blob: Blob; readonly filename: string }>>;
   readonly projects?: (
     token: string,
@@ -290,8 +293,8 @@ export class AdminWebApiClient implements AdminWebApiPort {
     return this.request('/v1/time-records/voided/query',token,'POST',request,value=>isVoidedTimeResponse(value)?value:null);
   }
   async supplementTime(token: string, kind: 'backfill'|'comment', request: unknown): Promise<ApiResult<TimeSupplementResult>> {
-    if (!(kind === 'backfill' ? isBackfillTimeRequest(request) : isCommentTimeRequest(request))) return {status:'invalid_response'};
-    return this.request(`/v1/time-records/${kind}`,token,'POST',request as object,
+    if (!(kind === 'backfill' ? isBackfillTimeRequestV2(request) : isCommentTimeRequest(request))) return {status:'invalid_response'};
+    return this.request(`/v${kind === 'backfill' && isRecord(request) && 'workMode' in request ? 2 : 1}/time-records/${kind}`,token,'POST',request as object,
       value => isTimeSupplementResult(value) ? value : null,false,false,false,maximumJsonBodyBytes,
       false,false,false,false,[200,422]);
   }
@@ -313,7 +316,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
     const parsed=parseSearchRequest(kind,request);
     if(!parsed)return {status:'invalid_response'};
     return this.request(kind==='memberships'?'/v4/administration/employee-memberships-projection':searchPaths[kind],token,'POST',parsed,value=>
-      kind==='memberships'?parseMembershipSearchResponse(value) as SearchResponses[K]|null:parseSearchResponse(kind,value,parsed),false,false,false,maximumJsonBodyBytes,false,false,kind==='memberships'||kind==='managed_people');
+      kind==='memberships'?parseMembershipSearchResponse(value) as SearchResponses[K]|null:parseWebSearchResponse(kind,value,parsed),false,false,false,maximumJsonBodyBytes,false,false,kind==='memberships'||kind==='managed_people');
   }
 
   async quotaAlerts(token:string,request:QuotaAlertsQueryRequest):Promise<ApiResult<QuotaAlertsQueryResponse>> {
@@ -339,7 +342,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
   async ownTime(token: string, request: MobileOwnTimeQueryRequest): Promise<ApiResult<MobileOwnTimeQueryResponse>> {
     if (!validateMobileOwnTimeQueryRequest(request)) return {status:'invalid_response'};
     return this.request('/v1/mobile/own-time/query',token,'POST',request,
-      value => isCaptureTimeResponse(value) && validCalendarPage(value,request.limit,true) ? value : null,
+      value => isCaptureTimeResponse(value, true) && validCalendarPage(value,request.limit,true) ? value : null,
       false,false,false,maximumTimeReviewBodyBytes);
   }
   async backfillTargets(token:string,request:BackfillTargetQueryRequest):Promise<ApiResult<MobileWorkTargetQueryResponse>> {
@@ -352,8 +355,9 @@ export class AdminWebApiClient implements AdminWebApiPort {
 
   async manualLifecycle(token: string, request: ManualLifecycleRequest | ManualBreakLifecycleRequest): Promise<ApiResult<ManualResult>> {
     const isBreak=validateManualBreakLifecycleRequest(request);
-    if (!isBreak && !validateManualLifecycleRequest(request)) return {status:'invalid_response'};
-    return this.request(isBreak ? '/v1/lifecycle-events/manual-break' : '/v1/lifecycle-events/manual',token,'POST',request,
+    const withMode = 'workMode' in request.workEvent;
+    if (!isBreak && !(withMode ? validateManualLifecycleRequestV2 : validateManualLifecycleRequest)(request)) return {status:'invalid_response'};
+    return this.request(isBreak ? '/v1/lifecycle-events/manual-break' : withMode ? '/v2/lifecycle-events/manual' : '/v1/lifecycle-events/manual',token,'POST',request,
       value => parseManualResult(value,request),false,false,false,maximumJsonBodyBytes,false,false,false,false,[200,202]);
   }
   async queryArchive<K extends ArchiveKind>(token: string, kind: K, request: ArchiveRequests[K]): Promise<ApiResult<ArchiveResponses[K]>> {
@@ -363,7 +367,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
       status: '/v1/administration/archive/status', managed_people: '/v2/administration/managed-active-summary',
       person_time: '/v2/administration/managed-person-time' };
     return this.request(paths[kind], token, 'POST', parsed, value => {
-      if (!isArchiveResponse(kind, value)) return null;
+      if (!isArchiveResponse(kind, value, true)) return null;
       if (kind === 'people' || kind === 'targets') {
         const input = parsed as ArchiveRequests['people'];
         const rows = kind === 'people' ? (value as ArchiveResponses['people']).people : (value as ArchiveResponses['targets']).targets;
@@ -388,7 +392,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
     const input = parseReviewDaysRequest(request);
     if (!input) return { status: 'invalid_response' };
     return this.request('/v2/administration/review-days/query', token, 'POST', input,
-      value => parseReviewDaysResponse(value, input), false, false, false, REVIEW_DAYS_MAXIMUM_BYTES);
+      value => parseReviewDaysResponse(value, input, true), false, false, false, REVIEW_DAYS_MAXIMUM_BYTES);
   }
   async managedPersonTime(token: string, request: ManagedPersonTimeRequest): Promise<ApiResult<ArchiveResponses['person_time']>> {
     return this.queryArchive(token, 'person_time', request);
@@ -645,10 +649,10 @@ export class AdminWebApiClient implements AdminWebApiPort {
     record: SafeTimeRecord,
     startedAt: string,
     stoppedAt: string,
-    reason: string | null,
+    reason: string | null, workMode?: WorkMode,
   ): Promise<ApiResult<true>> {
     return this.request(
-      '/v1/administration/time-records/correct', token, 'POST',
+      workMode ? '/v2/administration/time-records/correct' : '/v1/administration/time-records/correct', token, 'POST',
       {
         expectedMembershipId: membershipId,
         commandId,
@@ -657,7 +661,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
         expectedRevisionNumber: record.effectiveRevisionNumber,
         startedAt,
         stoppedAt,
-        reason,
+        reason, ...(workMode ? {workMode} : {}),
       },
       parseCommittedWrite,
       false,
@@ -666,7 +670,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
     );
   }
   async resolveRestoreReview(token: string, request: RestoreReviewRequest): Promise<ApiResult<true>> {
-    return this.request('/v1/administration/restore-reviews/resolve', token, 'POST', request, value => {
+    return this.request('workMode' in request.resolution ? '/v2/administration/restore-reviews/resolve' : '/v1/administration/restore-reviews/resolve', token, 'POST', request, value => {
       const receipt = parseRestoreReviewReceipt(value);
       return receipt?.evidenceId === request.evidenceId && receipt.resolution === request.resolution.type ? true : null;
     }, false, false, true);
@@ -699,7 +703,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
     membershipId: string,
     fromInclusive: string,
     toExclusive: string,
-    version: 3 | 4 | 5 = 3,
+    version: 3 | 4 | 5 | 6 | 7 = 3,
   ): Promise<ApiResult<{ readonly blob: Blob; readonly filename: string }>> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10_000);
@@ -858,7 +862,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
   ): Promise<ApiResult<Value>> {
     const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), 10_000);
     try {
-      const response = await this.fetchRequest(path, { method, headers: { Accept: path === '/v1/administration/managed-active-summary' ? (body && 'search' in body ? MANAGED_PEOPLE_ACCEPT_V6 : body && 'fromInclusive' in body ? MANAGED_PEOPLE_ACCEPT_V5 : MANAGED_PEOPLE_ACCEPT_V4) : path === '/v1/mobile/own-time/query' ? TIME_CALENDAR_ACCEPT_V2 : path === '/v1/administration/managed-person-time' ? TIME_CALENDAR_ACCEPT : path === '/v1/lifecycle-events/manual' || path === '/v1/lifecycle-events/manual-break' ? RECOVERY_LIFECYCLE_ACCEPT : path === '/v2/administration/time-records/query' ? TIME_DETAILS_ACCEPT : 'application/json', Authorization: `Bearer ${token}`, 'Cache-Control': 'no-store', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', credentials: 'omit', redirect: 'manual', signal: controller.signal });
+      const response = await this.fetchRequest(path, { method, headers: { Accept: ['/v1/mobile/own-time/query','/v2/administration/time-records/query','/v2/administration/managed-person-time','/v2/administration/review-days/query','/v1/customers/hours/person-days','/v2/customers/hours/detail'].includes(path) ? WORK_MODE_ACCEPT : path === '/v2/session' ? WEB_SESSION_V3 : path === '/v1/administration/managed-active-summary' ? (body && 'search' in body ? MANAGED_PEOPLE_ACCEPT_V6 : body && 'fromInclusive' in body ? MANAGED_PEOPLE_ACCEPT_V5 : MANAGED_PEOPLE_ACCEPT_V4) : path === '/v1/mobile/own-time/query' ? TIME_CALENDAR_ACCEPT_V2 : path === '/v1/administration/managed-person-time' ? TIME_CALENDAR_ACCEPT : path === '/v2/lifecycle-events/manual' || path === '/v1/lifecycle-events/manual' || path === '/v1/lifecycle-events/manual-break' ? RECOVERY_LIFECYCLE_ACCEPT : path === '/v2/administration/time-records/query' ? TIME_DETAILS_ACCEPT : 'application/json', Authorization: `Bearer ${token}`, 'Cache-Control': 'no-store', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', credentials: 'omit', redirect: 'manual', signal: controller.signal });
       if (exposeLocationScopeError && response.status === 403) {
         if (
           response.redirected
@@ -983,12 +987,13 @@ function parseSession(value: unknown): Session | null {
     !isRecord(value)
     || !exact(value, [
       'userId', 'membershipId', 'organizationId', 'role', 'locationsEnabled',
-      'availableSections', 'managementScope',
+      'availableSections', 'managementScope', ...(Object.hasOwn(value,'workModeEnabled') ? ['workModeEnabled'] : []),
     ])
     || !uuid.test(String(value.userId))
     || !uuid.test(String(value.membershipId))
     || !uuid.test(String(value.organizationId))
     || !['administrator', 'standortleitung', 'employee'].includes(String(value.role))
+    || (Object.hasOwn(value,'workModeEnabled') && typeof value.workModeEnabled !== 'boolean')
     || typeof value.locationsEnabled !== 'boolean'
     || !Array.isArray(value.availableSections)
     || !isRecord(value.managementScope)
@@ -1032,6 +1037,7 @@ function parseSession(value: unknown): Session | null {
     role: value.role as Session['role'],
     membershipId: String(value.membershipId),
     organizationId: String(value.organizationId),
+    ...(typeof value.workModeEnabled === 'boolean' ? {workModeEnabled: value.workModeEnabled} : {}),
     locationsEnabled: value.locationsEnabled,
     availableSections: Object.freeze(sections as AdministrationSection[]),
     managementScope: Object.freeze(managementScope),
@@ -1293,7 +1299,7 @@ function parseTimeRecords(value: unknown): CursorPage<SafeTimeRecord> | null {
       || !isNonNegativeInteger(entry.baseRowVersion)
       || !isNonNegativeInteger(entry.effectiveRevisionNumber)
       || typeof entry.overlapsAnotherRecord !== 'boolean'
-      || (Object.hasOwn(entry,'details') && !isTimeRecordDetails(entry.details))) return null;
+      || (Object.hasOwn(entry,'details') && !isTimeRecordDetails(entry.details, true))) return null;
     return Object.freeze({
       ...(Object.hasOwn(entry,'details')?{details:entry.details as import('@taptime/mobile-work-contract').TimeRecordDetails}:{}),
       timeRecordId: String(entry.timeRecordId),
@@ -1524,7 +1530,7 @@ function isNonNegativeInteger(value: unknown): value is number {
 }
 
 function validCalendarPage(value: unknown, limit: number, capture = false): value is MobileOwnTimeQueryResponse {
-  const validate:(value:unknown)=>value is MobileOwnTimeQueryResponse=capture?isCaptureTimeResponse:isCalendarTimeResponse;
+  const validate:(value:unknown)=>value is MobileOwnTimeQueryResponse=capture ? value=>isCaptureTimeResponse(value,true) : value=>isCalendarTimeResponse(value,true);
   if (!validate(value) || value.records.length > limit
     || Date.parse(value.windowStartedAt) >= Date.parse(value.windowEndedAt)) return false;
   const ids=value.records.map(record=>record.timeRecordId);
@@ -1536,4 +1542,23 @@ function validCalendarPage(value: unknown, limit: number, capture = false): valu
     && (value.activeRecord === null || (value.activeRecord.status === 'started'
       && value.activeRecord.stoppedAt === null && value.activeRecord.stoppedVia === null
       && !ids.includes(value.activeRecord.timeRecordId)));
+}
+
+function parseWebSearchResponse<K extends SearchKind>(kind: K, value: unknown, request: SearchRequests[K]): SearchResponses[K] | null {
+  const personDays = kind === 'customer_person_days' && isRecord(value) && value.version === 'customer-hours.person-days.v2';
+  const selfDays = kind === 'customer_detail' && isRecord(value) && value.scope === 'self' && value.version === 'customer-hours.detail.v2';
+  if (!isRecord(value) || (!personDays && !selfDays)) {
+    return parseSearchResponse(kind,value,request);
+  }
+  if (!Array.isArray(value.days)) return null;
+  const days: Record<string,unknown>[] = [];
+  for (const day of value.days) {
+    if (!isRecord(day) || !Array.isArray(day.workModes) || !day.workModes.length ||
+        !day.workModes.every(mode=>mode === null || mode === 'onsite' || mode === 'online') ||
+        new Set(day.workModes).size !== day.workModes.length) return null;
+    const {workModes,...prior} = day;
+    days.push(prior);
+  }
+  return parseSearchResponse(kind,{...value,version:personDays ? 'customer-hours.person-days.v1' : 'customer-hours.detail.v1',days},request)
+    ? value as unknown as SearchResponses[K] : null;
 }

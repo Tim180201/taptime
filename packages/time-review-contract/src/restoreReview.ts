@@ -22,7 +22,8 @@ export interface ReviewItemProjectionV5 extends Omit<ReviewItemProjectionV4, 'so
   readonly recovery: RecoveryReview | null;
 }
 export interface ReviewItemQueryPageV5 { readonly items: readonly ReviewItemProjectionV5[]; readonly nextCursor: string | null; }
-export type RestoreReviewResolution = ReviewAdjudicationResolution | { readonly type: 'completeness_unconfirmed' };
+type WorkModeResolution = Extract<ReviewAdjudicationResolution, {type:'create_recovered_time_record'|'adjust_existing_time_record'}> & {readonly workMode?: 'online'|'onsite'};
+export type RestoreReviewResolution = ReviewAdjudicationResolution | WorkModeResolution | { readonly type: 'completeness_unconfirmed' };
 export interface RestoreReviewRequest {
   readonly expectedMembershipId: string;
   readonly commandId: string;
@@ -51,6 +52,15 @@ export function parseRestoreReviewRequest(v: unknown): RestoreReviewRequest | nu
   const result = validateReviewAdjudicationRequest({ expectedMembershipId:v.expectedMembershipId,commandId:v.commandId,
     reviewItemIds:[v.evidenceId],reason:v.reason,resolution:incomplete ? {type:'no_time_record_change'} : v.resolution });
   return result.status === 'valid' ? v as unknown as RestoreReviewRequest : null;
+}
+export function parseRestoreReviewRequestV2(v: unknown): RestoreReviewRequest | null {
+  if (!object(v) || !object(v.resolution) || !('workMode' in v.resolution)) return parseRestoreReviewRequest(v);
+  const {workMode, ...resolution} = v.resolution;
+  if ((workMode !== 'online' && workMode !== 'onsite') ||
+    (resolution.type !== 'create_recovered_time_record' && resolution.type !== 'adjust_existing_time_record')) return null;
+  const base = parseRestoreReviewRequest({...v, resolution});
+  if (!base || (base.resolution.type !== 'create_recovered_time_record' && base.resolution.type !== 'adjust_existing_time_record')) return null;
+  return {...base, resolution: {...base.resolution, workMode}};
 }
 export function parseRestoreReviewReceipt(v: unknown): RestoreReviewReceipt | null {
   if (!exact(v,['status','evidenceId','resolution','timeRecordId','revisionNumber','idempotentRetry']) || v.status !== 'committed'

@@ -50,6 +50,22 @@ function context(
 }
 
 describe('BusinessEngine (F-01 lifecycle)', () => {
+  it.each(['onsite', 'online'] as const)('retains the manual start choice %s through a later stop', workMode => {
+    const engine = new BusinessEngine(() => TimeEntryId('time-entry-1'));
+    const start = {
+      id: WorkEventId('start'), organizationId, triggeredBy: userId, target,
+      occurredAt: createTimestamp('2026-07-13T08:00:00.000Z'), trigger: { type: 'manual' as const }, workMode,
+    };
+    const started = engine.evaluate(start, context(null, null));
+    expect(started.status).toBe('time_entry_started');
+    if (started.status !== 'time_entry_started') throw new Error('Expected a started entry');
+    expect(started.timeEntry).toHaveProperty('workMode', workMode);
+    const stop = buildWorkEvent('stop', '2026-07-13T09:00:00.000Z');
+    expect(engine.evaluate(stop, context(started.timeEntry, start))).toMatchObject({
+      status: 'time_entry_stopped', timeEntry: { workMode },
+    });
+  });
+
   it('starts a TimeEntry at the WorkEvent timestamp when the user has no active entry', () => {
     const engine = new BusinessEngine(() => TimeEntryId('time-entry-1'));
     const workEvent = buildWorkEvent('work-event-start', '2026-07-13T08:00:00.000Z');

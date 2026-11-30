@@ -16,6 +16,7 @@ import type {
 } from '@taptime/time-review-contract';
 
 export interface AuthenticatedTimeReviewCommand<T> {
+  readonly includeWorkMode?: boolean;
   readonly includeTimeDetails?: boolean;
   readonly accessToken: string;
   readonly request: T;

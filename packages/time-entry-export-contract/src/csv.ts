@@ -13,7 +13,7 @@ import type {
   TimeEntryExportRowV2,
   TimeEntryExportRowV3,
   TimeEntryExportRowV4,
-  TimeEntryExportRowV5,
+  TimeEntryExportRowV5, TimeEntryExportRowV6, TimeEntryExportRowV7,
 } from './types.js';
 import { isCanonicalTimeEntryExportUuid } from './validation.js';
 
@@ -151,6 +151,15 @@ export function serializeTimeEntryExportCsvV3(
 export function serializeTimeEntryExportCsvV4(
   rows: readonly TimeEntryExportRowV4[],
 ): SerializedTimeEntryExport {
+  return serializeIndividualRows(rows, [], () => []);
+}
+export function serializeTimeEntryExportCsvV6(rows: readonly TimeEntryExportRowV6[]): SerializedTimeEntryExport {
+  return serializeIndividualRows(rows, ['Online / vor Ort'], row => {
+    if (row.workMode !== 'online' && row.workMode !== 'onsite' && row.workMode !== null) throw new InvalidTimeEntryExportRowError();
+    return [row.workMode === 'onsite' ? 'vor Ort' : row.workMode ?? ''];
+  });
+}
+function serializeIndividualRows<R extends TimeEntryExportRowV4>(rows: readonly R[], headers: string[], extra: (row:R)=>string[]): SerializedTimeEntryExport {
   if (rows.length > TIME_ENTRY_EXPORT_MAXIMUM_ROWS) {
     throw new TimeEntryExportLimitError('rows');
   }
@@ -160,7 +169,7 @@ export function serializeTimeEntryExportCsvV4(
     || left.timeEntryId.localeCompare(right.timeEntryId)
   ));
   const lines = [
-    serializeCells([...TIME_ENTRY_EXPORT_HEADERS_V3,'origin','changed','comment']),
+    serializeCells([...TIME_ENTRY_EXPORT_HEADERS_V3,'origin','changed','comment', ...headers]),
     ...orderedRows.map((row) => serializeCells([
       row.personIdentifier,
       neutralizeSpreadsheetFormula(row.employeeDisplayName),
@@ -176,7 +185,7 @@ export function serializeTimeEntryExportCsvV4(
       row.revisionNumber === '0' ? 'no' : `yes; revision=${row.revisionNumber}`,
       ({nfc:'gescannt',manual:'manuell',backfilled:'nachgetragen',recovered:'wiederhergestellt'} as const)[row.origin],
       row.changed ? 'yes' : 'no',
-      neutralizeSpreadsheetFormula(row.comment ?? ''),
+      neutralizeSpreadsheetFormula(row.comment ?? ''), ...extra(row),
     ])),
   ];
   const bytes = new TextEncoder().encode(`\uFEFF${lines.join('\r\n')}\r\n`);
@@ -192,8 +201,24 @@ export function neutralizeSpreadsheetFormula(value: string): string {
 
 /** D-156: sum whole seconds in SQL; round only this final sum, without floating point. */
 export function serializeTimeEntryExportCsvV5(rows: readonly TimeEntryExportRowV5[]): SerializedTimeEntryExport {
+  return serializeMonthlyRows(rows, [], () => []);
+}
+function decimalHours(seconds: string): string {
+  if (!wholeSecondsPattern.test(seconds)) throw new InvalidTimeEntryExportRowError();
+  const hundredths = (BigInt(seconds) * 100n + 1800n) / 3600n;
+  return `${hundredths / 100n},${String(hundredths % 100n).padStart(2, '0')}`;
+}
+export function serializeTimeEntryExportCsvV7(rows: readonly TimeEntryExportRowV7[]): SerializedTimeEntryExport {
+  return serializeMonthlyRows(rows, ['Stunden vor Ort', 'Stunden online', 'Stunden nicht angegeben'], row => {
+    const seconds = [row.onsiteSeconds, row.onlineSeconds, row.unspecifiedSeconds];
+    const hours = seconds.map(decimalHours);
+    if (seconds.reduce((sum, value) => sum + BigInt(value), 0n) !== BigInt(row.workDurationSeconds)) throw new InvalidTimeEntryExportRowError();
+    return hours;
+  });
+}
+function serializeMonthlyRows<R extends TimeEntryExportRowV5>(rows: readonly R[], headers: string[], extra: (row:R)=>string[]): SerializedTimeEntryExport {
   if (rows.length > TIME_ENTRY_EXPORT_MAXIMUM_ROWS) throw new TimeEntryExportLimitError('rows');
-  const lines = [serializeCells(['Personalnummer', 'Name', 'Monat', 'Stunden', 'Lohnart', 'Hinweis'])];
+  const lines = [serializeCells(['Personalnummer', 'Name', 'Monat', 'Stunden', 'Lohnart', 'Hinweis', ...headers])];
   for (const row of rows) {
     if (!isCanonicalTimeEntryExportUuid(row.personIdentifier)
       || !wholeSecondsPattern.test(row.workDurationSeconds)
@@ -202,11 +227,10 @@ export function serializeTimeEntryExportCsvV5(rows: readonly TimeEntryExportRowV
       || !(row.personnelNumber === null || /^[0-9A-Za-z-]{1,20}$/.test(row.personnelNumber))
       || !(row.workWageType === null || /^[0-9]{1,6}$/.test(row.workWageType))
       || typeof row.hasRunningTime !== 'boolean') throw new InvalidTimeEntryExportRowError();
-    const hundredths = (BigInt(row.workDurationSeconds) * 100n + 1800n) / 3600n;
-    const hours = `${hundredths / 100n},${String(hundredths % 100n).padStart(2, '0')}`;
+    const hours = decimalHours(row.workDurationSeconds);
     const notice = [row.hasRunningTime ? 'Zeit läuft noch' : '', row.personnelNumber === null ? 'Personalnummer fehlt' : ''].filter(Boolean).join('; ');
     lines.push(serializeCells([neutralizeSpreadsheetFormula(row.personnelNumber ?? ''),
-      neutralizeSpreadsheetFormula(row.employeeDisplayName), row.month, hours, row.workWageType ?? '', notice]));
+      neutralizeSpreadsheetFormula(row.employeeDisplayName), row.month, hours, row.workWageType ?? '', notice, ...extra(row)]));
   }
   const bytes = new TextEncoder().encode(`\uFEFF${lines.join('\r\n')}\r\n`);
   if (bytes.byteLength > TIME_ENTRY_EXPORT_MAXIMUM_BYTES) throw new TimeEntryExportLimitError('bytes');

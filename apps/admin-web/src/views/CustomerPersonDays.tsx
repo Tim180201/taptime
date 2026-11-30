@@ -1,3 +1,4 @@
+import {workModeLabel} from '../WorkModeField';
 import type {ReactNode} from 'react';
 import {formatHours} from '@taptime/core';
 import {useCustomerPersonDays} from '../../../mobile/src/search/useCustomerPersonDays';
@@ -25,7 +26,7 @@ export function CustomerPersonDays({administration,month,monthControl,customerId
       <h2>Stunden je Tag</h2>
       <DataTable label="Stunden je Tag" headers={['Datum',{label:'Stunden',numeric:true},'Status']}>
         {state.items.map(day=><tr key={day.date} aria-label={`${day.date.split('-').reverse().join('.')}, ${formatHours(day.workDurationSeconds*1000)} Stunden${day.running?', läuft':''}`}>
-          <td>{day.date.split('-').reverse().join('.')}</td><td className="numeric">{formatHours(day.workDurationSeconds*1000)} h</td><td>{day.running?<Pill kind="running">läuft</Pill>:<span className="muted">–</span>}</td>
+          <td>{day.date.split('-').reverse().join('.')}{day.workModes ? <p>{day.workModes.map(workModeLabel).join(', ')}</p> : null}</td><td className="numeric">{formatHours(day.workDurationSeconds*1000)} h</td><td>{day.running?<Pill kind="running">läuft</Pill>:<span className="muted">–</span>}</td>
         </tr>)}
       </DataTable>
       {state.items.length===0?<p>In diesem Monat noch keine Stunden.</p>:null}

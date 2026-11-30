@@ -155,6 +155,14 @@ export function isOfflineLifecycleEventCommandV3(value: unknown): boolean {
       && isCanonicalOfflineUuid(trigger.nfcTagId));
 }
 
+export function isOfflineLifecycleEventCommandV4(value: unknown): value is import('./types.js').OfflineLifecycleEventCommandV4 {
+  if (!isRecord(value) || value.provenanceVersion !== 4 || !isRecord(value.workEvent)) return false;
+  const {workMode, ...event} = value.workEvent;
+  return (!Object.hasOwn(value.workEvent, 'workMode') || workMode === 'online' || workMode === 'onsite')
+    && isRecord(event.trigger) && event.trigger.type === 'manual' && isRecord(event.subject) && event.subject.type === 'work'
+    && isOfflineLifecycleEventCommandV3({...value, provenanceVersion: 3, workEvent: event});
+}
+
 function isClockProof(value: unknown): boolean {
   return isRecord(value)
     && hasExactKeys(value, [

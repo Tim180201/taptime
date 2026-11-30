@@ -12,7 +12,7 @@ const auth: OperatorAuth = {
     qrCode: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="220" height="220"%3E%3Cpath d="M10 10h60v60H10zM150 10h60v60h-60zM10 150h60v60H10zM90 90h40v40H90z"/%3E%3C/svg%3E', secret: 'SYNTHETICEXAMPLEKEYNOTAREALSECRET234567' },
   verifyMfa: async () => { if (variant === 'mfa-busy') return new Promise(() => {}); throw new OperatorError('mfa_invalid'); },
 };
-const organization = { organization_id: '30000000-0000-4000-8000-000000000001', name: 'Beispiel Gebäudereinigung', status: 'active', created_at: '2026-09-01T10:00:00Z', row_version: 3,
+const organization = { organization_id: '30000000-0000-4000-8000-000000000001', name: 'Beispiel Gebäudereinigung', status: 'active', created_at: '2026-09-01T10:00:00Z', row_version: 3, work_mode_enabled: false,
   administrators: 1, location_managers: 2, employees: 8, active_now: 4, last_tap: '2026-09-23T09:00:00Z', tags: 5, active_assignments: 4, open_invitations: 1, package_usage: {package_size:10,active_access_count:12,current_month:"2026-10",current_month_peak:14,previous_month:"2026-09",previous_month_peak:9} };
 sessionStorage.setItem('taptime-operator-last-activity', String(Date.now()));
 const runtime = new OperatorRuntime(auth, sessionStorage, async (input) => {

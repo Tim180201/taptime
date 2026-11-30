@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { migrate } from '../../backend-schema/src/index.js';
@@ -232,4 +233,21 @@ it('T107 negotiates the named administrator while preserving older HTTP variants
   const response=await fetch(`http://127.0.0.1:${address.port}/v1/operator/organizations/create`,{method:'POST',headers:{'x-forwarded-host':'betreiber.tb-infra.de',authorization:'Bearer a.b.c','content-type':'application/json',accept},body:'{}'});
   await response.text();expect(execute).toHaveBeenLastCalledWith('a.b.c','create',{},withPackage,withName);
  }}finally{await closeServer(server);}
+});
+
+it('T148a lets only an active operator change the work mode switch with a reason', async()=>{
+  const coordinator=new OperatorCoordinator(pool,verifier);
+  const command={commandId:randomUUID(),organizationId:ids.organizationA,enabled:true,reason:'Getrennte Auswertung',rowVersion:1};
+  expect(await coordinator.execute('member','work_mode',command)).toEqual({status:'forbidden'});
+  expect(await coordinator.execute('low','work_mode',command)).toEqual({status:'mfa_required'});
+  expect(await coordinator.execute('high','work_mode',{...command,reason:' '})).toEqual({status:'invalid_request'});
+  const before=await coordinator.execute('high','overview',{},true,true,true);
+  expect(before.organizations).toEqual(expect.arrayContaining([expect.objectContaining({organization_id:ids.organizationA,work_mode_enabled:false})]));
+  const saved=await coordinator.execute('high','work_mode',command);
+  expect(saved.status).toBe('succeeded');
+  expect(await coordinator.execute('high','work_mode',command)).toEqual(saved);
+  const after=await coordinator.execute('high','overview',{},true,true,true);
+  expect(after.organizations).toEqual(expect.arrayContaining([expect.objectContaining({organization_id:ids.organizationA,work_mode_enabled:true})]));
+  expect((await pool.query('SELECT action,reason FROM taptime_server.platform_audit_events WHERE command_id=$1',[command.commandId])).rows)
+    .toEqual([{action:'work_mode_enabled',reason:command.reason}]);
 });

@@ -1,3 +1,5 @@
+import type {WorkMode} from '@taptime/core';
+import {WorkModeField,workModeLabel} from '../WorkModeField';
 import { useReviewDays } from '../reviewDays';
 import { useArchiveStatus } from '../archiveStatus';
 import {MissingNameNotice, MissingNameLink} from './MissingName';
@@ -59,6 +61,7 @@ export default function ReviewsView({state,administration,navigate}: {readonly s
 function ReviewDecisionRow({archive,item,state,administration,day,open,setOpen,retryDay,navigate}: {readonly archive:ReturnType<typeof useArchiveStatus>;readonly navigate?:(route:AdminRoute)=>void;readonly item:SafeReviewItem;readonly state:ReadyState;readonly administration:AdminWebCapability;
   readonly day:ReadyState['reviewDay'];readonly open:boolean;readonly setOpen:(open:boolean)=>void;readonly retryDay:()=>void}) {
   const recovery=item.recovery;
+  const [workMode,setWorkMode]=useState<WorkMode|''>('');
   const closed=recovery?.state==='completeness_unconfirmed';
   const noteOnly=item.source!=='restore_recovery' && (item.source==='offline_skip' || item.targetType==='break');
   const canCreate=!noteOnly && (item.source!=='restore_recovery' || item.targetType!=='break' && !!item.targetId);
@@ -68,7 +71,7 @@ function ReviewDecisionRow({archive,item,state,administration,day,open,setOpen,r
   const records=selection?.records ?? [];
   const loadRecords=(nextMonth=month,append=false)=>void administration.loadReviewCorrectionRecords?.(item.reviewItemId,nextMonth,append);
   const changeResolution=(next:typeof resolution)=>{
-    setResolution(next);setRecordId('');setDate('');setStartedAt('');setStoppedAt('');setOriginalStart(null);setOriginalStop(null);
+    setWorkMode('');setResolution(next);setRecordId('');setDate('');setStartedAt('');setStoppedAt('');setOriginalStart(null);setOriginalStop(null);
     if(next==='create_recovered_time_record' && recovery) {setDate(toZonedMinuteInput(item.occurredAt).slice(0,10));setStartedAt(toZonedMinuteInput(item.occurredAt).slice(11));}
     if(next==='adjust_existing_time_record') loadRecords();
   };
@@ -109,7 +112,7 @@ function ReviewDecisionRow({archive,item,state,administration,day,open,setOpen,r
       {day?.status==='ready' ? <>
         {day.value.records.length===0 && !day.value.activeRecord ? <p>Keine Arbeitszeiten an diesem Tag.</p> : <DataTable label={`Tageszeiten von ${item.employeeDisplayName}`} headers={['Von–Bis','Kunde oder Projekt']}>
           {[...day.value.records,...(day.value.activeRecord ? [day.value.activeRecord] : [])].map(record=><tr key={record.timeRecordId}>
-            <td>{format(record.startedAt)} – {record.stoppedAt ? format(record.stoppedAt) : 'Zeit läuft'}</td><td>{record.targetDisplayName}</td>
+            <td>{format(record.startedAt)} – {record.stoppedAt ? format(record.stoppedAt) : 'Zeit läuft'}</td><td>{record.targetDisplayName}{record.workMode !== undefined ? <p>{workModeLabel(record.workMode)}</p> : null}</td>
           </tr>)}
         </DataTable>}
       </> : !day || day.status==='loading' ? <p role="status">Tageszeiten werden geladen …</p> : <>
@@ -147,9 +150,11 @@ function ReviewDecisionRow({archive,item,state,administration,day,open,setOpen,r
           resolution === 'adjust_existing_time_record' ? recordId : null,
           canonicalStart,
           canonicalStop,
-          reason,
+          reason, ...(recovery && state.workModeEnabled && workMode ? [workMode] as const : []),
         );
       }}>
+        {state.workModeEnabled && recovery && (resolution==='create_recovered_time_record'||resolution==='adjust_existing_time_record')
+          ? <WorkModeField required={resolution==='create_recovered_time_record'} value={workMode} onChange={setWorkMode}/> : null}
         {resolution === 'adjust_existing_time_record' ? <>
           <div><p>Monat der Arbeitszeit</p><MonthSwitch label="Monat der Arbeitszeit" value={month} {...monthRange()}
             disabled={state.timeReviewBusy || state.adjudicationIntent !== null}

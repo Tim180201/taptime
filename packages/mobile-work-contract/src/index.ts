@@ -93,6 +93,17 @@ export interface ManualLifecycleRequest {
   };
 }
 
+export type ManualLifecycleRequestV2 = ManualLifecycleRequest & {
+  readonly workEvent: {readonly workMode?: import('@taptime/core').WorkMode};
+};
+
+export function validateManualLifecycleRequestV2(value: unknown): value is ManualLifecycleRequestV2 {
+  if (!isObject(value) || !isObject(value.workEvent)) return false;
+  const {workMode, ...workEvent} = value.workEvent;
+  return (!Object.hasOwn(value.workEvent, 'workMode') || workMode === 'onsite' || workMode === 'online')
+    && validateManualLifecycleRequest({...value, workEvent});
+}
+
 export interface ManualBreakLifecycleRequest {
   readonly expectedMembershipId: string;
   readonly workEvent: {

@@ -329,6 +329,8 @@ if (variant === 'section-loading') ready = { ...ready, sections: { ...ready.sect
 if (variant === 'correction-confirm') ready = { ...ready, correctionIntent: { commandId: 'test', timeRecord: entry, startedAt: entry.startedAt, stoppedAt: entry.stoppedAt, reason: 'Vergessenen Beginn berichtigt' } };
 if (['review-confirm','manager-review-confirm'].includes(variant)) ready = { ...ready, adjudicationIntent: { commandId: 'test', reviewItem, resolution: 'no_time_record_change', timeRecord: null, startedAt: null, stoppedAt: null, reason: 'Doppelten Vorgang geprüft' } };
 if (variant === 'tag-confirm') ready = { ...ready, reassignmentIntent: { commandId: 'test', nfcTagId: tag.id, expectedActiveAssignmentId: tag.activeAssignmentId, targetCustomerId: customer.id } };
+if (variant === 't148a') ready = {...ready, workModeEnabled:true,
+  calendar:{...ready.calendar!,status:'ready',value:{...ready.calendar!.value!,activeRecord:null}}};
 if (variant === 'manual-pending') ready = { ...ready, manual: { busy: false, pending: true, message: 'Wird gesichert …' } };
 if (variant === 'notice-saved') ready = { ...ready, notice: { kind: 'success', text: 'Gespeichert.' } };
 if (variant === 'notice-location') ready = { ...ready, notice: { kind: 'success', text: 'Hauptarbeitsstandort wurde zugewiesen.' } };

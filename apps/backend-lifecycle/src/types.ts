@@ -43,6 +43,7 @@ export interface ManualLifecycleIngestionCommand {
   readonly workEvent: {
     readonly id: WorkEventId;
     readonly target: AssignmentTarget;
+    readonly workMode?: import('@taptime/core').WorkMode;
   };
   readonly receipt: {
     readonly id: string;

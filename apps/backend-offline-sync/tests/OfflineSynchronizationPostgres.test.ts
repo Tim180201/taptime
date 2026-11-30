@@ -1,3 +1,4 @@
+import {isOfflineLifecycleEventCommandV4} from '@taptime/offline-sync-contract';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AccessTokenVerifier } from '@taptime/backend-identity';
@@ -2414,4 +2415,16 @@ it.each(['removed','reassigned'] as const)('T116: %s assignment accepts pre-clos
  const second=eventCommandV3(lease,item,ids.event2,ids.receipt2,2,closed);
  expect(await eventCoordinator.ingest({accessToken:'valid',command:second})).toMatchObject({status:'review_pending',reason:'historical_configuration_not_valid'});
  expect((await installerPool.query('SELECT status FROM taptime_server.time_entries')).rows).toEqual([{status:'started'}]);
+});
+
+it('T148a synchronizes a manual work mode with a version 3 lease, including exact retry',async()=>{
+  const lease=await issueLeaseV3();
+  const item=lease.items.find(i=>i.itemType==='manual_target'&&i.subjectType==='work'&&i.targetType==='customer')!;
+  const base=eventCommandV3(lease,item,ids.event1,ids.receipt1,1,lease.issuedAt);
+  const command={...base,provenanceVersion:4,workEvent:{...base.workEvent,workMode:'online'}} as const;
+  if (!isOfflineLifecycleEventCommandV4(command)) throw Error('Invalid fixture');
+  expect(await eventCoordinator.ingest({accessToken:'valid',command})).toMatchObject({status:'synchronized',decision:{status:'time_entry_started'}});
+  expect(await eventCoordinator.ingest({accessToken:'valid',command})).toMatchObject({status:'synchronized',idempotentRetry:true});
+  const stored=await installerPool.query('SELECT w.work_mode AS event,t.work_mode AS entry FROM taptime_server.time_entries t JOIN taptime_server.work_events w ON w.id=t.start_work_event_id WHERE w.id=$1',[ids.event1]);
+  expect(stored.rows).toEqual([{event:'online',entry:'online'}]);
 });

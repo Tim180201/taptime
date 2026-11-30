@@ -1,5 +1,7 @@
 export const APP_VERSION_HEADER = 'X-TapTime-App';
 export const MOBILE_SESSION_V2 = 'application/vnd.taptime.mobile-session.v2+json';
+export const MOBILE_SESSION_V4 = 'application/vnd.taptime.mobile-session.v4+json';
+export const WEB_SESSION_V3 = 'application/vnd.taptime.web-session.v3+json';
 export const MOBILE_SESSION_V3 = 'application/vnd.taptime.mobile-session.v3+json';
 export const APP_UPDATE_MESSAGE = 'Bitte App aktualisieren';
 export interface AppVersion { readonly platform: 'ios' | 'android'; readonly build: number; readonly commit: string }

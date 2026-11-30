@@ -162,6 +162,7 @@ export class BusinessEngine {
       target: workEvent.target,
       status: 'started',
       startedAt: workEvent.occurredAt,
+      ...('workMode' in workEvent ? { workMode: workEvent.workMode } : {}),
       startedVia: workEventTriggerType(workEvent),
     };
 

@@ -1,3 +1,5 @@
+import type {WorkMode} from '@taptime/core';
+import {WorkModeField} from './WorkModeField';
 import {useAssignedTargets,combineTargets,targetLabel,targetKey} from '../../mobile/src/search/useAssignedTargets';
 import {useSearchPages} from '../../mobile/src/search/useSearchPages';
 import {SearchField,SearchStatus} from './SearchControls';
@@ -12,7 +14,7 @@ import type { AdminWebCapability,AdminWebState } from './contracts';
 import { timeEditMessages,type TimeEditInput } from './timeEditing';
 import { MobileSheet } from './MobileSheet';
 
-type ReadyState=Pick<Extract<AdminWebState,{status:'ready'}>,'role'|'membershipId'|'timeEditBusy'|'workTargets'|'availableSections'>;
+type ReadyState=Pick<Extract<AdminWebState,{status:'ready'}>,'workModeEnabled'|'role'|'membershipId'|'timeEditBusy'|'workTargets'|'availableSections'>;
 type Context={personLabel?:string;state:ReadyState;administration:AdminWebCapability;targetMembershipId:string;online:boolean};
 export const TimeEditingContext=createContext<Context|null>(null);
 export function TimeEditingProvider({state,administration,targetMembershipId,personLabel,children,readOnly=false}:{readOnly?:boolean;personLabel?:string;state:ReadyState;administration:AdminWebCapability;targetMembershipId?:string;children:ReactNode}) {
@@ -64,6 +66,9 @@ export function TimeRecordControls({record,directStop=false,inline=false}:{recor
 }
 function TimeEditForm({kind,day,record,onClose}:{kind:Exclude<TimeEditInput['kind'],'void'>;day?:string;record?:SafeOwnTimeRecord;onClose:()=>void}) {
   const context=useContext(TimeEditingContext)!;
+  const [workMode,setWorkMode]=useState<WorkMode|''>('');
+  const modeVisible=!!context.state.workModeEnabled && (kind==='backfill'||kind==='correct');
+  const selectedMode=modeVisible && workMode ? {workMode} : {};
   const [originalEnd]=useState(()=>kind==='stop'?new Date().toISOString():record?.stoppedAt);
   const [date,setDate]=useState(()=>(kind==='stop'?originalEnd:record?.startedAt)?toZonedMinuteInput((kind==='stop'?originalEnd:record?.startedAt)!).slice(0,10):day??'');
   const [start,setStart]=useState(record?toZonedMinuteInput(record.startedAt).slice(11):'08:00');
@@ -85,7 +90,8 @@ function TimeEditForm({kind,day,record,onClose}:{kind:Exclude<TimeEditInput['kin
   const target=combineTargets(page.state.items,favorites).find(t=>`${t.targetType}:${t.targetId}`===selected);
   useEffect(()=>{if(page.state.status==='ready'&&!page.state.busy&&!page.state.failed&&!assigned.state.busy&&selected&&!target)setSelected('');},[page.state,selected,target]);
   const own=context.targetMembershipId===context.state.membershipId;
-  const reasonRequired=!own && context.state.role==='standortleitung';
+  const changingMode=kind==='correct' && !!selectedMode.workMode;
+  const reasonRequired=changingMode || (!own && context.state.role==='standortleitung');
   const values={date,start,end,originalStart:record?.startedAt,originalEnd,stopOnly:kind==='stop'};
   const {startedAt,stoppedAt}=resolveTimeFields(values);
   const save=async()=>{
@@ -101,8 +107,9 @@ function TimeEditForm({kind,day,record,onClose}:{kind:Exclude<TimeEditInput['kin
       if(!startedAt || !stoppedAt){setNotice({ kind: 'error', text: 'Prüfen Sie Datum und Uhrzeiten in deutscher Ortszeit. Nicht eindeutige Zeiten bei der Zeitumstellung können nicht übernommen werden.' });return;}
       if(kind==='backfill') {
         if(page.state.busy||page.state.failed||!target){setNotice({ kind: 'error', text: 'Wählen Sie einen Kunden oder ein Projekt.' });return;}
-        input={kind,targetMembershipId:context.targetMembershipId,target,startedAt,stoppedAt,reason:own?null:reason,comment:own&&comment.trim()?comment:null};
-      } else input={kind,record:record!,targetMembershipId:context.targetMembershipId,startedAt,stoppedAt,reason:own?null:reason};
+        if (modeVisible && !workMode) return;
+        input={kind,...selectedMode,targetMembershipId:context.targetMembershipId,target,startedAt,stoppedAt,reason:own?null:reason,comment:own&&comment.trim()?comment:null};
+      } else input={kind,...selectedMode,record:record!,targetMembershipId:context.targetMembershipId,startedAt,stoppedAt,reason:own&&!changingMode?null:reason};
     }
     setSaving(true);
     try {
@@ -141,10 +148,11 @@ function TimeEditForm({kind,day,record,onClose}:{kind:Exclude<TimeEditInput['kin
       </fieldset>:null}
     </div>:null}
     {kind==='correct' && record?<p className="full-field">{record.targetDisplayName}</p>:null}
+    {modeVisible ? <WorkModeField required={kind==='backfill'} value={workMode} onChange={setWorkMode} disabled={saving}/> : null}
     {kind!=='comment'?<><TimeFields {...values} onDate={setDate} onStart={setStart} onEnd={setEnd} disabled={saving||archivePending} checkInterval={kind==='correct'}/>
 </>:null}
     {kind==='comment'||(kind==='backfill'&&own)?<label className="full-field">{kind==='comment'?'Kommentar':'Kommentar (optional)'}<textarea required={kind==='comment'} value={comment} disabled={saving||archivePending} onChange={e=>setComment(e.target.value)}/></label>:null}
-    {kind!=='comment'&&!own?<label className="full-field">{reasonRequired?'Grund (Pflicht)':'Grund (freiwillig)'}<textarea required={reasonRequired} data-field-error={Array.from(reason).length>500?'Bitte höchstens 500 Zeichen eingeben.':undefined} value={reason} disabled={saving||archivePending} onChange={e=>setReason(e.target.value)}/></label>:null}
+    {kind!=='comment'&&(!own||changingMode)?<label className="full-field">{reasonRequired?'Grund (Pflicht)':'Grund (freiwillig)'}<textarea required={reasonRequired} data-field-error={Array.from(reason).length>500?'Bitte höchstens 500 Zeichen eingeben.':undefined} value={reason} disabled={saving||archivePending} onChange={e=>setReason(e.target.value)}/></label>:null}
     {notice?<p className={notice.kind==='error'?'full-field field-error':'full-field'} role={notice.kind==='error'?'alert':'status'}>{notice.text}</p>:null}
     {!context.online?<p role="status">Nur online möglich. Ihre Eingaben bleiben erhalten.</p>:null}
     <button className="primary-action" disabled={saving||!context.online} aria-busy={saving}>{saving?(archivePending?ADMINISTRATION_ARCHIVE_PENDING:'Wird gespeichert …'):archivePending?'Erneut prüfen':kind==='stop'?'Zeit beenden':'Speichern'}</button>

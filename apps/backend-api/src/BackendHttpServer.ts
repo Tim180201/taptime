@@ -1,3 +1,6 @@
+import { WORK_MODE_ACCEPT } from '@taptime/mobile-work-contract';
+import {validateManualLifecycleRequestV2, isBackfillTimeRequestV2} from '@taptime/mobile-work-contract';
+import {validateTimeRecordCorrectionRequestV2, parseRestoreReviewRequestV2} from '@taptime/time-review-contract';
 import { isRestoreEvidenceCommandV1 } from '@taptime/offline-sync-contract';
 import { isPersonnelNumber, isWorkWageType } from '@taptime/administration-contract';
 import { RECOVERY_REVIEW_MAXIMUM_RESPONSE_BYTES, RECOVERY_LIFECYCLE_ACCEPT, parseRestoreReviewRequest, parseReviewDaysRequest, REVIEW_DAYS_MAXIMUM_BYTES } from '@taptime/time-review-contract';
@@ -9,14 +12,14 @@ import { isTargetAssignmentChangeRequest, parseTargetAssignmentQuery, parseQuota
 import { isIsoTimestamp } from '@taptime/core';
 import {isInspectTagRequest,isRemoveNfcTagRequest} from '@taptime/mobile-work-contract';
 import {isManageCustomerRequest} from '@taptime/mobile-work-contract';
-import { APP_VERSION_HEADER, APP_UPDATE_MESSAGE, MOBILE_SESSION_V2, MOBILE_SESSION_V3, parseAppVersion } from '@taptime/mobile-work-contract';
+import { APP_VERSION_HEADER, APP_UPDATE_MESSAGE, MOBILE_SESSION_V2, MOBILE_SESSION_V3, MOBILE_SESSION_V4, WEB_SESSION_V3, parseAppVersion } from '@taptime/mobile-work-contract';
 import minimumAppBuilds from './minimumAppBuilds.json';
 import { isOfflineSequenceSkipCommand } from '@taptime/offline-sync-contract';
 import {isVoidTimeRequest,isVoidedTimeQuery} from '@taptime/mobile-work-contract';
 import { isCustomerHoursRequest, isSetCustomerQuotaRequest } from '@taptime/mobile-work-contract';
 import { isOrganizationPausedError } from '@taptime/backend-identity';
 import { isBackfillTargetQueryRequest, isAdministrationStopRequest, TIME_CALENDAR_ACCEPT_V2, TIME_CALENDAR_ACCEPT, TIME_DETAILS_ACCEPT, TIME_DETAILS_ACCEPT_V3, isBackfillTimeRequest, isCommentTimeRequest } from '@taptime/mobile-work-contract';
-import { OPERATOR_PACKAGE_ACCEPT, OPERATOR_NAMED_ADMIN_ACCEPT } from './OperatorCoordinator.js';
+import { OPERATOR_WORK_MODE_ACCEPT, OPERATOR_PACKAGE_ACCEPT, OPERATOR_NAMED_ADMIN_ACCEPT } from './OperatorCoordinator.js';
 import { MANAGED_PEOPLE_ACCEPT_V5, isManagedActiveSummaryRequestV5, MANAGED_PEOPLE_ACCEPT_V4, MANAGED_PEOPLE_ACCEPT_V3, MANAGED_PEOPLE_ACCEPT_V2, isManagedPersonTimeRequest, isManagedActiveSummaryRequest } from '@taptime/administration-contract/managed-people';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -75,7 +78,7 @@ import {
   isOfflineIsoTimestamp,
   isPositiveSafeInteger,
   isOfflineLifecycleEventCommandV2,
-  isOfflineLifecycleEventCommandV3,
+  isOfflineLifecycleEventCommandV3, isOfflineLifecycleEventCommandV4, isRestoreEvidenceCommandV2,
   isValidRetryAfterSeconds,
   type OfflineCaptureLeaseIssueCommand,
   type OfflineCaptureLeasePageCommand,
@@ -120,6 +123,7 @@ export const BACKEND_HTTP_ROUTES = Object.freeze({
   '/v1/lifecycle-events/offline/skip': 'offline_sequence_skip',
   '/v2/administration/review-days/query': 'admin_review_days_query_v2',
   '/v5/administration/review-items/query': 'admin_review_item_query_v5',
+  '/v2/administration/restore-reviews/resolve': 'admin_restore_review_resolution_v2',
   '/v1/administration/restore-reviews/resolve': 'admin_restore_review_resolution',
   '/v1/administration/review-days/query': 'admin_review_days_query',
   '/v4/administration/review-items/query': 'admin_review_item_query_v4',
@@ -128,16 +132,20 @@ export const BACKEND_HTTP_ROUTES = Object.freeze({
   '/v1/operator/session': 'operator_session',
   '/v1/operator/overview': 'operator_overview',
   '/v1/operator/organizations/create': 'operator_create',
+  '/v1/operator/organizations/work-mode': 'operator_work_mode',
   '/v1/operator/organizations/package': 'operator_package',
   '/v1/operator/organizations/status': 'operator_status',
   '/v1/operator/audit': 'operator_audit',
   '/v1/operator/health': 'operator_health',
   '/v1/time-records/stop': 'administration_stop',
+  '/v2/time-records/backfill': 'time_backfill_v2',
   '/v1/time-records/backfill': 'time_backfill',
   '/v1/time-records/comment': 'time_comment',
   '/v1/time-records/void': 'time_void',
   '/v1/time-records/voided/query': 'time_voided_query',
   '/v5/time-entries/export': 'time_entry_export_v5',
+  '/v6/time-entries/export': 'time_entry_export_v6',
+  '/v7/time-entries/export': 'time_entry_export_v7',
   '/v4/time-entries/export': 'time_entry_export_v4',
   '/v1/customers/hours/query': 'customer_hours',
   '/v1/administration/nfc-tags/inspect':'admin_tag_inspect',
@@ -148,6 +156,7 @@ export const BACKEND_HTTP_ROUTES = Object.freeze({
   '/v1/administration/customers/quota': 'admin_customer_quota',
   '/v1/mobile/own-time/query': 'mobile_own_time',
   '/v1/mobile/work-targets/query': 'mobile_work_targets',
+  '/v2/lifecycle-events/manual': 'manual_lifecycle_v2',
   '/v1/lifecycle-events/manual': 'manual_lifecycle',
   '/v1/lifecycle-events/manual-break': 'manual_break_lifecycle',
   '/v1/administration/projects/query': 'admin_project_query',
@@ -159,6 +168,7 @@ export const BACKEND_HTTP_ROUTES = Object.freeze({
   '/v1/administration/time-records/backfill-targets/query': 'admin_time_backfill_targets',
   '/v1/administration/time-records/query': 'admin_time_record_query',
   '/v2/administration/time-records/query': 'admin_time_record_query_v2',
+  '/v2/administration/time-records/correct': 'admin_time_record_correction_v2',
   '/v1/administration/time-records/correct': 'admin_time_record_correction',
   '/v1/administration/review-items/query': 'admin_review_item_query',
   '/v2/administration/review-items/query': 'admin_review_item_query_v2',
@@ -195,6 +205,7 @@ export const BACKEND_HTTP_ROUTES = Object.freeze({
   '/v1/administration/setup-projection': 'admin_setup_projection',
   '/v2/administration/setup-projection': 'admin_setup_projection_v2',
   '/v1/restore-recovery': 'restore_recovery',
+  '/v2/restore-recovery/evidence': 'restore_evidence_v2',
   '/v1/restore-recovery/evidence': 'restore_evidence',
   '/v1/session': 'session',
   '/v2/session': 'session_v2',
@@ -211,6 +222,7 @@ export const BACKEND_HTTP_ROUTES = Object.freeze({
   '/v1/lifecycle-events/offline': 'offline_lifecycle',
   '/v2/lifecycle-events/offline': 'offline_lifecycle_v2',
   '/v3/lifecycle-events/offline': 'offline_lifecycle_v3',
+  '/v5/lifecycle-events/offline': 'offline_lifecycle_v5',
   '/v4/lifecycle-events/offline': 'offline_lifecycle_v4',
   '/v1/lifecycle-events/reconcile': 'offline_reconciliation',
   '/v2/lifecycle-events/reconcile': 'offline_reconciliation_v2',
@@ -441,12 +453,12 @@ async function handleRequest(
       isAdministrationRoute(route)
       || route === 'employee_enrollment_redeem'
       || isOfflineRoute(route)
-      || route === 'manual_lifecycle'
+      || route === 'manual_lifecycle' || route === 'manual_lifecycle_v2'
       || route === 'manual_break_lifecycle'
       || route === 'lock_screen_capability'
       || route === 'lock_screen_action'
       || route === 'administration_stop'
-      || route === 'time_backfill'
+      || route === 'time_backfill' || route === 'time_backfill_v2'
       || route === 'time_comment'
       || route === 'time_void'
       || route === 'time_voided_query'
@@ -515,7 +527,7 @@ async function handleRequest(
       options,
       correlationId,
       timeoutMilliseconds,
-      request.headers.accept === MOBILE_SESSION_V3 ? 3 : request.headers.accept === MOBILE_SESSION_V2 ? 2 : 1,
+      request.headers.accept === MOBILE_SESSION_V4 ? 4 : request.headers.accept === MOBILE_SESSION_V3 ? 3 : request.headers.accept === MOBILE_SESSION_V2 ? 2 : 1,
     );
     return;
   }
@@ -526,7 +538,7 @@ async function handleRequest(
       dependencies,
       options,
       correlationId,
-      timeoutMilliseconds,
+      timeoutMilliseconds, request.headers.accept === WEB_SESSION_V3,
     );
     return;
   }
@@ -581,7 +593,7 @@ async function handleRequest(
 
   if (route.startsWith('operator_')) {
     response.setHeader('Vary','Accept');
-    const result = await dependencies.operator!.execute(accessToken,route.slice(9) as import('./OperatorCoordinator.js').OperatorAction,body,[OPERATOR_PACKAGE_ACCEPT,OPERATOR_NAMED_ADMIN_ACCEPT].includes(request.headers.accept ?? ''),request.headers.accept === OPERATOR_NAMED_ADMIN_ACCEPT);
+    const result = await dependencies.operator!.execute(accessToken,route.slice(9) as import('./OperatorCoordinator.js').OperatorAction,body,[OPERATOR_PACKAGE_ACCEPT,OPERATOR_NAMED_ADMIN_ACCEPT,OPERATOR_WORK_MODE_ACCEPT].includes(request.headers.accept ?? ''),[OPERATOR_NAMED_ADMIN_ACCEPT,OPERATOR_WORK_MODE_ACCEPT].includes(request.headers.accept ?? ''),...(request.headers.accept === OPERATOR_WORK_MODE_ACCEPT ? [true] as const : []));
     respondOperatorResult(response,result); return;
   }
 
@@ -609,13 +621,13 @@ async function handleRequest(
     }catch(error){if(isOrganizationPausedError(error)){respondError(response,403,'organization_paused');return;}respondError(response,503,'service_unavailable');}
     return;
   }
-  if (route === 'time_backfill' || route === 'time_comment') {
-    if (!(route==='time_backfill' ? isBackfillTimeRequest(body) : isCommentTimeRequest(body))) {
+  if (route === 'time_backfill' || route === 'time_backfill_v2' || route === 'time_comment') {
+    if (!(route==='time_backfill_v2' ? isBackfillTimeRequestV2(body) : route==='time_backfill' ? isBackfillTimeRequest(body) : isCommentTimeRequest(body))) {
       respondError(response,400,'invalid_request'); return;
     }
     try {
       if (!dependencies.timeSupplement) { respondError(response,503,'service_unavailable'); return; }
-      const result=await withTimeout(dependencies.timeSupplement.execute(accessToken,route==='time_backfill'?'backfill':'comment',body),timeoutMilliseconds);
+      const result=await withTimeout(dependencies.timeSupplement.execute(accessToken,route==='time_comment'?'comment':'backfill',body,...(route==='time_backfill_v2' ? [true] as const : [])),timeoutMilliseconds);
       respondJson(response,result.status==='committed'?200:result.status==='authority_rejected'?403:result.status==='unavailable'?503:422,result);
     } catch (error) {
       if (isOrganizationPausedError(error)) { respondError(response,403,'organization_paused'); return; }
@@ -709,7 +721,8 @@ async function handleRequest(
     if (!parsed) { respondError(response, 400, 'invalid_request'); return; }
     const reader = dependencies.employeeEnrollment;
     if (!reader.queryArchive) { respondError(response, 503, 'service_unavailable'); return; }
-    const result = await withTimeout(reader.queryArchive(archiveKind, { accessToken, request: parsed }), timeoutMilliseconds);
+    response.setHeader('Vary','Accept');
+    const result = await withTimeout(reader.queryArchive(archiveKind, { accessToken, request: parsed, ...(archiveKind === 'person_time' && request.headers.accept === WORK_MODE_ACCEPT ? {includeWorkMode:true} : {}) }), timeoutMilliseconds);
     if (result.status === 'succeeded') respondJson(response, 200, result.response, archiveKind === 'status' ? 32 * 1024 : archiveKind === 'person_time' ? TIME_REVIEW_READ_RESPONSE_MAXIMUM_BYTES : undefined);
     else respondError(response, result.status === 'invalid_request' ? 400 : result.status === 'unauthorized' ? 401 : 403, result.status);
     return;
@@ -720,7 +733,7 @@ async function handleRequest(
     if (!reader?.querySearch) { respondError(response, 503, 'service_unavailable'); return; }
     // Rejections are fixed codes. The shared exception handler logs only route and
     // correlation ID; request bodies, SQL messages and search terms never enter it.
-    const result = await withTimeout(reader.querySearch(kind, { accessToken, request: parsed }), timeoutMilliseconds);
+    const result = await withTimeout(reader.querySearch(kind, { accessToken, request: parsed, ...((kind === 'customer_person_days' || kind === 'customer_detail') && request.headers.accept === WORK_MODE_ACCEPT ? {includeWorkMode:true} : {}) }), timeoutMilliseconds);
     if (result.status === 'succeeded') {
       // The installed App's v3 parser rejects additional fields. Only v4 exposes sign-ins.
       const value = route === 'admin_employee_memberships_projection_v3' && 'employeeMemberships' in result.response
@@ -736,8 +749,8 @@ async function handleRequest(
     else respondError(response, 403, 'forbidden');
   };
   if (route === 'customer_hours_page') { await searchRead('customer_hours', dependencies.mobileWorkReader); return; }
-  if (route === 'customer_person_days') { await searchRead('customer_person_days', dependencies.mobileWorkReader); return; }
-  if (route === 'customer_hours_detail') { await searchRead('customer_detail', dependencies.mobileWorkReader); return; }
+  if (route === 'customer_person_days') { response.setHeader('Vary','Accept'); await searchRead('customer_person_days', dependencies.mobileWorkReader); return; }
+  if (route === 'customer_hours_detail') { response.setHeader('Vary','Accept'); await searchRead('customer_detail', dependencies.mobileWorkReader); return; }
   if (route === 'mobile_work_targets_v2') { await searchRead('work_targets', dependencies.mobileWorkReader); return; }
   if (route === 'admin_project_query_v2') { await searchRead('projects', dependencies.projectAdministration); return; }
   if (route === 'admin_time_backfill_targets_v2') { await searchRead('backfill_targets', dependencies.timeReview); return; }
@@ -765,8 +778,8 @@ async function handleRequest(
   if (route === 'mobile_own_time') {
     response.setHeader('Vary','Accept');
     await handleMobileOwnTime(response, accessToken, body, dependencies, options,
-      correlationId, timeoutMilliseconds, acceptsTimeDetails(request.headers.accept) || request.headers.accept === TIME_CALENDAR_ACCEPT || request.headers.accept === TIME_CALENDAR_ACCEPT_V2,
-      request.headers.accept === TIME_CALENDAR_ACCEPT || request.headers.accept === TIME_CALENDAR_ACCEPT_V2, request.headers.accept === TIME_CALENDAR_ACCEPT_V2);
+      correlationId, timeoutMilliseconds, acceptsTimeDetails(request.headers.accept) || request.headers.accept === TIME_CALENDAR_ACCEPT || request.headers.accept === TIME_CALENDAR_ACCEPT_V2 || request.headers.accept === WORK_MODE_ACCEPT,
+      request.headers.accept === TIME_CALENDAR_ACCEPT || request.headers.accept === TIME_CALENDAR_ACCEPT_V2 || request.headers.accept === WORK_MODE_ACCEPT, request.headers.accept === TIME_CALENDAR_ACCEPT_V2 || request.headers.accept === WORK_MODE_ACCEPT, request.headers.accept === WORK_MODE_ACCEPT);
     return;
   }
   if (route === 'mobile_work_targets') {
@@ -774,9 +787,9 @@ async function handleRequest(
       correlationId, timeoutMilliseconds);
     return;
   }
-  if (route === 'manual_lifecycle') {
+  if (route === 'manual_lifecycle' || route === 'manual_lifecycle_v2') {
     await handleManualLifecycle(response, accessToken, body, dependencies, options,
-      correlationId, timeoutMilliseconds, acceptsTimeDetails(request.headers.accept), (request.headers.accept === TIME_DETAILS_ACCEPT_V3 || request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT), request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT);
+      correlationId, timeoutMilliseconds, acceptsTimeDetails(request.headers.accept), (request.headers.accept === TIME_DETAILS_ACCEPT_V3 || request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT), request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT, route === 'manual_lifecycle_v2');
     return;
   }
   if (route === 'manual_break_lifecycle') {
@@ -1102,6 +1115,9 @@ async function handleRequest(
     );
     return;
   }
+  if (route === 'time_entry_export_v6' || route === 'time_entry_export_v7') {
+    await handleTimeEntryExport(response,accessToken,body,dependencies,options,correlationId,timeoutMilliseconds,route === 'time_entry_export_v6' ? 6 : 7); return;
+  }
   if (route === 'time_entry_export_v5') {
     await handleTimeEntryExport(response,accessToken,body,dependencies,options,correlationId,timeoutMilliseconds,5); return;
   }
@@ -1136,12 +1152,12 @@ async function handleRequest(
   }
   if (route === 'admin_time_record_query_v2') {
     await handleTimeRecordQuery(response, accessToken, body, dependencies, options,
-      correlationId, timeoutMilliseconds, true, acceptsTimeDetails(request.headers.accept));
+      correlationId, timeoutMilliseconds, true, acceptsTimeDetails(request.headers.accept) || request.headers.accept === WORK_MODE_ACCEPT, request.headers.accept === WORK_MODE_ACCEPT);
     return;
   }
-  if (route === 'admin_time_record_correction') {
+  if (route === 'admin_time_record_correction' || route === 'admin_time_record_correction_v2') {
     await handleTimeRecordCorrection(response, accessToken, body, dependencies, options,
-      correlationId, timeoutMilliseconds);
+      correlationId, timeoutMilliseconds, route === 'admin_time_record_correction_v2');
     return;
   }
   if (route === 'admin_review_item_query') {
@@ -1150,22 +1166,24 @@ async function handleRequest(
     return;
   }
   if (route === 'admin_review_days_query' || route === 'admin_review_days_query_v2') {
+    if (route === 'admin_review_days_query_v2') response.setHeader('Vary','Accept');
     const input = parseReviewDaysRequest(body);
     if (!input) { respondError(response, 400, 'invalid_request'); return; }
     const reader = (route === 'admin_review_days_query_v2' ? dependencies.timeReview.queryReviewDaysV2 : dependencies.timeReview.queryReviewDays)?.bind(dependencies.timeReview);
     if (!reader) { respondError(response, 503, 'service_unavailable'); return; }
     await handleTimeReviewRead(response, options, correlationId, timeoutMilliseconds,
-      deadlineEpochMilliseconds => reader({ accessToken, request: input }, { deadlineEpochMilliseconds }),
+      deadlineEpochMilliseconds => reader({ accessToken, request: input, ...(route === 'admin_review_days_query_v2' && request.headers.accept === WORK_MODE_ACCEPT ? {includeWorkMode:true} : {}) }, { deadlineEpochMilliseconds }),
       REVIEW_DAYS_MAXIMUM_BYTES);
     return;
   }
-  if (route === 'admin_restore_review_resolution') {
-    const input = parseRestoreReviewRequest(body);
+  if (route === 'admin_restore_review_resolution' || route === 'admin_restore_review_resolution_v2') {
+    const includeWorkMode = route === 'admin_restore_review_resolution_v2';
+    const input = (includeWorkMode ? parseRestoreReviewRequestV2 : parseRestoreReviewRequest)(body);
     if (!input) { respondError(response, 400, 'invalid_request'); return; }
     const writer = dependencies.timeReview.resolveRestoreReview?.bind(dependencies.timeReview);
     if (!writer) { respondError(response, 503, 'service_unavailable'); return; }
     await handleTimeReviewWrite(response, options, correlationId, timeoutMilliseconds,
-      deadlineEpochMilliseconds => writer({ accessToken, request: input }, { deadlineEpochMilliseconds }));
+      deadlineEpochMilliseconds => writer({ accessToken, request: input, ...(includeWorkMode ? {includeWorkMode} : {}) }, { deadlineEpochMilliseconds }));
     return;
   }
   if (route === 'admin_review_item_query_v5') {
@@ -1296,8 +1314,9 @@ async function handleRequest(
       correlationId, timeoutMilliseconds, 3, acceptsTimeDetails(request.headers.accept), request.headers.accept === TIME_DETAILS_ACCEPT_V3);
     return;
   }
-  if (route === 'restore_evidence') {
-    if (!isRestoreEvidenceCommandV1(body)) { respondError(response,400,'invalid_request'); return; }
+  if (route === 'restore_evidence' || route === 'restore_evidence_v2') {
+    const valid = route === 'restore_evidence' ? isRestoreEvidenceCommandV1 : isRestoreEvidenceCommandV2;
+    if (!valid(body)) { respondError(response,400,'invalid_request'); return; }
     if (!dependencies.offlineLifecycleIngestor.recover) { respondError(response,503,'service_unavailable'); return; }
     try {
       const result = await withTimeout(dependencies.offlineLifecycleIngestor.recover({accessToken,command:body}),timeoutMilliseconds);
@@ -1323,9 +1342,9 @@ async function handleRequest(
     }
     return;
   }
-  if (route === 'offline_lifecycle_v4') {
+  if (route === 'offline_lifecycle_v4' || route === 'offline_lifecycle_v5') {
     await handleOfflineLifecycle(response, accessToken, body, dependencies, options,
-      correlationId, timeoutMilliseconds, 4, acceptsTimeDetails(request.headers.accept), request.headers.accept === TIME_DETAILS_ACCEPT_V3);
+      correlationId, timeoutMilliseconds, route === 'offline_lifecycle_v5' ? 5 : 4, acceptsTimeDetails(request.headers.accept), request.headers.accept === TIME_DETAILS_ACCEPT_V3);
     return;
   }
   if (route === 'offline_reconciliation') {
@@ -1421,11 +1440,11 @@ async function handleSession(
   options: BackendHttpServerOptions,
   correlationId: string,
   timeoutMilliseconds: number,
-  representation: 1 | 2 | 3,
+  representation: 1 | 2 | 3 | 4,
 ): Promise<void> {
   try {
     const resolution = await withTimeout(
-      dependencies.sessionAuthority.resolve(accessToken),
+      dependencies.sessionAuthority.resolve(accessToken, ...(representation === 4 ? [true] as const : [])),
       timeoutMilliseconds,
     );
     if (resolution.status === 'rejected') {
@@ -1437,7 +1456,7 @@ async function handleSession(
     // must never be used as authority; the capability always comes from SQL.
     response.setHeader('Vary', 'Accept');
     if (representation !== 1) {
-      response.setHeader('Content-Type', `${representation === 3 ? MOBILE_SESSION_V3 : MOBILE_SESSION_V2}; charset=utf-8`);
+      response.setHeader('Content-Type', `${representation === 4 ? MOBILE_SESSION_V4 : representation === 3 ? MOBILE_SESSION_V3 : MOBILE_SESSION_V2}; charset=utf-8`);
       respondJson(response, 200, resolution.session);
     } else {
       const { userId, membershipId, organizationId, role } = resolution.session;
@@ -1459,14 +1478,14 @@ async function handleAdministrationSession(
   dependencies: BackendApiDependencies,
   options: BackendHttpServerOptions,
   correlationId: string,
-  timeoutMilliseconds: number,
+  timeoutMilliseconds: number, includeWorkMode: boolean,
 ): Promise<void> {
   try {
     if (dependencies.administrationSessionAuthority === undefined) {
       throw new Error('Administration session authority is unavailable');
     }
     const resolution = await withTimeout(
-      dependencies.administrationSessionAuthority.resolve(accessToken),
+      dependencies.administrationSessionAuthority.resolve(accessToken, ...(includeWorkMode ? [true] as const : [])),
       timeoutMilliseconds,
     );
     if (resolution.status === 'rejected') {
@@ -1474,6 +1493,7 @@ async function handleAdministrationSession(
       return;
     }
     await recordSessionSignIn(resolution.session, dependencies, options, correlationId, timeoutMilliseconds);
+    response.setHeader('Vary','Accept');
     respondJson(response, 200, resolution.session);
   } catch (error) {
     if (isOrganizationPausedError(error)) { respondError(response, 403, 'organization_paused'); return; }
@@ -1496,6 +1516,7 @@ async function handleMobileOwnTime(
   includeTimeDetails = false,
   includeCalendarBreaks = false,
   includeActiveCapture = false,
+  includeWorkMode = false,
 ): Promise<void> {
   if (!validateMobileOwnTimeQueryRequest(body)) {
     respondError(response, 400, 'invalid_request');
@@ -1508,7 +1529,7 @@ async function handleMobileOwnTime(
   }
   try {
     const result = await withTimeout(
-      reader.queryOwnTime({ accessToken, request: body, ...(includeTimeDetails ? {includeTimeDetails:true} : {}), ...(includeCalendarBreaks ? {includeCalendarBreaks:true} : {}), ...(includeActiveCapture ? {includeActiveCapture:true} : {}) }),
+      reader.queryOwnTime({ accessToken, request: body, ...(includeTimeDetails ? {includeTimeDetails:true} : {}), ...(includeCalendarBreaks ? {includeCalendarBreaks:true} : {}), ...(includeActiveCapture ? {includeActiveCapture:true} : {}), ...(includeWorkMode ? {includeWorkMode:true} : {}) }),
       timeoutMilliseconds,
     );
     respondMobileReadResult(response, result);
@@ -1560,10 +1581,11 @@ async function handleManualLifecycle(
   timeoutMilliseconds: number,
   includeTimeDetails = false,
   includeLocationDecisions = false,
-  includeRecoveryState = false,
+  includeRecoveryState = false, includeWorkMode = false,
 ): Promise<void> {
   response.setHeader('Vary','Accept');
-  if (!validateManualLifecycleRequest(body)) {
+  const validate = includeWorkMode ? validateManualLifecycleRequestV2 : validateManualLifecycleRequest;
+  if (!validate(body)) {
     respondError(response, 400, 'invalid_request');
     return;
   }
@@ -1585,6 +1607,7 @@ async function handleManualLifecycle(
         workEvent: {
           id: WorkEventId(body.workEvent.id),
           target,
+          ...(validateManualLifecycleRequestV2(body) && body.workEvent.workMode ? {workMode: body.workEvent.workMode} : {}),
         },
         receipt: {
           id: body.receipt.id,
@@ -2170,15 +2193,17 @@ async function handleTimeEntryExport(
   options: BackendHttpServerOptions,
   correlationId: string,
   timeoutMilliseconds: number,
-  schemaVersion: 1 | 2 | 3 | 4 | 5 = 1,
+  schemaVersion: 1 | 2 | 3 | 4 | 5 | 6 | 7 = 1,
 ): Promise<void> {
-  const validation = schemaVersion === 5 ? validateMonthlyExportRequest(body) : validateTimeEntryExportRequest(body);
+  const validation = (schemaVersion === 5 || schemaVersion === 7) ? validateMonthlyExportRequest(body) : validateTimeEntryExportRequest(body);
   if (validation.status === 'invalid_request') {
     respondError(response, 400, 'invalid_request');
     return;
   }
   if (
-    (schemaVersion === 5 && dependencies.timeEntryExporter.exportTimeEntriesV5 === undefined)
+    (schemaVersion === 7 && dependencies.timeEntryExporter.exportTimeEntriesV7 === undefined)
+    || (schemaVersion === 6 && dependencies.timeEntryExporter.exportTimeEntriesV6 === undefined)
+    || (schemaVersion === 5 && dependencies.timeEntryExporter.exportTimeEntriesV5 === undefined)
     || (schemaVersion === 4 && dependencies.timeEntryExporter.exportTimeEntriesV4 === undefined)
     || (schemaVersion === 2 && dependencies.timeEntryExporter.exportTimeEntriesV2 === undefined)
     || (schemaVersion === 3 && dependencies.timeEntryExporter.exportTimeEntriesV3 === undefined)
@@ -2200,7 +2225,9 @@ async function handleTimeEntryExport(
     });
     const exportCommand = { accessToken, correlationId, request: coordinatorRequest };
     const controls = { deadlineEpochMilliseconds, signal: controller.signal, streamResponse: true };
-    const result = schemaVersion === 5
+    const result = schemaVersion === 7 ? await withTimeout(dependencies.timeEntryExporter.exportTimeEntriesV7!(exportCommand, controls),timeoutMilliseconds)
+      : schemaVersion === 6 ? await withTimeout(dependencies.timeEntryExporter.exportTimeEntriesV6!(exportCommand, controls),timeoutMilliseconds)
+      : schemaVersion === 5
       ? await withTimeout(dependencies.timeEntryExporter.exportTimeEntriesV5!(exportCommand, controls),timeoutMilliseconds)
       : schemaVersion === 4
       ? await withTimeout(dependencies.timeEntryExporter.exportTimeEntriesV4!(exportCommand, controls),timeoutMilliseconds)
@@ -2272,6 +2299,7 @@ async function handleTimeRecordQuery(
   timeoutMilliseconds: number,
   version2 = false,
   includeTimeDetails = false,
+  includeWorkMode = false,
 ): Promise<void> {
   if(version2) response.setHeader('Vary','Accept');
   const validation = validateTimeRecordQueryRequest(body);
@@ -2287,7 +2315,7 @@ async function handleTimeRecordQuery(
     await handleTimeReviewRead(
       response, options, correlationId, timeoutMilliseconds,
       (deadlineEpochMilliseconds) => dependencies.timeReview.queryTimeRecordsV2!(
-        { accessToken, request: validation.request, ...(includeTimeDetails?{includeTimeDetails:true}:{}) }, { deadlineEpochMilliseconds },
+        { accessToken, request: validation.request, ...(includeWorkMode ? {includeWorkMode:true} : {}), ...(includeTimeDetails?{includeTimeDetails:true}:{}) }, { deadlineEpochMilliseconds },
       ),
     );
     return;
@@ -2346,9 +2374,9 @@ async function handleTimeRecordCorrection(
   dependencies: BackendApiDependencies,
   options: BackendHttpServerOptions,
   correlationId: string,
-  timeoutMilliseconds: number,
+  timeoutMilliseconds: number, includeWorkMode: boolean,
 ): Promise<void> {
-  const validation = validateTimeRecordCorrectionRequest(body);
+  const validation = (includeWorkMode ? validateTimeRecordCorrectionRequestV2 : validateTimeRecordCorrectionRequest)(body);
   if (validation.status === 'invalid_request') {
     respondError(response, 400, 'invalid_request');
     return;
@@ -2356,7 +2384,7 @@ async function handleTimeRecordCorrection(
   await handleTimeReviewWrite(
     response, options, correlationId, timeoutMilliseconds,
     (deadlineEpochMilliseconds) => dependencies.timeReview.correctTimeRecord(
-      { accessToken, request: validation.request }, { deadlineEpochMilliseconds },
+      { accessToken, request: validation.request, ...(includeWorkMode ? {includeWorkMode} : {}) }, { deadlineEpochMilliseconds },
     ),
   );
 }
@@ -3056,12 +3084,12 @@ async function handleOfflineLifecycle(
   options: BackendHttpServerOptions,
   correlationId: string,
   timeoutMilliseconds: number,
-  version: 1 | 2 | 3 | 4 = 1,
+  version: 1 | 2 | 3 | 4 | 5 = 1,
   includeTimeDetails = false,
   includeLocationDecisions = false,
 ): Promise<void> {
   response.setHeader('Vary','Accept');
-  const command = version === 4
+  const command = version === 5 && isOfflineLifecycleEventCommandV4(body) ? body : version >= 4
     ? parseOfflineLifecycleBodyV4(body)
     : version === 3
     ? parseOfflineLifecycleBodyV3(body)
@@ -3077,7 +3105,7 @@ async function handleOfflineLifecycle(
       dependencies.offlineLifecycleIngestor.ingest({ accessToken, command }),
       timeoutMilliseconds,
     );
-    const responseResult = version === 4 ? result : legacyOfflineLifecycleResult(result);
+    const responseResult = version >= 4 ? result : legacyOfflineLifecycleResult(result);
     switch (responseResult.status) {
       case 'synchronized':
         respondJson(response, 200, negotiatedLifecycleResult(responseResult, includeTimeDetails, includeLocationDecisions));
@@ -3216,7 +3244,7 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
     case 'health':
       return null;
     case 'operator_session': case 'operator_overview': case 'operator_create':
-    case 'operator_package': case 'operator_status': case 'operator_audit': case 'operator_health':
+    case 'operator_work_mode': case 'operator_package': case 'operator_status': case 'operator_audit': case 'operator_health':
       return 'operator_failed';
     case 'admin_tag_inspect': case 'admin_tag_inspect_v2': case 'admin_tag_remove': case 'admin_tag_reuse':
     case 'admin_customer_manage':
@@ -3258,6 +3286,8 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
     case 'admin_time_entry_export':
     case 'time_entry_export_v2':
     case 'time_entry_export_v5':
+    case 'time_entry_export_v6':
+    case 'time_entry_export_v7':
     case 'time_entry_export_v4':
     case 'time_entry_export_v3':
       return 'time_entry_export_failed';
@@ -3266,15 +3296,18 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
     case 'admin_time_record_query':
     case 'admin_time_record_query_v2':
     case 'administration_stop':
+    case 'time_backfill_v2':
     case 'time_backfill':
     case 'time_comment':
     case 'time_void':
     case 'time_voided_query':
+    case 'admin_time_record_correction_v2':
     case 'admin_time_record_correction':
     case 'admin_review_item_query':
     case 'admin_review_item_query_v2':
     case 'admin_review_days_query_v2':
     case 'admin_review_item_query_v5':
+    case 'admin_restore_review_resolution_v2':
     case 'admin_restore_review_resolution':
     case 'admin_review_days_query':
     case 'admin_review_item_query_v4':
@@ -3295,6 +3328,7 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
       return 'lock_screen_failed';
     case 'lifecycle':
     case 'deferred_lifecycle':
+    case 'manual_lifecycle_v2':
     case 'manual_lifecycle':
     case 'manual_break_lifecycle':
       return 'lifecycle_ingestion_failed';
@@ -3315,7 +3349,9 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
     case 'offline_lifecycle':
     case 'offline_lifecycle_v2':
     case 'offline_lifecycle_v3':
+    case 'offline_lifecycle_v5':
     case 'offline_lifecycle_v4':
+    case 'restore_evidence_v2':
     case 'restore_evidence':
     case 'offline_sequence_skip':
     case 'offline_reconciliation':
@@ -3361,18 +3397,20 @@ function isAdministrationRoute(route: Route): boolean {
     || route === 'admin_time_entry_export'
     || route === 'time_entry_export_v2'
     || route === 'time_entry_export_v5'
+    || route === 'time_entry_export_v6'
+    || route === 'time_entry_export_v7'
     || route === 'time_entry_export_v4'
     || route === 'time_entry_export_v3'
     || route === 'admin_time_backfill_targets_v2'
     || route === 'admin_time_backfill_targets'
     || route === 'admin_time_record_query'
     || route === 'admin_time_record_query_v2'
-    || route === 'admin_time_record_correction'
+    || route === 'admin_time_record_correction' || route === 'admin_time_record_correction_v2'
     || route === 'admin_review_item_query'
     || route === 'admin_review_item_query_v2'
     || route === 'admin_review_days_query_v2'
     || route === 'admin_review_item_query_v5'
-    || route === 'admin_restore_review_resolution'
+    || route === 'admin_restore_review_resolution' || route === 'admin_restore_review_resolution_v2'
     || route === 'admin_review_days_query'
     || route === 'admin_review_item_query_v4'
     || route === 'admin_review_item_query_v3'
@@ -3396,6 +3434,7 @@ function isOfflineRoute(route: Route): boolean {
     || route === 'offline_lifecycle'
     || route === 'offline_lifecycle_v2'
     || route === 'offline_lifecycle_v3'
+    || route === 'offline_lifecycle_v5'
     || route === 'offline_lifecycle_v4'
     || route === 'offline_sequence_skip'
     || route === 'offline_reconciliation'
@@ -4408,7 +4447,7 @@ function applyResponseHeaders(response: ServerResponse, correlationId: string): 
 function csvHeaders(
   response: ServerResponse,
   filename: string,
-  schemaVersion: 1 | 2 | 3 | 4 | 5,
+  schemaVersion: 1 | 2 | 3 | 4 | 5 | 6 | 7,
   options: BackendHttpServerOptions,
   correlationId: string,
 ): boolean {
@@ -4430,7 +4469,7 @@ function csvHeaders(
 }
 
 function respondCsv(response: ServerResponse, bytes: Uint8Array, filename: string,
-  schemaVersion: 1 | 2 | 3 | 4 | 5, options: BackendHttpServerOptions, correlationId: string): void {
+  schemaVersion: 1 | 2 | 3 | 4 | 5 | 6 | 7, options: BackendHttpServerOptions, correlationId: string): void {
   if (!csvHeaders(response, filename, schemaVersion, options, correlationId)) return;
   response.setHeader('Content-Length', String(bytes.byteLength));
   response.end(Buffer.from(bytes));

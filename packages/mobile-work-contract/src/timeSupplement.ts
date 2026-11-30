@@ -5,7 +5,9 @@ import { validateClosedPageRequest, validateWorkTargetResponse, type MobileWorkT
 // v3 additionally understands work_location_unavailable; response fields are unchanged.
 export const TIME_DETAILS_ACCEPT_V3 = 'application/vnd.taptime.time-details.v3+json';
 export const TIME_DETAILS_ACCEPT = 'application/vnd.taptime.time-details.v2+json';
+export const WORK_MODE_ACCEPT = 'application/vnd.taptime.work-mode.v1+json';
 export interface TimeRecordDetails {
+  readonly workMode?: import('@taptime/core').WorkMode | null;
   readonly lockScreenActions?: readonly LockScreenHistoryEvent[];
   readonly administrationStop?: { readonly at: string; readonly reason: string };
   readonly origin: 'nfc' | 'manual' | 'backfilled' | 'recovered';
@@ -50,14 +52,21 @@ export function isBackfillTimeRequest(v:unknown):v is BackfillTimeRequest {
     && ['customer','project','general_work'].includes(String(v.targetType)) && timestamp(v.startedAt) && timestamp(v.stoppedAt)
     && (v.reason===null || (typeof v.reason==='string' && Array.from(v.reason).length<=500)) && (v.comment===null || inputText(v.comment));
 }
+export function isBackfillTimeRequestV2(v: unknown): v is BackfillTimeRequest & {readonly workMode?: import('@taptime/core').WorkMode} {
+  if (!object(v)) return false;
+  const {workMode, ...prior} = v;
+  return (!Object.hasOwn(v, 'workMode') || workMode === 'online' || workMode === 'onsite') && isBackfillTimeRequest(prior);
+}
 export function isCommentTimeRequest(v:unknown):v is CommentTimeRequest {
   return object(v) && keys(v,['expectedMembershipId','commandId','timeRecordId','comment'])
     && uuid(v.expectedMembershipId) && uuid(v.commandId) && uuid(v.timeRecordId) && inputText(v.comment);
 }
-export function isTimeRecordDetails(v:unknown):v is TimeRecordDetails {
+export function isTimeRecordDetails(v:unknown, includeWorkMode = false):v is TimeRecordDetails {
   return object(v) && keys(v,['origin','baseRowVersion','effectiveRevisionNumber','comment','changed','change','overlapsAnotherRecord',
+      ...(includeWorkMode && Object.hasOwn(v,'workMode') ? ['workMode'] : []),
       ...(Object.hasOwn(v,'administrationStop')?['administrationStop']:[]),
       ...(Object.hasOwn(v,'lockScreenActions')?['lockScreenActions']:[])])
+    && (!Object.hasOwn(v,'workMode') || v.workMode === null || v.workMode === 'online' || v.workMode === 'onsite')
     && (!Object.hasOwn(v,'lockScreenActions') || isLockScreenHistory(v.lockScreenActions))
     && (!Object.hasOwn(v,'administrationStop') || (object(v.administrationStop) && keys(v.administrationStop,['at','reason'])
       && timestamp(v.administrationStop.at) && historicalReason(v.administrationStop.reason)))
@@ -68,10 +77,10 @@ export function isTimeRecordDetails(v:unknown):v is TimeRecordDetails {
     && (v.change===null || (object(v.change) && keys(v.change,['at','reason','actor']) && timestamp(v.change.at)
       && historicalReason(v.change.reason) && ['self','administration'].includes(String(v.change.actor))));
 }
-export function isDetailedTimeResponse(v:unknown):v is DetailedTimeResponse {
+export function isDetailedTimeResponse(v:unknown, includeWorkMode = false):v is DetailedTimeResponse {
   if (!object(v) || !Array.isArray(v.records)) return false;
   const records=[...v.records,...(v.activeRecord===null?[]:[v.activeRecord])];
-  if (!records.every(r=>object(r) && isTimeRecordDetails(r.details))) return false;
+  if (!records.every(r=>object(r) && isTimeRecordDetails(r.details, includeWorkMode))) return false;
   const base=(r:Record<string,unknown>)=>{const {details,...rest}=r;return {...rest,stoppedVia:rest.stoppedVia==='administration'?'manual':rest.stoppedVia};};
   return validateOwnTimeResponse({...v,records:v.records.map(base),activeRecord:v.activeRecord===null?null:base(v.activeRecord as Record<string,unknown>)});
 }
@@ -109,7 +118,7 @@ export interface CalendarTimeData {
   readonly breakDurationSeconds: number;
   readonly breakIntervals: readonly { readonly startedAt: string; readonly stoppedAt: string }[];
 }
-export function isCalendarTimeResponse(v:unknown):v is DetailedTimeResponse {
+export function isCalendarTimeResponse(v:unknown, includeWorkMode = false):v is DetailedTimeResponse {
   if (!object(v) || !Array.isArray(v.records)) return false;
   const records=[...v.records,...(v.activeRecord===null?[]:[v.activeRecord])];
   if (!records.every(r=> {
@@ -124,5 +133,5 @@ export function isCalendarTimeResponse(v:unknown):v is DetailedTimeResponse {
       && Date.parse(b.stoppedAt)<=end && Date.parse(b.stoppedAt)>=Date.parse(b.startedAt));
   })) return false;
   const base=(r:Record<string,unknown>)=>{const {calendar,...rest}=r;return rest;};
-  return isDetailedTimeResponse({...v,records:v.records.map(base),activeRecord:v.activeRecord===null?null:base(v.activeRecord as Record<string,unknown>)});
+  return isDetailedTimeResponse({...v,records:v.records.map(base),activeRecord:v.activeRecord===null?null:base(v.activeRecord as Record<string,unknown>)}, includeWorkMode);
 }

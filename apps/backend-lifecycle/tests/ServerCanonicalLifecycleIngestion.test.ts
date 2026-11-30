@@ -2662,3 +2662,14 @@ it('T106: canonical future capture is preserved with the existing time review re
   expect(events.rows[0].occurred_at.toISOString()).toBe(occurredAt);
   expect((await installerPool.query('SELECT count(*) FROM taptime_server.time_entries')).rows[0].count).toBe('0');
 });
+
+it('T148a persists an explicit online start when the switch is off and replays it',async()=>{
+  const cmd={accessToken:await accessToken(),expectedMembershipId:MembershipId(ids.membershipA),
+    workEvent:{id:WorkEventId(uuid('5',148)),target:customerAssignmentTarget(CustomerId(ids.customerA)),workMode:'online' as const},
+    receipt:{id:uuid('6',148),attemptNumber:1 as const}};
+  const first=await manualCoordinator.ingestManual(cmd);
+  expect(first).toMatchObject({status:'synchronized',decision:{status:'time_entry_started'}});
+  expect(await manualCoordinator.ingestManual(cmd)).toMatchObject({status:'synchronized',idempotentRetry:true});
+  expect((await installerPool.query('SELECT w.work_mode AS event,t.work_mode AS entry FROM taptime_server.time_entries t JOIN taptime_server.work_events w ON w.id=t.start_work_event_id WHERE w.id=$1',[cmd.workEvent.id])).rows)
+    .toEqual([{event:'online',entry:'online'}]);
+});

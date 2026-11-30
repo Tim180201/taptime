@@ -62,6 +62,34 @@ describe('DA2 PostgreSQL export security and truth', () => {
     timeout?: number,
   ) => testCases.push({ name, run, timeout });
 
+  registerExportTest('T148a groups fully elapsed work by Berlin start month and effective mode',async()=>{
+    await stopActiveEntryA(installerPool);
+    const month = {...request, fromInclusive:'2027-03-31T22:00:00.000Z',toExclusive:'2027-04-30T22:00:00.000Z'};
+    const cmd=command(tokens.adminA,month);
+    for (const [startedAt,stoppedAt,startedVia] of [
+      ['2027-03-31T21:30:00Z','2027-03-31T22:30:00Z','nfc'],
+      ['2027-04-06T09:00:00Z','2027-04-06T09:30:00Z','manual'],
+      ['2027-04-30T21:00:00Z','2027-04-30T23:00:00Z','nfc'],
+    ] as const) {
+      await insertStoppedEntry({entryId:randomUUID(),startEventId:randomUUID(),stopEventId:randomUUID(),userId:ids.employeeA,
+        startedAt,stoppedAt,startedVia,stoppedVia:'manual'});
+    }
+    const previous=await coordinator.exportTimeEntriesV4(cmd);
+    expect(previous.status).toBe('succeeded');
+    await installerPool.query('UPDATE taptime_server.organizations SET work_mode_enabled=true,row_version=row_version+1 WHERE id=$1',[ids.organizationA]);
+    const individual=await coordinator.exportTimeEntriesV6(cmd);
+    const monthly=await coordinator.exportTimeEntriesV7(cmd);
+    expect(individual.status).toBe('succeeded');
+    expect(monthly.status).toBe('succeeded');
+    if(individual.status!=='succeeded'||monthly.status!=='succeeded'||previous.status!=='succeeded') return;
+    const items=Buffer.from(individual.bytes).toString('utf8').trimEnd().split('\r\n');
+    expect(items.length).toBe(3);
+    expect(items[1]).toMatch(/;""$/);
+    expect(items[2]).toMatch(/;"vor Ort"$/);
+    expect(Buffer.from(monthly.bytes).toString('utf8')).toContain(';"2,00";"0,00";"0,50"');
+    const legacy=await coordinator.exportTimeEntriesV4(cmd);
+    expect(legacy.status==='succeeded' && legacy.bytes).toEqual(previous.bytes);
+  });
   registerExportTest('T100 customer rename/deletion retains calendar, customer hours, quotas and export',async()=>{
     await stopActiveEntryA(installerPool);
     const setup=new AdminWriteSessionCoordinator(installerPool,verifier);

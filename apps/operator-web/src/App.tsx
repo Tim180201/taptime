@@ -16,7 +16,7 @@ import {
 import { BUSINESS_TIME_ZONE } from "@taptime/core";
 import { OperatorRuntime, errorText } from "./OperatorRuntime";
 import {
-  overviewResultV2,
+  overviewResultV3,
   auditResultV2,
   healthResult,
   mutationResult,
@@ -37,6 +37,8 @@ const date = (value: string | null) =>
       }).format(new Date(value));
 const actions: Record<string, string> = {
   organization_created: "Betrieb angelegt",
+  work_mode_enabled: "Online / vor Ort eingeschaltet",
+  work_mode_disabled: "Online / vor Ort ausgeschaltet",
   organization_package_changed: "Paket geändert",
   organization_paused: "Betrieb pausiert",
   organization_resumed: "Betrieb fortgesetzt",
@@ -212,7 +214,7 @@ function Business({ runtime }: { runtime: OperatorRuntime }) {
   const [loading, setLoading] = useState(false),
     [error, setError] = useState<string>(),
     [notice, setNotice] = useState("");
-  const [packageChange,setPackageChange]=useState(false);
+  const [actionKind,setActionKind]=useState<'status'|'package'|'workMode'>('status');
   const [moreOpen,setMoreOpen]=useState(false);
   const [panel, setPanel] = useState<"create" | Organization | null>(null),
     [refresh, setRefresh] = useState(0),
@@ -234,7 +236,7 @@ function Business({ runtime }: { runtime: OperatorRuntime }) {
     setError(undefined);
     const work =
       page === "overview"
-        ? runtime.request("overview", {}, overviewResultV2).then((value) => {
+        ? runtime.request("overview", {}, overviewResultV3).then((value) => {
             if (live) setOverview(value);
           })
         : page === "audit"
@@ -285,7 +287,7 @@ function Business({ runtime }: { runtime: OperatorRuntime }) {
         <main>
           <div className="operator-page-head"><PageHeader organization="Betreiber" title={title}
             subtitle={page==='overview'?'Über jeden Betrieb: Status, Zahlen und letzte Aktivität. Keine Namen oder Arbeitszeiten der Mitarbeiter.':page==='audit'?'Die protokollierten Aktionen im Betreiber-Bereich.':'Ausgelieferter Stand und Sicherung.'}
-            actions={page==='overview'?<button className="primary" onClick={()=>{setPackageChange(false);setPanel('create');}}>Betrieb anlegen</button>:null}
+            actions={page==='overview'?<button className="primary" onClick={()=>{setActionKind('status');setPanel('create');}}>Betrieb anlegen</button>:null}
             onRefresh={()=>setRefresh(value=>value+1)}/></div>
           <ErrorBand message={error} />
           {notice && (
@@ -411,8 +413,10 @@ function Business({ runtime }: { runtime: OperatorRuntime }) {
                             <td data-label="Einladungen">{row.open_invitations}</td>
                             <td data-label="Angelegt">{date(row.created_at)}</td>
                             <td data-label="Aktion">
-                              <button onClick={()=>{setPackageChange(true);setPanel(row);}}>Paket ändern</button>
-                              <button onClick={() => {setPackageChange(false);setPanel(row);}}>
+                              <span>Online / vor Ort {row.work_mode_enabled ? 'ein' : 'aus'}</span>
+                              <button onClick={()=>{setActionKind('workMode');setPanel(row);}}>Online / vor Ort ändern</button>
+                              <button onClick={()=>{setActionKind('package');setPanel(row);}}>Paket ändern</button>
+                              <button onClick={() => {setActionKind('status');setPanel(row);}}>
                                 {row.status === "active"
                                   ? "Pausieren"
                                   : "Fortsetzen"}
@@ -503,7 +507,7 @@ function Business({ runtime }: { runtime: OperatorRuntime }) {
         <ActionPanel
           runtime={runtime}
           target={panel}
-          packageChange={packageChange}
+          actionKind={actionKind}
           onClose={() => setPanel(null)}
           onDone={(message) => {
             setNotice(message);
@@ -575,16 +579,18 @@ function SidePanel({
 function ActionPanel({
   runtime,
   target,
-  packageChange,
+  actionKind,
   onClose,
   onDone,
 }: {
   runtime: OperatorRuntime;
   target: "create" | Organization;
-  packageChange: boolean;
+  actionKind: 'status'|'package'|'workMode';
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
+  const packageChange = actionKind === 'package';
+  const modeChange = actionKind === 'workMode';
   const [packageSize,setPackageSize]=useState(target !== "create" && target.package_usage?.package_size != null ? String(target.package_usage.package_size) : "");
   const [administratorName,setAdministratorName]=useState('');
   const [name, setName] = useState(""),
@@ -604,13 +610,13 @@ function ActionPanel({
   const action =
     target === "create"
       ? "Betrieb anlegen"
-      : packageChange ? "Paket ändern" : target.status === "active"
+      : modeChange ? (target.work_mode_enabled ? "Online / vor Ort ausschalten" : "Online / vor Ort einschalten") : packageChange ? "Paket ändern" : target.status === "active"
         ? "Pausieren"
         : "Fortsetzen";
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
-    if (target !== "create" && !packageChange && !confirmed) {
+    if (target !== "create" && actionKind === "status" && !confirmed) {
       if (!hasVisibleText(reason)) {
         setError("Bitte geben Sie einen Grund ein.");
         return;
@@ -621,6 +627,7 @@ function ActionPanel({
     const values =
       target === "create"
         ? { name: name.trim(), administratorName: administratorName.trim(), email: email.trim(), packageSize: packageSize.trim()==='' ? null : Number(packageSize) }
+        : modeChange ? {organizationId:target.organization_id,enabled:!target.work_mode_enabled,reason:reason.trim(),rowVersion:target.row_version}
         : packageChange ? {organizationId:target.organization_id,packageSize:packageSize.trim()==='' ? null : Number(packageSize),reason:reason.trim(),rowVersion:target.row_version}
         : {
             organizationId: target.organization_id,
@@ -635,7 +642,7 @@ function ActionPanel({
     setError(undefined);
     try {
       const result=await runtime.request(
-        target === "create" ? "organizations/create" : packageChange ? "organizations/package" : "organizations/status",
+        target === "create" ? "organizations/create" : modeChange ? "organizations/work-mode" : packageChange ? "organizations/package" : "organizations/status",
         { ...values, commandId: command.current.id },
         mutationResult,
       );
@@ -645,7 +652,7 @@ function ActionPanel({
             ? result.invitation_status==='succeeded_existing_account'
               ? 'Das Konto besteht bereits; es wurde keine E-Mail verschickt. Informieren Sie die Person, dass sie ihr Passwort oder „Passwort vergessen“ nutzen kann.'
               : "Betrieb angelegt. Das Administratorkonto ist zugeordnet."
-            : packageChange ? "Paket geändert." : target.status === "active"
+            : modeChange ? "Online / vor Ort geändert." : packageChange ? "Paket geändert." : target.status === "active"
               ? "Betrieb pausiert."
               : "Betrieb fortgesetzt.",
         );
@@ -703,9 +710,9 @@ function ActionPanel({
               {busy ? "Wird angelegt …" : "Anlegen und einladen"}
             </button>
           </>
-        ) : packageChange ? <>
+        ) : packageChange || modeChange ? <>
           <label>Grund<textarea required maxLength={500} value={reason} onChange={event=>setReason(event.target.value)} /></label>
-          <button className="primary" disabled={busy}>{busy ? 'Wird gespeichert …' : 'Paket ändern'}</button>
+          <button className="primary" disabled={busy}>{busy ? 'Wird gespeichert …' : action}</button>
         </> : confirmed ? (
           <>
             <p>

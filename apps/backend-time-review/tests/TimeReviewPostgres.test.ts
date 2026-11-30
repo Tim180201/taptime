@@ -876,3 +876,15 @@ it('T106: canonical review adjustments use the same interval boundary',async()=>
   expect(await coordinator.adjudicateReviewItems({accessToken:tokens.adminA,request})).toMatchObject({status:'invalid_interval'});
   expect(await timeReviewCounts()).toEqual({revisions:0,adjudications:0,receipts:0,audits:0});
 });
+
+it('T148a binds an explicit mode to the correction receipt across retries and versions',async()=>{
+  const base=correctionRequest(ids.correctionCommand,'2026-07-20T08:15:00.000Z','2026-07-20T16:30:00.000Z');
+  const submit=(workMode:'online'|'onsite')=>{
+    const request={...base,workMode};
+    return coordinator.correctTimeRecord({accessToken:tokens.adminA,includeWorkMode:true,request});
+  };
+  expect((await submit('online')).status).toBe('committed');
+  expect(await submit('online')).toMatchObject({status:'committed',value:{idempotentRetry:true}});
+  expect((await submit('onsite')).status).toBe('command_id_conflict');
+  expect((await coordinator.correctTimeRecord({accessToken:tokens.adminA,request:base})).status).toBe('command_id_conflict');
+});

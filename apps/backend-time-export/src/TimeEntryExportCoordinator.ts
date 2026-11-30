@@ -13,7 +13,7 @@ import {
   serializeTimeEntryExportCsvV2,
   serializeTimeEntryExportCsvV3,
   serializeTimeEntryExportCsvV4,
-  serializeTimeEntryExportCsvV5,
+  serializeTimeEntryExportCsvV5, serializeTimeEntryExportCsvV6, serializeTimeEntryExportCsvV7,
   validateMonthlyExportRequest,
   validateTimeEntryExportRequest,
   type TimeEntryExportRow,
@@ -131,12 +131,20 @@ export class TimeEntryExportCoordinator implements TimeEntryExporter {
     return this.exportVersion(command, controls, 5);
   }
 
+  async exportTimeEntriesV6(command: TimeEntryExportCommand, controls: TimeEntryExportCoordinatorControls = {}): Promise<TimeEntryExportResult> {
+    return this.exportVersion(command, controls, 6);
+  }
+
+  async exportTimeEntriesV7(command: TimeEntryExportCommand, controls: TimeEntryExportCoordinatorControls = {}): Promise<TimeEntryExportResult> {
+    return this.exportVersion(command, controls, 7);
+  }
+
   private async exportVersion(
     command: TimeEntryExportCommand,
     controls: TimeEntryExportCoordinatorControls,
-    schemaVersion: 1 | 2 | 3 | 4 | 5,
+    schemaVersion: 1 | 2 | 3 | 4 | 5 | 6 | 7,
   ): Promise<TimeEntryExportResult> {
-    const validation = schemaVersion === 5 ? validateMonthlyExportRequest(command.request) : validateTimeEntryExportRequest(command.request);
+    const validation = (schemaVersion === 5 || schemaVersion === 7) ? validateMonthlyExportRequest(command.request) : validateTimeEntryExportRequest(command.request);
     if (validation.status === 'invalid_request' || typeof command.accessToken !== 'string'
       || command.accessToken.length === 0 || !canonicalUuidPattern.test(command.correlationId)) {
       return { status: 'invalid_request' };
@@ -186,8 +194,8 @@ export class TimeEntryExportCoordinator implements TimeEntryExporter {
         'SELECT taptime_server.read_time_entry_export_size_v1($1,$2,$3) AS count',
         [actor.organization_id, request.fromInclusive, request.toExclusive])).rows[0]!.count;
       if (count > TIME_ENTRY_EXPORT_MAXIMUM_ROWS) return { status: 'export_limit_exceeded' };
-      const query = schemaVersion === 5 ? {
-        text: 'SELECT * FROM taptime_server.read_effective_time_entry_export_v5($1,$2,$3)',
+      const query = (schemaVersion === 5 || schemaVersion === 7) ? {
+        text: `SELECT * FROM taptime_server.read_effective_time_entry_export_v${schemaVersion}($1,$2,$3)`,
         values: [actor.organization_id, request.fromInclusive, request.toExclusive],
       } : schemaVersion === 1 ? readV1Query(actor, request)
         : schemaVersion === 2 ? readV2Query(actor, request) : readV3Query(actor, request, schemaVersion);
@@ -196,7 +204,8 @@ export class TimeEntryExportCoordinator implements TimeEntryExporter {
       const filename = exportFilename(request.fromInclusive, request.toExclusive, schemaVersion);
       const empty = schemaVersion === 1 ? serializeTimeEntryExportCsv([]) : schemaVersion === 2
         ? serializeTimeEntryExportCsvV2([]) : schemaVersion === 3 ? serializeTimeEntryExportCsvV3([])
-          : schemaVersion === 4 ? serializeTimeEntryExportCsvV4([]) : serializeTimeEntryExportCsvV5([]);
+          : schemaVersion === 4 ? serializeTimeEntryExportCsvV4([]) : schemaVersion === 6 ? serializeTimeEntryExportCsvV6([])
+          : schemaVersion === 7 ? serializeTimeEntryExportCsvV7([]) : serializeTimeEntryExportCsvV5([]);
       const hash = createHash('sha256');
       let rowCount = 0, sourceRowCount = 0, byteCount = 0, sha256 = '';
       // Keep only bounded batches. The final batch is released after the audit
@@ -212,8 +221,8 @@ export class TimeEntryExportCoordinator implements TimeEntryExporter {
             if (schemaVersion === 1) serialized = serializeTimeEntryExportCsv(rows.map(row => mapExportRow(row as ExportRow, actor!)));
             else if (schemaVersion === 2) serialized = serializeTimeEntryExportCsvV2(rows.map(row => mapExportRowV2(row as ExportRowV2, actor!)));
             else if (schemaVersion === 3) serialized = serializeTimeEntryExportCsvV3(rows.map(row => mapExportRowV3(row as ExportRowV3, actor!)));
-            else if (schemaVersion === 5) {
-              serialized = serializeTimeEntryExportCsvV5(rows.map(row => {
+            else if (schemaVersion === 5 || schemaVersion === 7) {
+              const monthly = rows.map(row => {
                 const sourceCount = Number(row.source_row_count);
                 if (row.organization_id !== actor!.organization_id || !Number.isSafeInteger(sourceCount) || sourceCount < 1) {
                   throw new Error('Monthly export violates tenant or source integrity');
@@ -221,16 +230,19 @@ export class TimeEntryExportCoordinator implements TimeEntryExporter {
                 sourceRowCount += sourceCount;
                 return { personIdentifier: row.employee_membership_id, personnelNumber: row.personnel_number,
                   employeeDisplayName: row.employee_display_name, month: row.payroll_month,
+                  onsiteSeconds: row.onsite_seconds, onlineSeconds: row.online_seconds, unspecifiedSeconds: row.unspecified_seconds,
                   workDurationSeconds: row.work_duration_seconds, workWageType: row.work_wage_type, hasRunningTime: row.has_running_time };
-              }));
+              });
+              serialized = schemaVersion === 7 ? serializeTimeEntryExportCsvV7(monthly) : serializeTimeEntryExportCsvV5(monthly);
             } else {
-              serialized = serializeTimeEntryExportCsvV4(rows.map(row => {
+              const individual = rows.map(row => {
                 if (!['nfc','manual','backfilled','recovered'].includes(row.origin)
                   || typeof row.changed !== 'boolean'
                   || (row.comment !== null && typeof row.comment !== 'string')) throw new Error('Missing export details');
                 return { ...mapExportRowV3(row as ExportRowV3, actor!),
-                  origin: row.origin as 'nfc'|'manual'|'backfilled'|'recovered', changed: row.changed, comment: row.comment };
-              }));
+                  origin: row.origin as 'nfc'|'manual'|'backfilled'|'recovered', changed: row.changed, comment: row.comment, workMode: row.work_mode };
+              });
+              serialized = schemaVersion === 6 ? serializeTimeEntryExportCsvV6(individual) : serializeTimeEntryExportCsvV4(individual);
             }
             const bytes = serialized.bytes.subarray(empty.byteCount);
             rowCount += rows.length;
@@ -242,7 +254,7 @@ export class TimeEntryExportCoordinator implements TimeEntryExporter {
             pending = bytes;
           }
           assertActive();
-          if ((schemaVersion === 5 ? sourceRowCount : rowCount) !== count) throw new Error('Export snapshot count changed');
+          if (((schemaVersion === 5 || schemaVersion === 7) ? sourceRowCount : rowCount) !== count) throw new Error('Export snapshot count changed');
           hash.update(pending); byteCount += pending.byteLength; sha256 = hash.digest('hex');
           await controls.beforeAudit?.(); assertActive();
           await client.query(`SELECT taptime_server.append_time_entry_export_audit_v${schemaVersion}($1,$2,$3,$4,$5::timestamptz,$6::timestamptz,$7,$8,$9)`,
@@ -357,7 +369,7 @@ function readV2Query(
 function readV3Query(
   actor: ResolvedActorRow,
   request: { readonly fromInclusive: string; readonly toExclusive: string },
-  version: 3 | 4,
+  version: 3 | 4 | 6,
 ): { text: string; values: unknown[] } {
   return { text:
     `SELECT
@@ -387,7 +399,7 @@ function readV3Query(
        ) END AS stopped_at_utc,
        entry.break_duration_seconds::text,
        entry.effective_work_duration_seconds::text,
-       entry.effective_revision_number::text${version === 4 ? ', entry.origin, entry.changed, entry.comment' : ''}
+       entry.effective_revision_number::text${version !== 3 ? ', entry.origin, entry.changed, entry.comment' : ''}${version === 6 ? ', entry.work_mode' : ''}
      FROM taptime_server.read_effective_time_entry_export_v${version}(
        $1, $2::timestamptz, $3::timestamptz, $4
      ) AS entry`,
@@ -493,7 +505,7 @@ function mapExportRowV3(
 function exportFilename(
   fromInclusive: string,
   toExclusive: string,
-  schemaVersion: 1 | 2 | 3 | 4 | 5,
+  schemaVersion: 1 | 2 | 3 | 4 | 5 | 6 | 7,
 ): string {
   const sanitize = (value: string): string => value.replaceAll(/[-:.]/g, '');
   const version = schemaVersion === 1 ? '' : `_v${schemaVersion}`;

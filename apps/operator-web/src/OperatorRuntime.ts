@@ -2,7 +2,7 @@ import { AUTH_RATE_LIMIT_MESSAGE } from '../../../shared/authPolicy';
 import { APP_NAME } from '../../../shared/product';
 import { OperatorError } from './OperatorError';
 export { OperatorError } from './OperatorError';
-import { OPERATOR_NAMED_ADMIN_ACCEPT } from "./contracts";
+import { OPERATOR_WORK_MODE_ACCEPT } from "./contracts";
 export interface MfaFactor {
   factorId: string;
   qrCode?: string;
@@ -233,6 +233,7 @@ export class OperatorRuntime {
         "organizations/create",
         "organizations/status",
         "organizations/package",
+        "organizations/work-mode",
         "audit",
         "health",
       ].includes(path)
@@ -246,7 +247,7 @@ export class OperatorRuntime {
         method: body === undefined ? "GET" : "POST",
         headers: {
           Authorization: `Bearer ${token}`,
-          Accept: OPERATOR_NAMED_ADMIN_ACCEPT,
+          Accept: OPERATOR_WORK_MODE_ACCEPT,
           "Content-Type": "application/json",
         },
         body: body === undefined ? undefined : JSON.stringify(body),

@@ -29,7 +29,14 @@ export interface NfcWorkEvent extends WorkTargetEventBase {
   };
 }
 
+export type WorkMode = 'onsite' | 'online';
+
+export function isWorkMode(value: unknown): value is WorkMode {
+  return value === 'onsite' || value === 'online';
+}
+
 export interface ManualWorkEvent extends WorkTargetEventBase {
+  readonly workMode?: WorkMode;
   readonly trigger: { readonly type: 'manual' };
   readonly assignmentId?: never;
   readonly nfcTagId?: never;

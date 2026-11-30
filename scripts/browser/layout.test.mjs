@@ -237,3 +237,22 @@ for(const width of [390,1440])layoutTest('admin-web', `T116b manual start stays 
 
 // Runs synchronously after all registrations, before builds or Chrome startup.
 shard.assertNotEmpty();
+
+layoutTest('admin-web', 'T148a requires a keyboard-accessible choice on a narrow manual start', {skip:!!process.env.TAPTIME_LAYOUT_SOURCE},async()=>{
+  const page=await browser.newPage({viewport:{width:360,height:900}});
+  try {
+    await page.goto(webs['admin-web'].origin+'/manuell#t148a');
+    const field=page.getByRole('combobox',{name:'Online / vor Ort'});
+    await field.waitFor();
+    assert.equal(await field.inputValue(),'');
+    assert.equal(await field.evaluate(select=>select.validity.valueMissing),true);
+    await field.focus();
+    await page.keyboard.press('o');
+    assert.equal(await field.inputValue(),'online');
+    assert.equal(await field.evaluate(select=>select.checkValidity()),true);
+    await page.keyboard.press('Tab');
+    assert.equal(await field.evaluate(select=>document.activeElement!==select),true);
+    const {geometry,axe}=await measure(page);
+    assert.deepEqual(geometry,[]);assert.deepEqual(axe,[]);
+  } finally {await page.close();}
+});

@@ -36,7 +36,7 @@ function cursor(request: ReviewDaysRequest, row: ReviewDayRow): string {
   return `d1:${Buffer.from(JSON.stringify([context(request), row.review_item_id, row.row_kind,
     row.cursor_started_at, row.cursor_record_id])).toString('base64url')}`;
 }
-export function reviewDaysPage(request: ReviewDaysRequest, rows: readonly ReviewDayRow[]): ReviewDaysResponse {
+export function reviewDaysPage(request: ReviewDaysRequest, rows: readonly ReviewDayRow[], includeWorkMode = false): ReviewDaysResponse {
   // The lookahead is one row. Reduce the prefix by measured UTF-8 bytes, never
   // by estimates or a raised limit. Cursor timestamps retain PostgreSQL precision.
   for (let count = Math.min(rows.length, REVIEW_DAYS_MAXIMUM_ROWS); count >= 0; count--) {
@@ -50,7 +50,7 @@ export function reviewDaysPage(request: ReviewDaysRequest, rows: readonly Review
         days.push(day);
       }
       const record = row.row_kind === 0 ? null : {
-        timeRecordId: row.time_record_id!, targetDisplayName: row.target_display_name!,
+        ...(includeWorkMode ? row.work_mode_fields : {}), timeRecordId: row.time_record_id!, targetDisplayName: row.target_display_name!,
         startedAt: row.started_at!.toISOString(), stoppedAt: row.stopped_at?.toISOString() ?? null,
       };
       days[days.length - 1] = { ...day,
@@ -62,7 +62,7 @@ export function reviewDaysPage(request: ReviewDaysRequest, rows: readonly Review
     const page: ReviewDaysResponse = { status: 'ready', days,
       nextCursor: rows.length > count ? cursor(request, rows[count - 1]!) : null };
     if (Buffer.byteLength(JSON.stringify(page)) > REVIEW_DAYS_MAXIMUM_BYTES) continue;
-    if (!parseReviewDaysResponse(page, request)) throw new Error('Invalid review day projection');
+    if (!parseReviewDaysResponse(page, request, includeWorkMode)) throw new Error('Invalid review day projection');
     return page;
   }
   throw new Error('Review day row exceeds the fixed response boundary');

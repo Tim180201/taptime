@@ -2079,6 +2079,19 @@ it('T118 review: a favorite on page one still starts after retrying page two',as
 const reviewDayPage = (complete = true) => ({reviewItemId:reviewItem.reviewItemId,
   windowStartedAt:'2026-07-19T22:00:00.000Z',windowEndedAt:'2026-07-20T22:00:00.000Z',complete,activeRecord:null,
   records:[{timeRecordId:stoppedRecord.timeRecordId,targetDisplayName:stoppedRecord.targetDisplayName,startedAt:stoppedRecord.startedAt,stoppedAt:stoppedRecord.stoppedAt}]});
+it('T148a keeps the effective work modes when the Web coordinator assembles review days',async()=>{
+  const {api,coordinator}=setup();
+  api.reviewItems.mockResolvedValue({status:'succeeded',value:{items:[reviewItem],nextCursor:null}});
+  const day=reviewDayPage(), base=day.records[0]!;
+  const records=[{...base,workMode:'online' as const},{...base,timeRecordId:'90000000-0000-4000-8000-000000000003',workMode:null}];
+  const query=vi.fn<NonNullable<AdminWebApiPort['queryReviewDays']>>()
+    .mockResolvedValue({status:'succeeded',value:{status:'ready',days:[{...day,records}],nextCursor:null}});
+  Object.assign(api,{queryReviewDays:query});
+  await coordinator.signIn('admin@example.test','secret');
+  const result=await coordinator.loadReviewDays([reviewItem.reviewItemId]);
+  expect(result[reviewItem.reviewItemId]).toMatchObject({status:'ready',value:{records}});
+});
+
 it('T135 batches only review IDs, assembles bounded pages and leaves omitted cases retryable',async()=>{
  const {api,coordinator}=setup(),missing={...reviewItem,reviewItemId:'90000000-0000-4000-8000-000000000099'};
  api.reviewItems.mockResolvedValue({status:'succeeded',value:{items:[reviewItem,missing],nextCursor:null}});

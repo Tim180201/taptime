@@ -38,7 +38,7 @@ export interface ArchiveResponses {
 export type ArchiveReadResult<K extends ArchiveKind> = { readonly status: 'succeeded'; readonly response: ArchiveResponses[K] }
   | { readonly status: 'invalid_request' | 'forbidden' | 'unauthorized' };
 export interface ArchiveReader {
-  queryArchive<K extends ArchiveKind>(kind: K, command: { readonly accessToken: string; readonly request: ArchiveRequests[K] }): Promise<ArchiveReadResult<K>>;
+  queryArchive<K extends ArchiveKind>(kind: K, command: { readonly accessToken: string; readonly includeWorkMode?: boolean; readonly request: ArchiveRequests[K] }): Promise<ArchiveReadResult<K>>;
 }
 const object = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const exact = (v: Record<string, unknown>, keys: string[]) => Object.keys(v).length === keys.length && keys.every(k => Object.hasOwn(v, k));
@@ -73,12 +73,12 @@ export function parseArchiveRequest<K extends ArchiveKind>(kind: K, value: unkno
   }
   return { ...value, search } as unknown as ArchiveRequests[K];
 }
-export function isArchiveResponse<K extends ArchiveKind>(kind: K, value: unknown): value is ArchiveResponses[K] {
+export function isArchiveResponse<K extends ArchiveKind>(kind: K, value: unknown, includeWorkMode = false): value is ArchiveResponses[K] {
   if (!object(value)) return false;
   if (kind === 'managed_people') return isManagedActiveSummaryV6(value);
   if (kind === 'person_time') {
     const { canManageTime, ...time } = value;
-    return typeof canManageTime === 'boolean' && isCalendarTimeResponse(time);
+    return typeof canManageTime === 'boolean' && isCalendarTimeResponse(time, includeWorkMode);
   }
   if (kind === 'status') return exact(value, ['people', 'targets']) && Array.isArray(value.people) && Array.isArray(value.targets)
     && value.people.length + value.targets.length <= 200

@@ -100,7 +100,7 @@ export class MobileWorkReadCoordinator implements MobileWorkReader {
           if (kind === 'customer_person_days') {
             const input = request as SearchRequests['customer_person_days'];
             const value = (await client.query<{result: import('@taptime/mobile-work-contract').CustomerPersonDaysResponse | {status:'not_found'}}>(
-              'SELECT taptime_server.read_customer_person_days_v1($1,$2,$3,$4) AS result',
+              `SELECT taptime_server.read_customer_person_days_v${command.includeWorkMode ? 2 : 1}($1,$2,$3,$4) AS result`,
               [input.fromInclusive,input.toExclusive,input.customerId,input.targetMembershipId])).rows[0]!.result;
             if ('status' in value) return {status:'succeeded',response:value};
             return {status:'succeeded',response:boundedSearchPage(value.days.filter(day=>after===null || day.date>after.name),request.limit,
@@ -108,7 +108,7 @@ export class MobileWorkReadCoordinator implements MobileWorkReader {
           }
           const hoursRequest = request as SearchRequests['customer_hours'] | SearchRequests['customer_detail'];
           const value = (await client.query<{ result: CustomerHoursPageResponse | CustomerHoursDetailResponse | { status: 'not_found' } }>(
-            `SELECT taptime_server.${kind === 'customer_hours' ? 'read_customer_hours_v3' : 'read_customer_hours_detail_v1'}($1,$2,$3,$4,$5,$6) AS result`,
+            `SELECT taptime_server.${kind === 'customer_hours' ? 'read_customer_hours_v3' : command.includeWorkMode ? 'read_customer_hours_detail_v2' : 'read_customer_hours_detail_v1'}($1,$2,$3,$4,$5,$6) AS result`,
             [hoursRequest.fromInclusive, hoursRequest.toExclusive, 'customerId' in hoursRequest ? hoursRequest.customerId : hoursRequest.search,
               after?.name ?? null, after?.id ?? null, request.limit + 1])).rows[0]!.result;
           if ('status' in value) return { status: 'succeeded', response: value };
@@ -216,7 +216,7 @@ export class MobileWorkReadCoordinator implements MobileWorkReader {
         );
         const detailRows = command.includeTimeDetails
           ? (await client.query<{time_record_id:string; details: import('@taptime/mobile-work-contract').TimeRecordDetails; calendar?: import('@taptime/mobile-work-contract').CalendarTimeData}>(
-              `SELECT * FROM taptime_server.${command.includeCalendarBreaks ? 'read_time_record_calendar_v1' : 'read_time_record_details_v1'}($1::uuid[])`, [rows.rows.map(r=>r.time_record_id)])).rows : [];
+              `SELECT * FROM taptime_server.${command.includeWorkMode ? 'read_time_record_calendar_v2' : command.includeCalendarBreaks ? 'read_time_record_calendar_v1' : 'read_time_record_details_v1'}($1::uuid[])`, [rows.rows.map(r=>r.time_record_id)])).rows : [];
         const detailed = (row: OwnTimeRow): SafeOwnTimeRecord => {
           const base = mapOwnTimeRecord(row, command.includeTimeDetails);
           if (!command.includeTimeDetails) return base;

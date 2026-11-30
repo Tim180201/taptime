@@ -1,3 +1,4 @@
+import {workModeLabel} from './WorkModeField';
 import {MonthSwitch} from './MonthSwitch';
 import {monthRange} from './navigation';
 import {VoidedTimeRows} from './TimeVoidControls';
@@ -60,7 +61,7 @@ export function TimeCalendar({value,month,onMonthChange,onRefresh,personHeader,o
           return <tr key={record.timeRecordId} id={`time-${record.timeRecordId}`}><td>
             {formatClock(Math.max(dayStart(selected),Date.parse(record.startedAt)))}–{record.stoppedAt?formatClock(Math.min(dayStart(shiftDay(selected,1)),Date.parse(record.stoppedAt))):'läuft'}
             {sections.map((label,index)=><p className="supporting" key={index}>{label}</p>)}
-          </td><td>{record.targetDisplayName}</td><td className="numeric">{formatDuration(recordDaySummary(record,selected).milliseconds)}</td>
+          </td><td>{record.targetDisplayName}{record.details?.workMode !== undefined ? <p>{workModeLabel(record.details.workMode)}</p> : null}</td><td className="numeric">{formatDuration(recordDaySummary(record,selected).milliseconds)}</td>
           <td>{record.details?({nfc:'Karte',manual:'manuell',backfilled:'nachgetragen',recovered:'wiederhergestellt'}[record.details.origin]):provenance(record)}</td>
           <td>{overlaps.map(other=><a key={other.timeRecordId} href={`#time-${other.timeRecordId}`}><Pill kind="notice">überschneidet sich mit {formatClock(Date.parse(other.startedAt))}–{other.stoppedAt?formatClock(Date.parse(other.stoppedAt)):'läuft'}</Pill></a>)}<TimeRecordControls record={record} inline/></td></tr>;
         })}
@@ -75,7 +76,7 @@ export function TimeCalendar({value,month,onMonthChange,onRefresh,personHeader,o
           : formatClock(Math.min(dayStart(shiftDay(selected,1)),Date.parse(record.stoppedAt)))} · {origin}</p>
         <strong>{formatDuration(recordDaySummary(record,selected).milliseconds)}</strong>
         </>}
-        <TimeRecordControls record={record}/>
+        {record.details?.workMode !== undefined ? <p>{workModeLabel(record.details.workMode)}</p> : null}<TimeRecordControls record={record}/>
       </li>; })}</ul></>}
       <VoidedTimeRows day={selected} value={value}/>
       {records.length === 0 ? <p>{rangeSummary(value,selected,shiftDay(selected,1)).complete
