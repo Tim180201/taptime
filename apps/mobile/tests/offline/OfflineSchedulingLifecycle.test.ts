@@ -183,6 +183,7 @@ async function createHarness() {
     readOwner:vi.fn(async()=>null),
     readConfirmedOwnTime:vi.fn(async()=>null),
     clearConfirmedOwnTime:vi.fn(async()=>{}),
+    readRestoreReviews: vi.fn(async()=>[]),
     readUntransferredCaptures: vi.fn(async()=>[]),
     readActiveCaptureContext,
     lookupActiveItem: vi.fn(async () => activeItem()),

@@ -5,6 +5,7 @@ import {
   OFFLINE_RECONCILIATION_MAXIMUM_EVENT_IDS,
   type OfflineDurableResultIdentity,
 } from '@taptime/offline-sync-contract';
+import type { RestoreDelivery } from './OfflineRestoreEvidence';
 import type {
   LifecycleEventApiPort,
   LifecycleEventResult,
@@ -21,6 +22,7 @@ import type {
 } from './OfflineLifecycleClient';
 
 export type OfflineSyncTrigger =
+  | 'restore_check'
   | 'runtime_start'
   | 'session_restored'
   | 'foreground'
@@ -69,6 +71,7 @@ const defaultTimer: OfflineSchedulerTimerPort = {
 export class OfflineSyncScheduler {
   private state: OfflineSyncSchedulerState = Object.freeze({ status: 'idle', queueCount: 0 });
   private readonly listeners = new Set<() => void>();
+  private readonly restoreListeners = new Set<(newOperation: boolean) => void>();
   private flight: Promise<OfflineSyncSchedulerState> | null = null;
   private timerHandle: unknown | null = null;
   private stopped = false;
@@ -76,6 +79,11 @@ export class OfflineSyncScheduler {
   private archiveTimerHandle: unknown | null = null;
   private archiveFlight: Promise<void> | null = null;
   private archiveAfterSequence = 0;
+  private restoreArchiveAfterSequence = 0;
+  private discoverBeforeSending = true;
+  private readonly discoveryWaiters = new Set<(ready: boolean) => void>();
+  private recoveryRetryAt = 0;
+  private recoveryAttempts = 0;
   private archiveNextAttemptAt = 0;
   private archiveGeneration = 0;
   private retryClock: number | null = null;
@@ -96,20 +104,22 @@ export class OfflineSyncScheduler {
     return this.state;
   }
 
-  subscribe(listener: () => void): () => void {
+  subscribe(listener: () => void, restoreListener?: (newOperation: boolean) => void): () => void {
     this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
+    if (restoreListener) this.restoreListeners.add(restoreListener);
+    return () => { this.listeners.delete(listener); if (restoreListener) this.restoreListeners.delete(restoreListener); };
   }
 
   trigger(trigger: OfflineSyncTrigger): Promise<OfflineSyncSchedulerState> {
     if (this.stopped) return Promise.resolve(this.state);
     if (this.updateRequired) return Promise.resolve(this.state);
+    if (['runtime_start','session_restored','restore_check','network_hint'].includes(trigger)) this.discoverBeforeSending = true;
     if (this.flight !== null) return this.flight;
-    if (this.transmissionPause !== null) {
+    const resuming = this.transmissionPause !== null;
+    if (resuming) {
       if (this.transmissionPause !== 'system_failure' && !this.offlineLifecycle.skip
-        || !['runtime_start','foreground','manual'].includes(trigger)) return Promise.resolve(this.state);
+        || !['runtime_start','foreground','manual','session_restored','restore_check'].includes(trigger)) return Promise.resolve(this.state);
       this.transmissionPause = null;
-      void this.reconcileArchives(true);
     }
     this.cancelTimer();
     const operation = this.prepareDrain(trigger, this.transmissionGeneration);
@@ -118,6 +128,7 @@ export class OfflineSyncScheduler {
       if (this.flight === flight) this.flight = null;
     });
     this.flight = flight;
+    if (resuming) void this.reconcileArchives(true);
     return flight;
   }
 
@@ -131,6 +142,20 @@ export class OfflineSyncScheduler {
     return this.drain(generation);
   }
 
+  recoverBeforeLease(): Promise<boolean> {
+    if (!this.offlineLifecycle.discoverRecovery) return Promise.resolve(true);
+    return new Promise(resolve => {
+      const finish = (ready: boolean) => {
+        this.discoveryWaiters.delete(finish);
+        resolve(ready);
+      };
+      this.discoveryWaiters.add(finish);
+      // The drain serializes snapshotting with normal submissions. Only discovery
+      // gates lease activation; a slow upload must never gate local capture.
+      void this.trigger('session_restored').then(() => finish(!this.discoverBeforeSending), () => finish(false));
+    });
+  }
+
   isBusy(): boolean { return this.flight !== null || this.archiveFlight !== null; }
 
   async whenIdle(): Promise<void> {
@@ -140,6 +165,10 @@ export class OfflineSyncScheduler {
   stop(): void {
     this.stopped = true;
     this.transmissionGeneration += 1;
+    for (const finish of this.discoveryWaiters) finish(false);
+    this.discoverBeforeSending = true;
+    this.recoveryRetryAt = 0;
+    this.recoveryAttempts = 0;
     this.cancelTimer();
     this.archiveGeneration += 1;
     if (this.archiveTimerHandle !== null) this.timer.cancel(this.archiveTimerHandle);
@@ -170,6 +199,17 @@ export class OfflineSyncScheduler {
     const current = () => !this.stopped && generation === this.archiveGeneration;
     const operation = async () => {
       try {
+        if (this.offlineLifecycle.offerEvidence) {
+          // Discovery can change the destination of every retained receipt.
+          if (this.discoverBeforeSending) await this.trigger('restore_check');
+          if (!current() || this.discoverBeforeSending) return;
+          let retained = await this.database.readRestoreDelivery(true, this.restoreArchiveAfterSequence);
+          if (!retained && this.restoreArchiveAfterSequence) retained = await this.database.readRestoreDelivery(true);
+          if (retained && current()) {
+            await this.sendRestore(retained, current);
+            this.restoreArchiveAfterSequence = retained.command.evidence.deviceSequence;
+          }
+        }
         let rows = await this.database.readAwaitingArchive(
           this.archiveAfterSequence, OFFLINE_RECONCILIATION_MAXIMUM_EVENT_IDS,
         );
@@ -207,6 +247,10 @@ export class OfflineSyncScheduler {
           if (expected === undefined || !sameDurableIdentity(expected, record)
             || seen.has(record.workEventId)) return;
           seen.add(record.workEventId);
+        }
+        if (seen.size < rows.length && this.offlineLifecycle.discoverRecovery) {
+          await this.trigger('restore_check');
+          if (!current() || this.discoverBeforeSending) return;
         }
         for (const record of result.records) {
           if (!current()) return;
@@ -247,6 +291,40 @@ export class OfflineSyncScheduler {
     return !this.stopped && generation === this.transmissionGeneration;
   }
 
+  private async sendRestore(delivery: RestoreDelivery, current: () => boolean) {
+    if (!current()) return null;
+    const result = await this.offlineLifecycle.offerEvidence!(delivery.command);
+    if (!current()) return null;
+    if (result.status === 'synchronized' || result.status === 'review_pending' || result.status === 'recovery_pending') {
+      await this.database.acceptRestore(delivery, result);
+      if (current()) for (const listener of this.restoreListeners) listener(false);
+      if (result.archiveStatus === 'archive_pending') this.scheduleArchiveReconciliation();
+      return result;
+    }
+    const evidenceConflict = result.status === 'conflict' && result.reason === 'event_content_conflict';
+    if (evidenceConflict || (result.status === 'recovery_rejected' && result.reason === 'capture_after_activation')) {
+      if (delivery.evidenceId !== null || (delivery.answered && !evidenceConflict)) return null;
+      await this.database.releaseRestoreWithoutIntake(delivery);
+      return result;
+    }
+    if ('retryAfterSeconds' in result && result.retryAfterSeconds !== undefined) {
+      const deadline = this.now() + result.retryAfterSeconds * 1000;
+      if (delivery.answered) this.archiveNextAttemptAt = Math.max(this.archiveNextAttemptAt,deadline);
+      else this.recoveryRetryAt = Math.max(this.recoveryRetryAt,deadline);
+    }
+    if (result.status === 'recovery_rejected') this.discoverBeforeSending = true;
+    if (result.status === 'update_required') this.updateRequired = true;
+    return null;
+  }
+
+  private waitForRecovery(generation: number, queueCount: number) {
+    if (this.updateRequired) return this.publish(generation,{status:'update_required',queueCount});
+    const delay = Math.max(OFFLINE_RETRY_BASE_MILLISECONDS,retryDelay(this.recoveryAttempts++,undefined,this.random));
+    this.recoveryRetryAt = Math.max(this.recoveryRetryAt,this.now() + delay);
+    this.scheduleRetry(this.recoveryRetryAt - this.now());
+    return this.publish(generation,{status:'retry_wait',queueCount});
+  }
+
   private async drain(generation: number): Promise<OfflineSyncSchedulerState> {
     let lastDurable:
       | { readonly status: 'review_pending'; readonly workEventId: string }
@@ -260,6 +338,49 @@ export class OfflineSyncScheduler {
       const queueCount = await this.safeQueueCount();
       if (!this.isTransmissionCurrent(generation)) return this.state;
       if (queueCount === null) return this.publish(generation, { status: 'protected', queueCount: 0 });
+      if (this.offlineLifecycle.discoverRecovery && this.offlineLifecycle.offerEvidence) {
+        const current = () => this.isTransmissionCurrent(generation);
+        if (this.now() < this.recoveryRetryAt) {
+          this.scheduleRetry(this.recoveryRetryAt - this.now());
+          return this.publish(generation,{status:'retry_wait',queueCount});
+        }
+        try {
+          if (this.discoverBeforeSending) {
+            const owner = await this.database.readOwner();
+            if (!owner || !current()) return this.state;
+            const state = await this.offlineLifecycle.discoverRecovery();
+            if (!current()) return this.state;
+            if ('status' in state) {
+              if (state.retryAfterSeconds !== undefined) this.recoveryRetryAt = this.now() + state.retryAfterSeconds * 1000;
+              this.updateRequired = state.status === 'update_required';
+              return this.waitForRecovery(generation,queueCount);
+            }
+            const changed = state.operation && await this.database.observeRestore(owner,state.operation.id);
+            if (!current()) return this.state;
+            if (changed) for (const listener of this.restoreListeners) listener(true);
+            this.discoverBeforeSending = false;
+            for (const finish of this.discoveryWaiters) finish(true);
+          }
+          const delivery = await this.database.readRestoreDelivery();
+          if (!current()) return this.state;
+          if (delivery) {
+            const result = await this.sendRestore(delivery,current);
+            if (!current()) return this.state;
+            if (!result) return this.waitForRecovery(generation,queueCount);
+            this.recoveryAttempts = 0;
+            const workEventId = delivery.command.evidence.workEvent.id;
+            if (result.status === 'synchronized') lastDurable = {status:'server_decision',workEventId,decision:result.decision};
+            if (result.status === 'review_pending' || result.status === 'recovery_pending')
+              lastDurable = {status:'review_pending',workEventId};
+            if (lastDurable) this.publish(generation,{...lastDurable,queueCount});
+            continue;
+          }
+          this.recoveryAttempts = 0;
+        } catch {
+          if (!current()) return this.state;
+          return this.waitForRecovery(generation,queueCount);
+        }
+      }
       if (this.transmissionPause !== null) return this.publish(generation, {
         status:'transmission_paused', queueCount, reason:this.transmissionPause,
       });

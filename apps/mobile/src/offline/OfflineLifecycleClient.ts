@@ -1,3 +1,6 @@
+import { encodeRestoreEvidenceV1, parseRestoreRecoveryStateV1, type RestoreRecoveryStateV1,
+  type RestoreEvidenceCommandV1, type RestoreEvidenceReceiptV1 } from '@taptime/offline-sync-contract';
+import { mobileSha256Hex } from './MobileLookupHmac';
 import type { OfflineSequenceSkipCommand, OfflineSequenceSkipResult } from '@taptime/offline-sync-contract';
 import type { BusinessEngineEscalationReason } from '@taptime/core';
 import {
@@ -81,7 +84,13 @@ export type OfflineReconciliationTransportResult =
   | { readonly status: 'update_required' }
   | { readonly status: 'unavailable'; readonly retryAfterSeconds?: number };
 
+type RecoveryDiscovery = RestoreRecoveryStateV1 | {readonly status: 'unavailable' | 'update_required'; readonly retryAfterSeconds?: number};
+export type EvidenceResponse = OfflineLifecycleTransportResult | RestoreEvidenceReceiptV1
+  | {readonly status:'recovery_rejected'; readonly reason:'capture_after_activation' | 'operation_unavailable'};
+
 export interface OfflineLifecycleApiPort {
+  discoverRecovery?(): Promise<RecoveryDiscovery>;
+  offerEvidence?(command: RestoreEvidenceCommandV1): Promise<EvidenceResponse>;
   readonly skip?: (command: OfflineSequenceSkipCommand) => Promise<OfflineSequenceSkipResult | { readonly status: 'unavailable' }>;
 
   ingest(
@@ -100,11 +109,52 @@ export class OfflineLifecycleClient implements OfflineLifecycleApiPort {
 
   constructor(
     apiBaseUrl: URL,
-    private readonly requests: AuthenticatedJsonPostPort,
+    private readonly requests: AuthenticatedJsonPostPort & { get?(endpoint: URL): Promise<AuthenticatedHttpResult> },
   ) {
     this.eventV4Endpoint = new URL(OFFLINE_EVENT_V4_PATH, apiBaseUrl);
     this.reconciliationEndpoint = new URL(RECONCILIATION_V2_PATH, apiBaseUrl);
     this.reviewStateEndpoint = new URL(REVIEW_STATE_PATH, apiBaseUrl);
+  }
+
+  async discoverRecovery(): Promise<RecoveryDiscovery> {
+    const response = await this.requests.get?.(new URL('/v1/restore-recovery', this.eventV4Endpoint));
+    if (response?.status === 'response' && response.statusCode === 426) return {status:'update_required'};
+    if (response?.status !== 'response' || response.statusCode !== 200 || !isJsonContentType(response.contentType)) {
+      return {status:'unavailable',...(response && 'retryAfterSeconds' in response ? {retryAfterSeconds:response.retryAfterSeconds} : {})};
+    }
+    return parseRestoreRecoveryStateV1(parseJsonObject(response.body)) ?? {status:'unavailable'};
+  }
+
+  async offerEvidence(command: RestoreEvidenceCommandV1): Promise<EvidenceResponse> {
+    const response = await this.post(new URL('/v1/restore-recovery/evidence', this.eventV4Endpoint), JSON.stringify(command));
+    if (response.status !== 'response') return transportFailure(response);
+    if (response.statusCode === 426) return {status:'update_required'};
+    const body = isJsonContentType(response.contentType) && parseJsonObject(response.body);
+    if (!body) return {status:'unavailable'};
+    if (response.statusCode === 409 && hasExactKeys(body, ['status', 'reason'])
+      && body.status === 'conflict' && body.reason === 'event_content_conflict') {
+      return {status: body.status, reason: body.reason};
+    }
+    if (response.statusCode === 422 && hasExactKeys(body,['status','reason']) && body.status === 'recovery_rejected'
+      && (body.reason === 'operation_unavailable' || body.reason === 'capture_after_activation'))
+      return {status:body.status, reason:body.reason};
+    if (response.statusCode !== 200) return {status:'unavailable'};
+    if (body.status === 'synchronized' || body.status === 'review_pending')
+      return parseDurableResult(body, command.evidence, body.status);
+    if (body.status === 'pending') return parsePendingResult(body) ?? {status:'unavailable'};
+    if (!hasExactKeys(body,['status','operationId','evidenceId','evidenceDigest','workEventId','receiptId',
+      'deviceSequence','reason','archiveStatus','idempotentRetry'])
+      || body.status !== 'recovery_pending' || !isCanonicalOfflineUuid(body.operationId)
+      || !isCanonicalOfflineUuid(body.evidenceId) || typeof body.idempotentRetry !== 'boolean'
+      || (body.operationId !== command.operationId && !body.idempotentRetry)
+      || body.workEventId !== command.evidence.workEvent.id || body.receiptId !== command.evidence.receipt.id
+      || body.deviceSequence !== command.evidence.deviceSequence
+      || body.evidenceDigest !== mobileSha256Hex(encodeRestoreEvidenceV1({...command,operationId:body.operationId}))
+      || (body.archiveStatus !== 'archive_pending' && body.archiveStatus !== 'offsite_archived')
+      || (body.reason !== 'origin_lost' && body.reason !== 'decision_lost')) return {status:'unavailable'};
+    return {status:body.status, operationId:body.operationId, evidenceId:body.evidenceId, evidenceDigest:body.evidenceDigest,
+      workEventId:body.workEventId, receiptId:body.receiptId, deviceSequence:command.evidence.deviceSequence,
+      reason:body.reason, archiveStatus:body.archiveStatus, idempotentRetry:body.idempotentRetry};
   }
 
   async skip(command: OfflineSequenceSkipCommand): Promise<OfflineSequenceSkipResult | {readonly status:'unavailable'}> {

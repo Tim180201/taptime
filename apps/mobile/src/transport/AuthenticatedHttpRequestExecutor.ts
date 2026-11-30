@@ -14,9 +14,9 @@ const MAXIMUM_JSON_BODY_BYTES = OFFLINE_REQUEST_MAXIMUM_BYTES;
 const TIME_DETAILS_RESPONSE_MAXIMUM_BYTES = 256 * 1024;
 
 export interface AuthenticatedFetchRequestInit {
-  readonly method: 'POST';
+  readonly method: 'GET' | 'POST';
   readonly headers: Readonly<Record<string, string>>;
-  readonly body: string;
+  readonly body?: string;
   readonly credentials: 'omit';
   readonly redirect: 'manual';
   readonly signal: AbortSignal;
@@ -79,7 +79,15 @@ export class AuthenticatedHttpRequestExecutor implements AuthenticatedJsonPostPo
     body: string,
     options?: AuthenticatedJsonPostOptions,
   ): Promise<AuthenticatedHttpResult> {
-    if (utf8ByteLength(body) > MAXIMUM_JSON_BODY_BYTES) {
+    return this.request(endpoint, body, options);
+  }
+
+  get(endpoint: URL): Promise<AuthenticatedHttpResult> {
+    return this.request(endpoint, undefined);
+  }
+
+  private async request(endpoint: URL, body: string | undefined, options?: AuthenticatedJsonPostOptions): Promise<AuthenticatedHttpResult> {
+    if (body !== undefined && utf8ByteLength(body) > MAXIMUM_JSON_BODY_BYTES) {
       return { status: 'unavailable' };
     }
 
@@ -92,7 +100,7 @@ export class AuthenticatedHttpRequestExecutor implements AuthenticatedJsonPostPo
         );
         try {
           const response = await this.fetchRequest(endpoint.href, {
-            method: 'POST',
+            method: body === undefined ? 'GET' : 'POST',
             headers: {
               Accept: options?.includePeopleSearch === true ? MANAGED_PEOPLE_ACCEPT_V6 : options?.includeSelectedMonth === true ? MANAGED_PEOPLE_ACCEPT_V5 : options?.includePackageUsage === true ? MANAGED_PEOPLE_ACCEPT_V4 : options?.includeMonthHours === true ? MANAGED_PEOPLE_ACCEPT_V3 : options?.includeDeparted === true ? MANAGED_PEOPLE_ACCEPT_V2 : options?.includeActiveCapture === true ? TIME_CALENDAR_ACCEPT_V2 : options?.includeCalendarBreaks === true ? TIME_CALENDAR_ACCEPT : options?.includeTimeDetails === true ? TIME_DETAILS_ACCEPT : 'application/json',
               Authorization: `Bearer ${accessToken()}`,
@@ -102,7 +110,7 @@ export class AuthenticatedHttpRequestExecutor implements AuthenticatedJsonPostPo
                 ? {}
                 : { 'X-TapTime-Expected-Membership-Id': options.expectedMembershipId }),
             },
-            body,
+            ...(body === undefined ? {} : {body}),
             credentials: 'omit',
             redirect: 'manual',
             signal: abortController.signal,

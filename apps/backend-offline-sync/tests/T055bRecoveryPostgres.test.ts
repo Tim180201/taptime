@@ -14,7 +14,7 @@ const execute = promisify(execFile);
 const image = 'postgres:17.10-bookworm';
 const fixture = () => Object.fromEntries(['user','binding','organization','membership','customer','tag','assignment']
   .map(key => [key,randomUUID()])) as Record<string,string>;
-const a = fixture(), b = fixture(), colleague = fixture();
+const a = fixture(), b = fixture(), skipOwner = fixture(), colleague = fixture();
 const admin = {user:randomUUID(),member:randomUUID()}, foreignAdmin={user:randomUUID(),member:randomUUID()};
 const binding = Buffer.alloc(32,11).toString('base64url');
 const verifier: AccessTokenVerifier = { async verify(token) { return { status: 'verified', identity: {
@@ -39,6 +39,18 @@ function command(f: Record<string,string>, lease: OfflineCaptureLeasePage, seque
 }
 
 it('retains lost decisions and origins after physical disk loss, isolates actors and preserves the sequence', async () => {
+  const phoneModule = new URL('../../mobile/tests/support/T055dRestorePhone.ts', import.meta.url).href;
+  const {createPhone} = await import(/* @vite-ignore */ phoneModule);
+  const endpointModule = new URL('../../backend-api/tests/T055dRestoreEndpoint.ts', import.meta.url).href;
+  const {openRestoreEndpoint} = await import(/* @vite-ignore */ endpointModule);
+  let endpoint: {origin: URL; token:string; restore(pool:Pool):void; close():Promise<void>} | undefined;
+  let skipEndpoint: typeof endpoint;
+  let phone: {capture(lease:OfflineCaptureLeasePage,command:OfflineLifecycleEventCommand):Promise<void>;
+    restore(ids:string[]):Promise<void>; archived(knownId:string):Promise<void>; close():Promise<void>} | undefined;
+  let skipPhone: (NonNullable<typeof phone> & {
+    reportQuarantined(lease: OfflineCaptureLeasePage, command: OfflineLifecycleEventCommand): Promise<void>;
+    reportedQuarantine(): Promise<unknown[]>;
+  }) | undefined;
   const prefix = `taptime-t055b-${randomUUID()}`;
   const containers: string[] = [], volumes: string[] = [], pools: Pool[] = [];
   async function docker(...args: string[]) {
@@ -67,10 +79,8 @@ it('retains lost decisions and origins after physical disk loss, isolates actors
       '-v',`${data}:/var/lib/postgresql/data`,'-v',`${base}:/base`,'-v',`${wal}:/archive`,image,'postgres',
       '-c','wal_level=replica','-c','archive_mode=on','-c','archive_command=test ! -f /archive/%f && cp %p /archive/%f');
     const original = await connect(source); await migrate(original);
-    for (const [token,f] of [['a',a],['b',b]] as const) await original.query(`
-      INSERT INTO taptime_server.users(id) VALUES($1);
-    `,[f.user]);
-    for (const [token,f] of [['a',a],['b',b]] as const) {
+    for (const [token,f] of [['a',a],['b',b],['skip-phone',skipOwner]] as const) {
+      await original.query('INSERT INTO taptime_server.users(id) VALUES($1)', [f.user]);
       await original.query('INSERT INTO taptime_server.identity_bindings(id,user_id,issuer,subject) VALUES($1,$2,$3,$4)',[f.binding,f.user,'t055b',token]);
       await original.query('INSERT INTO taptime_server.organizations(id,name) VALUES($1,$2)',[f.organization,`Recovery ${token}`]);
       await original.query("INSERT INTO taptime_server.memberships(id,organization_id,user_id,role,created_by_user_id) VALUES($1,$2,$3,'employee',$3)",[f.membership,f.organization,f.user]);
@@ -88,8 +98,19 @@ it('retains lost decisions and origins after physical disk loss, isolates actors
     }
     const lease = await issue(original), otherLease = await issue(original,'b',Buffer.alloc(32,14).toString('base64url'));
     const first = command(a,lease,1,0);
+    endpoint = await openRestoreEndpoint(original,verifier,lease,'a');
+    phone = await createPhone(endpoint!.origin,lease,binding,endpoint!.token);
+    await phone!.capture(lease,first);
     const known = await ingest(original,first);
     expect(known).toMatchObject({status:'synchronized',decision:{status:'time_entry_started'}});
+    const skipBinding = Buffer.alloc(32,15).toString('base64url');
+    const skipLease = await issue(original,'skip-phone',skipBinding);
+    const quarantined = command(skipOwner,skipLease,1,0,skipBinding);
+    skipEndpoint = await openRestoreEndpoint(original,verifier,skipLease,'skip-phone');
+    skipPhone = await createPhone(skipEndpoint!.origin,skipLease,skipBinding,skipEndpoint!.token);
+    await skipPhone!.reportQuarantined(skipLease,quarantined);
+    const reported = await skipPhone!.reportedQuarantine();
+    expect(reported).toMatchObject([{quarantine_id:quarantined.workEvent.id,receipt_id:quarantined.receipt.id}]);
     await docker('exec','-u','postgres',source,'pg_basebackup','-D','/base','-Fp','-Xs','-c','fast');
     await docker('exec','-u','postgres',source,'pg_verifybackup','/base');
     await original.query("SELECT pg_logical_emit_message(true,'t055b','archive cut')");
@@ -99,9 +120,11 @@ it('retains lost decisions and origins after physical disk loss, isolates actors
       catch { return false; } },{timeout:60000,interval:200}).toBe(true);
     await original.query("ALTER SYSTEM SET archive_command='false'"); await original.query('SELECT pg_reload_conf()');
     const second = command(a,lease,2,6000);
+    await phone!.capture(lease,second);
     expect(await ingest(original,second)).toMatchObject({status:'synchronized',decision:{status:'time_entry_stopped'}});
     const lostLease = await issue(original);
     const third = command(a,lostLease,3,12000);
+    await phone!.capture(lostLease,third);
     expect(await ingest(original,third)).toMatchObject({status:'synchronized',decision:{status:'time_entry_started'}});
     const lostBinding = Buffer.alloc(32,13).toString('base64url');
     const lostInstallationLease = await issue(original,'a',lostBinding);
@@ -164,6 +187,16 @@ it('retains lost decisions and origins after physical disk loss, isolates actors
     ]) expect(await recover(pool,operationId,tampered)).toMatchObject({status:'conflict'});
     const replayKnown = await recover(pool,operationId,first);
     expect.soft(replayKnown).toMatchObject({status:'synchronized',decision:known.status==='synchronized'?known.decision:undefined});
+    endpoint!.restore(pool);
+    await phone!.restore([second.workEvent.id,third.workEvent.id]);
+    skipEndpoint!.restore(pool);
+    expect(await recover(pool,operationId,quarantined,'pending','skip-phone')).toEqual({status:'conflict',reason:'event_content_conflict'});
+    await skipPhone!.restore([]);
+    const nextCapture = command(skipOwner,skipLease,2,Date.now() - Date.parse(skipLease.issuedAt),skipBinding);
+    await skipPhone!.capture(skipLease,nextCapture);
+    expect((await pool.query('SELECT id FROM taptime_server.work_events WHERE organization_id=$1',[skipOwner.organization])).rows)
+      .toEqual([{id:nextCapture.workEvent.id}]);
+    expect(await skipPhone!.reportedQuarantine()).toEqual(reported);
     const lostDecision = await recover(pool,operationId,second);
     expect.soft(lostDecision).toMatchObject({status:'recovery_pending',reason:'decision_lost',archiveStatus:'archive_pending'});
     if (lostDecision.status !== 'recovery_pending') throw Error('Recovery envelope missing');
@@ -232,6 +265,7 @@ it('retains lost decisions and origins after physical disk loss, isolates actors
     } finally { archiveClient.release(); }
     expect(await recover(pool,operationId,second)).toEqual({...lostDecision,idempotentRetry:true,archiveStatus:'offsite_archived'});
     expect(await recover(pool,operationId,{...second,receipt:{...second.receipt,id:randomUUID()}})).toMatchObject({status:'conflict'});
+    await phone!.archived(first.workEvent.id);
     const laterEnvelope = command(a,lease,6,6000);
     expect(await recover(pool,operationId,laterEnvelope)).toMatchObject({status:'recovery_pending',archiveStatus:'archive_pending'});
     // The recovery envelope at 6 proves only 6; 5 stays a real gap until a skip proves it.
@@ -243,6 +277,8 @@ it('retains lost decisions and origins after physical disk loss, isolates actors
       deviceSequence:5,workEventId:skipped.workEvent.id,receiptId:skipped.receipt.id,leaseId:lease.leaseId,
       leaseItemId:lease.items[0]!.itemId,occurredAt:skipped.workEvent.occurredAt,reason:'invalid_response' as const,evidenceSha256:'a'.repeat(64)};
     expect(await coordinator.skip({accessToken:'a',command:skipCommand})).toMatchObject({status:'reported'});
+    // A previously reported quarantine has a skip receipt, not an intake receipt.
+    expect(await recover(pool,operationId,skipped,'pending')).toMatchObject({status:'conflict'});
     expect(await ingest(pool,seventh)).toMatchObject({status:'review_pending',reason:'predecessor_requires_review'});
     expect(await coordinator.skip({accessToken:'a',command:{...skipCommand,deviceSequence:6,
       workEventId:laterEnvelope.workEvent.id,receiptId:laterEnvelope.receipt.id}})).toEqual({status:'conflict'});
@@ -277,6 +313,10 @@ it('retains lost decisions and origins after physical disk loss, isolates actors
     expect((await pool.query('SELECT status FROM taptime_server.time_entries WHERE user_id=$1',[b.user])).rows).toEqual([{status:'started'}]);
 
   } finally {
+    await skipPhone?.close();
+    await skipEndpoint?.close();
+    await phone?.close();
+    await endpoint?.close();
     await Promise.allSettled(pools.map(pool => pool.end()));
     for (const name of containers) await docker('rm','-f',name).catch(()=>undefined);
     for (const name of volumes) await docker('volume','rm',name).catch(()=>undefined);

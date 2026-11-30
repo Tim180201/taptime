@@ -1,3 +1,4 @@
+import { RestoreReviewNotice } from './RestoreReviewNotice';
 import {ProvisionalTimePanel,useOwnTimeDisplay} from './ProvisionalTimePanel';
 import type {OfflineActiveCapture} from '../work/OfflineActiveCapture';
 import type {ManualOfflineCapturePort} from '../offline/OfflineCaptureCoordinator';
@@ -27,12 +28,12 @@ export function OwnTimeScreen({ work, scan,offlineManual,offlineActive }: { read
     {scanState.untransferred.map(entry => <Text key={entry.workEventId}>{entry.displayName} · {new Date(entry.occurredAt).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})} · {entry.reported ? 'Wird von der Verwaltung geprüft' : 'nicht übertragen'}</Text>)}
     <Text>Prüfe die gespeicherten Zeiten. Fehlende Zeit kannst du über „Zeit hinzufügen“ ergänzen. Der Originalbeleg bleibt erhalten. Nicht gemeldete Belege sperren den Kontowechsel.</Text>
   </Card> : null;
-  if (state.status !== 'ready') return <Screen title="Meine Zeiten">{provisional}{untransferred}<Card>
+  if (state.status !== 'ready') return <Screen title="Meine Zeiten"><RestoreReviewNotice reviews={scanState?.restoreReviews}/>{provisional}{untransferred}<Card>
     <Text accessibilityRole={state.status === 'unavailable' ? 'alert' : undefined}>
       {state.status === 'unavailable' ? state.message : 'Arbeitszeiten werden geladen …'}</Text>
     <ActionButton title="Aktualisieren" onPress={() => work.refresh()} />
   </Card></Screen>;
-  return <Screen title="Meine Zeiten">{provisional}{untransferred}
+  return <Screen title="Meine Zeiten"><RestoreReviewNotice reviews={scanState?.restoreReviews}/>{provisional}{untransferred}
     <WorkRefreshNotice message={state.refreshError} onRetry={()=>work.refresh()}/>
     {ownDisplay.pending?<Text>Bestätigter Kalenderstand · noch ohne die offline gespeicherten Erfassungen</Text>:null}
     <TimeCalendar value={state.ownTime} onRefresh={()=>work.refresh()} /></Screen>;

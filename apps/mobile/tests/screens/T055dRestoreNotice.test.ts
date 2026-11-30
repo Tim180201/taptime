@@ -1,0 +1,19 @@
+// @vitest-environment jsdom
+import {createElement} from 'react';
+import {cleanup,render,screen} from '@testing-library/react';
+import {afterEach,expect,it,vi} from 'vitest';
+vi.mock('react-native',async()=>vi.importActual('react-native-web'));
+vi.mock('../../src/design/AppBuildIdentity',()=>({AppBuildIdentity:()=>null}));
+const {SynchronizationScreen}=await import('../../src/screens/SynchronizationScreen');
+const {OwnTimeScreen}=await import('../../src/screens/OwnTimeScreen');
+afterEach(cleanup);
+it.each(['Übertragung','Meine Zeiten'])('shows the dated recovery receipt and consequence in %s',surface=>{
+  const state={status:'server_review_pending',queueCount:0,restoreReviews:[{workEventId:'event',occurredAt:'2026-11-29T08:00:00Z'}]};
+  const scan={getState:()=>state,subscribe:()=>()=>{}} as never;
+  const unavailable={status:'unavailable',message:'Kalender nicht verfügbar'};
+  const work={getState:()=>unavailable,subscribe:()=>()=>{},refresh:async()=>{}} as never;
+  render(surface==='Übertragung'?createElement(SynchronizationScreen,{scan}):createElement(OwnTimeScreen,{scan,work}));
+  expect(screen.getByText(/29\.11\.2026.*Wird nach Wiederherstellung geprüft/)).toBeTruthy();
+  expect(screen.getByText(/Solange die Prüfung offen ist/)).toBeTruthy();
+  expect(screen.queryByRole('button',{name:/Wiederherstellung|Prüfung/})).toBeNull();
+});

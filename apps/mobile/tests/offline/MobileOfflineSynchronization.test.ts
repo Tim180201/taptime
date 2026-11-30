@@ -1,4 +1,6 @@
-import { OFFLINE_LOCAL_SCHEMA_VERSION_V8 } from '../../src/offline/OfflineCaptureDatabase';
+import { OFFLINE_SCHEMA_V8, OFFLINE_LOCAL_SCHEMA_VERSION_V9 } from '../../src/offline/OfflineCaptureDatabase';
+import {createHash} from 'node:crypto';
+import {encodeRestoreEvidenceV1, type RestoreEvidenceCommandV1} from '@taptime/offline-sync-contract';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +18,7 @@ import type {
   OfflineReconciliationResultV2,
   OfflineReconciliationRecordV2,
 } from '@taptime/offline-sync-contract';
+import type { EvidenceResponse } from '../../src/offline/OfflineLifecycleClient';
 import type {
   AuthenticatedHttpResult,
   AuthenticatedJsonPostPort,
@@ -284,6 +287,7 @@ describe('Mobile complete offline clients', () => {
       };
       const executor = new Executor(authentication, async (url, init) => {
         if (paused) return Response.json({ error: { code: pauseStatus === 403 ? 'organization_paused' : 'service_unavailable' } }, { status: pauseStatus });
+        if (init.body === undefined) throw Error('Expected a POST body');
         const body = JSON.parse(init.body);
         return Response.json(url.includes('/reconcile') ? await serverReconcile(body.workEventIds) : await serverIngest(body));
       });
@@ -879,7 +883,7 @@ describe('Mobile FIFO scheduler and legacy migration', () => {
     const database = new OfflineCaptureDatabase(async () => connection, new Uint8Array(32).fill(8));
     try {
       await expect(database.initialize()).resolves.toEqual({ status: 'ready' });
-      expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: OFFLINE_LOCAL_SCHEMA_VERSION_V8 });
+      expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: OFFLINE_LOCAL_SCHEMA_VERSION_V9 });
       expect(await database.claimHead(100)).toMatchObject({ command, attemptCount: 2 });
       await database.confirmHead({ workEventId: ids.event, receiptId: ids.receipt, deviceSequence: 1 }, 'synchronized');
       expect(await connection.getFirstAsync('SELECT command_json FROM offline_event_queue')).toEqual({ command_json: evidence });
@@ -1453,7 +1457,8 @@ function eventDraft(sequence: number) {
     receipt: { ...draft.receipt, id: `d0000000-0000-4000-8000-${String(sequence).padStart(12, '0')}` } };
 }
 
-async function archiveHarness(filename?: string, status: 'synchronized' | 'review_pending' = 'synchronized', reportSkips = false) {
+async function archiveHarness(filename?: string, status: 'synchronized' | 'review_pending' = 'synchronized', reportSkips = false,
+  recovery: Pick<OfflineLifecycleApiPort, 'discoverRecovery' | 'offerEvidence'> = {}) {
   const connection = new NodeSqliteOfflineConnection(filename);
   const database = new OfflineCaptureDatabase(async () => connection, new Uint8Array(32).fill(8));
   expect(await database.initialize()).toEqual({ status: 'ready' });
@@ -1483,7 +1488,7 @@ async function archiveHarness(filename?: string, status: 'synchronized' | 'revie
     return {status:'reported' as const, ...command, idempotentRetry:false};
   });
   const timer = new ControlledSchedulerTimer(() => now);
-  const scheduler = new OfflineSyncScheduler(database, { ingest, reconcile,
+  const scheduler = new OfflineSyncScheduler(database, { ingest, reconcile, ...recovery,
     ...(reportSkips ? {skip} : {}),
     async readReviewState() { return { status: 'unavailable' }; } },
     { async ingest() { return { status: 'unavailable' }; } }, { async rejectOfflineCapture() {} },
@@ -1510,4 +1515,403 @@ it('T-069 negotiates and parses the administration reason through offline ingest
   expect(await client.ingest(offlineCommand())).toMatchObject({status:'synchronized',decision});
   expect(await client.reconcile([ids.event])).toMatchObject({status:'ready',records:[{result:{decision}}]});
   expect(request.calls.every(c=>(c.options as {includeTimeDetails?:boolean}).includeTimeDetails)).toBe(true);
+});
+
+it('T055d discovers an operation before normal transmission and reoffers confirmed and pending originals in order', async () => {
+  const operation = { id: ids.lease, activatedAt: '2026-11-29T09:00:00.000Z', target: {kind:'latest' as const} };
+  const discoverRecovery = vi.fn().mockResolvedValue({contractVersion:1,operation:null});
+  const offerEvidence = vi.fn().mockResolvedValue({status:'unavailable'});
+  const h = await archiveHarness(undefined,'synchronized',false,{discoverRecovery,offerEvidence});
+  try {
+    await h.append(1);
+    await h.scheduler.trigger('runtime_start');
+    await h.append(2);
+    const originals = await h.connection.getAllAsync<{command_json:string}>('SELECT command_json FROM offline_event_queue ORDER BY device_sequence');
+    discoverRecovery.mockResolvedValue({contractVersion:1,operation});
+    await h.scheduler.trigger('session_restored');
+    expect(offerEvidence.mock.calls.map(([command]) => command)).toEqual([{
+      contractVersion:1, operationId:operation.id, localState:'confirmed', evidence:JSON.parse(originals[0]!.command_json),
+    }]);
+    expect(h.ingest).toHaveBeenCalledTimes(1);
+    expect(await h.rows()).toHaveLength(2);
+  } finally { await h.close(); }
+});
+
+const restoreOperation = {id:ids.lease,target:{kind:'latest' as const},activatedAt:'2026-11-29T10:00:00.000Z'};
+function intake(command: RestoreEvidenceCommandV1, archived = false) {
+  return {status:'recovery_pending' as const,operationId:command.operationId,evidenceId:ids.customer1,
+    workEventId:command.evidence.workEvent.id,receiptId:command.evidence.receipt.id,
+    deviceSequence:command.evidence.deviceSequence,evidenceDigest:createHash('sha256').update(encodeRestoreEvidenceV1(command)).digest('hex'),
+    reason:'origin_lost' as const,archiveStatus:archived ? 'offsite_archived' as const : 'archive_pending' as const,idempotentRetry:archived};
+}
+it('T055d resumes the frozen batch across a restart, distinguishes an event receipt from its intake receipt, and releases new taps after answers',async()=>{
+  const directory = await mkdtemp(join(tmpdir(),'t055d-phone-'));
+  const filename = join(directory,'phone.db');
+  let operation: typeof restoreOperation | null = null;
+  const calls: RestoreEvidenceCommandV1[] = [];
+  let reply: (c:RestoreEvidenceCommandV1)=>unknown = c => c.evidence.deviceSequence === 1 ? intake(c) : {status:'recovery_rejected',reason:'operation_unavailable'};
+  const client = new OfflineLifecycleClient(new URL('https://test.invalid'),{
+    get: async () => response(200,{contractVersion:1,operation}),
+    post: async (endpoint,body) => {
+      expect(endpoint.pathname).toBe('/v1/restore-recovery/evidence');
+      const c:RestoreEvidenceCommandV1 = JSON.parse(body); calls.push(c);
+      const value = reply(c);
+      return response((value as {status:string}).status === 'recovery_rejected' ? 422 : 200,value);
+    }
+  });
+  const recovery = {discoverRecovery:()=>client.discoverRecovery(),offerEvidence:(c:RestoreEvidenceCommandV1)=>client.offerEvidence(c)};
+  let h = await archiveHarness(filename,'synchronized',false,recovery);
+  try {
+    await h.append(1);
+    await h.scheduler.trigger('runtime_start');
+    const old = h.records.get(eventId(1))!;
+    await h.append(2);
+    const bytes = await h.connection.getAllAsync<{command_json:string}>('SELECT command_json FROM offline_event_queue ORDER BY device_sequence');
+    operation = restoreOperation;
+    await h.scheduler.trigger('session_restored');
+    expect(calls.map(c=>[c.localState,JSON.stringify(c.evidence)])).toEqual([['confirmed',bytes[0]!.command_json],['pending',bytes[1]!.command_json]]);
+    expect(await h.database.readRestoreReviews()).toHaveLength(1);
+    await h.append(3);
+    await h.scheduler.trigger('event_append');
+    expect(h.ingest).toHaveBeenCalledTimes(1);
+    expect(await h.database.canReleaseOwner((await h.database.readOwner())!)).toBe(false);
+    await h.close();
+    h = await archiveHarness(filename,'synchronized',false,recovery);
+    calls.length=0;
+    reply = c=>intake(c);
+    h.records.set(eventId(1),{...old,archiveStatus:'offsite_archived'});
+    h.ingest.mockResolvedValue({status:'unavailable'});
+    await h.scheduler.trigger('runtime_start');
+    expect(calls.map(c=>[c.localState,JSON.stringify(c.evidence)])).toEqual([['pending',bytes[1]!.command_json]]);
+    expect(h.ingest.mock.calls.map(([c])=>c.deviceSequence)).toEqual([3]);
+    expect((await h.database.readRestoreReviews()).map(r=>r.workEventId)).toEqual([eventId(1),eventId(2)]);
+    const mismatches = [
+      (c:RestoreEvidenceCommandV1)=>({...intake(c,true),evidenceDigest:'0'.repeat(64)}),
+      (c:RestoreEvidenceCommandV1)=>({...intake(c,true),receiptId:ids.item1}),
+      (c:RestoreEvidenceCommandV1)=>({...intake(c,true),workEventId:ids.item1}),
+      (c:RestoreEvidenceCommandV1)=>({...intake(c,true),deviceSequence:11}),
+      (c:RestoreEvidenceCommandV1)=>({...intake(c,true),evidenceId:ids.item1}),
+      (c:RestoreEvidenceCommandV1)=>intake({...c,operationId:ids.item1},true),
+      (c:RestoreEvidenceCommandV1)=>({...old.result,workEventId:c.evidence.workEvent.id,receiptId:c.evidence.receipt.id,
+        deviceSequence:c.evidence.deviceSequence,archiveStatus:'offsite_archived',idempotentRetry:true}),
+      ()=>({status:'committed'}),
+      ()=>{throw Error('Network interrupted');},
+    ];
+    for (const mismatch of mismatches) {
+      reply=mismatch; await h.scheduler.reconcileArchives(true);
+      expect(await h.rows()).toHaveLength(3);
+    }
+    reply=c=>intake(c,true);
+    await h.scheduler.reconcileArchives(true); await h.scheduler.reconcileArchives(true);
+    expect((await h.rows()).map(r=>r.work_event_id)).toEqual([eventId(3)]);
+    expect(h.reconcile.mock.calls.flatMap(([ids])=>ids)).not.toContain(eventId(1));
+  } finally { await h.close(); await rm(directory,{recursive:true,force:true}); }
+});
+
+it('T055d checks discovery after a missing confirmed ID and only starts recovery on a new operation',async()=>{
+  const discoverRecovery = vi.fn().mockResolvedValue({contractVersion:1,operation:null});
+  const offerEvidence = vi.fn().mockImplementation(async (c:RestoreEvidenceCommandV1)=>intake(c));
+  const h=await archiveHarness(undefined,'synchronized',false,{discoverRecovery,offerEvidence});
+  try {
+    await h.append(1); await h.scheduler.trigger('runtime_start');
+    h.records.clear(); discoverRecovery.mockClear();
+    await h.scheduler.reconcileArchives(true);
+    expect(discoverRecovery).toHaveBeenCalledTimes(1); expect(offerEvidence).not.toHaveBeenCalled();
+    discoverRecovery.mockResolvedValue({contractVersion:1,operation:restoreOperation});
+    await h.scheduler.reconcileArchives(true);
+    expect(offerEvidence).toHaveBeenCalledTimes(1);
+    expect(await h.database.readRestoreReviews()).toHaveLength(1);
+  } finally { await h.close(); }
+});
+
+it('T055d ignores a late recovery response after the authenticated session stops',async()=>{
+  let complete!: (v:EvidenceResponse)=>void;
+  const offerEvidence = vi.fn((_:RestoreEvidenceCommandV1)=>new Promise<EvidenceResponse>(resolve=>{complete=resolve;}));
+  const h=await archiveHarness(undefined,'synchronized',false,{
+    discoverRecovery:async()=>({contractVersion:1,operation:restoreOperation}),offerEvidence});
+  try {
+    await h.append(1); await h.append(2);
+    const flight=h.scheduler.trigger('session_restored');
+    await vi.waitFor(()=>expect(offerEvidence).toHaveBeenCalledTimes(1));
+    h.scheduler.stop();
+    complete(intake(offerEvidence.mock.calls[0]![0],true)); await flight;
+    expect(offerEvidence).toHaveBeenCalledTimes(1);
+    expect(await h.rows()).toHaveLength(2);
+    const owner=(await h.database.readOwner())!;
+    expect(await h.database.bindOwner({...owner,membershipId:ids.item1})).toMatchObject({status:'protected',reason:'identity_mismatch'});
+    await h.scheduler.trigger('event_append'); expect(h.ingest).not.toHaveBeenCalled();
+  } finally {await h.close();}
+});
+
+it('T055d opens a populated schema 8 database twice and preserves original confirmed and pending bytes',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'t055d-migrate-'));
+  const source=join(dir,'seed.db'), filename=join(dir,'v8.db');
+  const h=await archiveHarness(source);
+  try {
+    await h.append(1); await h.scheduler.trigger('runtime_start'); await h.append(2);
+    const original=await h.connection.getAllAsync('SELECT * FROM offline_event_queue ORDER BY device_sequence');
+    const v8=new NodeSqliteOfflineConnection(filename);
+    await v8.execAsync(OFFLINE_SCHEMA_V8+'PRAGMA user_version=8');
+    await v8.runAsync('ATTACH DATABASE ? AS seed',[source]);
+    for(const table of ['offline_owner','offline_lease_generations','offline_lease_items','offline_event_queue']){
+      const columns=(await v8.getAllAsync<{name:string}>(`PRAGMA main.table_info(${table})`)).map(c=>c.name).join(',');
+      await v8.runAsync(`INSERT INTO main.${table}(${columns}) SELECT ${columns} FROM seed.${table}`,[]);
+    }
+    await v8.closeAsync();
+    for(const _ of ['upgrade','reopen']){
+      const connection=new NodeSqliteOfflineConnection(filename);
+      const db=new OfflineCaptureDatabase(async()=>connection,new Uint8Array(32).fill(8));
+      try {
+        expect(await db.initialize()).toEqual({status:'ready'});
+        expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({user_version:OFFLINE_LOCAL_SCHEMA_VERSION_V9});
+        expect(await connection.getAllAsync('SELECT * FROM offline_event_queue ORDER BY device_sequence')).toEqual(original);
+        expect(await db.readRestoreDelivery()).toBeNull();
+      } finally {await db.close();}
+    }
+  } finally { await h.close(); await rm(dir,{recursive:true,force:true}); }
+});
+
+it('T055d uses the normal FIFO for capture_after_activation before offering any later sequence',async()=>{
+  const order:number[]=[];
+  const h=await archiveHarness(undefined,'synchronized',false,{
+    discoverRecovery:async()=>({contractVersion:1,operation:restoreOperation}),
+    offerEvidence:async c=>{
+      order.push(c.evidence.deviceSequence);
+      return c.evidence.deviceSequence===1 ? {status:'recovery_rejected',reason:'capture_after_activation'} : intake(c);
+    }});
+  try {
+    await h.append(1);await h.append(2);
+    const ingest=h.ingest.getMockImplementation()!;
+    h.ingest.mockImplementation(c=>{order.push(-c.deviceSequence);return ingest(c);});
+    await h.scheduler.trigger('runtime_start');
+    expect(order).toEqual([1,-1,2]);
+    expect(await h.rows()).toHaveLength(2);
+    expect((await h.database.readRestoreReviews()).map(r=>r.workEventId)).toEqual([eventId(2)]);
+  } finally {await h.close();}
+});
+
+it('T055d opens capture after discovery while an older submission is still waiting for the server',async()=>{
+  const h=await archiveHarness(undefined,'synchronized',false,{
+    discoverRecovery:async()=>({contractVersion:1,operation:null}),offerEvidence:async c=>intake(c)});
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  h.ingest.mockImplementationOnce(async()=>{await gate;return {status:'unavailable'};});
+  try {
+    await h.append(1);
+    let leaseReady=false;
+    const preflight=h.scheduler.recoverBeforeLease().then(ready=>{leaseReady=ready;});
+    await vi.waitFor(()=>expect(h.ingest).toHaveBeenCalledTimes(1));
+    expect(leaseReady).toBe(true);
+    await h.append(2);
+    expect(h.ingest).toHaveBeenCalledTimes(1);
+    release();await preflight;await h.scheduler.whenIdle();
+  } finally {release();await h.close();}
+});
+
+it('T055d resumes one FIFO drain when a paused transmission and the archive poll both request discovery',async()=>{
+  const discoverRecovery=vi.fn(async()=>({contractVersion:1 as const,operation:null}));
+  const h=await archiveHarness(undefined,'synchronized',false,{discoverRecovery,offerEvidence:async c=>intake(c)});
+  try{
+    await h.append(1);
+    h.reconcile.mockResolvedValueOnce({status:'system_failure',reason:'http_404'});
+    expect(await h.scheduler.trigger('runtime_start')).toMatchObject({status:'transmission_paused'});
+    discoverRecovery.mockClear();
+    expect(await h.scheduler.trigger('session_restored')).toMatchObject({status:'server_decision'});
+    await h.scheduler.whenIdle();
+    expect(discoverRecovery).toHaveBeenCalledTimes(1);
+    expect(h.ingest).toHaveBeenCalledTimes(1);
+  }finally{await h.close();}
+});
+
+it('T055d retires the owner only after an archived recovery receipt for its quarantined original',async()=>{
+  let op:typeof restoreOperation|null=null, archived=false;
+  const h=await archiveHarness(undefined,'synchronized',false,{
+    discoverRecovery:async()=>({contractVersion:1,operation:op}),offerEvidence:async c=>intake(c,archived)});
+  try{
+    await h.append(1);
+    h.ingest.mockResolvedValueOnce({status:'conflict',reason:'event_content_conflict'});
+    await h.scheduler.trigger('runtime_start');
+    expect(await h.database.readUntransferredCaptures()).toHaveLength(1);
+    const owner=(await h.database.readOwner())!;
+    op=restoreOperation;
+    await h.scheduler.trigger('session_restored');
+    expect(await h.database.readRestoreReviews()).toHaveLength(1);
+    expect(await h.database.readUntransferredCaptures()).toEqual([]);
+    expect(await h.database.readOwnerReleaseBlock()).toBe('archive_pending');
+    expect(await h.database.canReleaseOwner(owner)).toBe(false);
+    archived=true;
+    await h.scheduler.reconcileArchives(true);
+    expect(await h.database.readRestoreReviews()).toEqual([]);
+    expect(await h.database.readUntransferredCaptures()).toEqual([]);
+    expect(await h.database.readOwnerReleaseBlock()).toBeNull();
+    expect(await h.database.canReleaseOwner(owner)).toBe(true);
+    expect(await h.database.hasReportedQuarantine()).toBe(true);
+    expect(await h.database.readQuarantineReport()).toBeNull();
+    expect(await h.connection.getAllAsync('SELECT quarantine_id FROM offline_protected_quarantine')).toEqual([{quarantine_id:eventId(1)}]);
+  }finally{await h.close();}
+});
+
+it('T055d accepts a retry receipt from a previous offer across two restores, with the original local state',async()=>{
+  let current:{id:string;activatedAt:string;target:{kind:'latest'}}=restoreOperation,archived=false;
+  const offers:RestoreEvidenceCommandV1[]=[];
+  const h=await archiveHarness(undefined,'synchronized',false,{
+    discoverRecovery:async()=>({contractVersion:1,operation:current}),
+    offerEvidence:async c=>{
+      offers.push(c);
+      if (offers.length===1) throw Error('Response lost after commit');
+      return {...intake(offers[0]!,archived),idempotentRetry:true};
+    }});
+  try{
+    await h.append(1);await h.scheduler.trigger('runtime_start');
+    current={...current,id:ids.item2};
+    h.setNow(95000);
+    await h.scheduler.trigger('session_restored');
+    expect(offers[1]).toEqual({...offers[0],operationId:current.id});
+    expect(await h.database.readRestoreReviews()).toHaveLength(1);
+    archived=true;await h.scheduler.reconcileArchives(true);
+    expect(await h.rows()).toEqual([]);
+  }finally{await h.close();}
+});
+
+const evidenceConflict = {status: 'conflict', reason: 'event_content_conflict'} as const;
+
+it('T055d recognizes only the exact HTTP 409 evidence conflict', async () => {
+  const command = {contractVersion: 1, operationId: restoreOperation.id, localState: 'pending', evidence: offlineCommand()} as const;
+  const cases = [
+    [409, evidenceConflict, evidenceConflict],
+    [409, {...evidenceConflict, reason: 'sequence_content_conflict'}, {status: 'unavailable'}],
+    [409, {...evidenceConflict, extra: true}, {status: 'unavailable'}],
+    [409, {status: 'conflict'}, {status: 'unavailable'}],
+    [409, {...evidenceConflict, status: 'pending'}, {status: 'unavailable'}],
+    [200, evidenceConflict, {status: 'unavailable'}],
+  ] as const;
+  for (const [status, body, expected] of cases) {
+    const client = new OfflineLifecycleClient(new URL('https://test.invalid'), new FakeRequest(async () => response(status, body)));
+    expect(await client.offerEvidence(command)).toEqual(expected);
+  }
+});
+
+it('T055d keeps a reported skip byte-for-byte and continues with later evidence and new captures', async () => {
+  let operation: typeof restoreOperation | null = null;
+  const offerEvidence = vi.fn(async (c: RestoreEvidenceCommandV1) => c.evidence.deviceSequence === 1 ? evidenceConflict : intake(c));
+  const h = await archiveHarness(undefined, 'synchronized', true, {
+    discoverRecovery: async () => ({contractVersion: 1, operation}), offerEvidence,
+  });
+  try {
+    await h.append(1);
+    await h.append(2);
+    h.ingest.mockResolvedValueOnce(evidenceConflict);
+    await h.scheduler.trigger('event_append');
+    const quarantine = () => h.connection.getAllAsync('SELECT * FROM offline_protected_quarantine');
+    const reports = () => h.connection.getAllAsync('SELECT * FROM offline_quarantine_reports');
+    const original = await quarantine(), report = await reports();
+    expect(original).toHaveLength(1);
+    expect(report).toHaveLength(1);
+
+    operation = restoreOperation;
+    await h.scheduler.trigger('session_restored');
+    expect(offerEvidence.mock.calls.map(([c]) => c.evidence.deviceSequence)).toEqual([1, 2]);
+    expect(await h.database.readRestoreReviews()).toMatchObject([{workEventId: eventId(2)}]);
+    await h.append(3);
+    expect(await h.scheduler.trigger('event_append')).toMatchObject({status: 'server_decision', workEventId: eventId(3)});
+    expect(h.skip).toHaveBeenCalledOnce();
+    expect(await quarantine()).toEqual(original);
+    expect(await reports()).toEqual(report);
+    expect(await h.database.readUntransferredCaptures()).toMatchObject([{workEventId: eventId(1), reported: true}]);
+  } finally { await h.close(); }
+});
+
+it('T055d sends a pending original through normal ingestion and quarantine after an evidence conflict', async () => {
+  const h = await archiveHarness(undefined, 'synchronized', true, {
+    discoverRecovery: async () => ({contractVersion: 1, operation: restoreOperation}),
+    offerEvidence: async () => evidenceConflict,
+  });
+  try {
+    await h.append(1);
+    const original = await h.connection.getFirstAsync<{command_json: string}>('SELECT command_json FROM offline_event_queue');
+    h.ingest.mockResolvedValueOnce(evidenceConflict);
+    await h.scheduler.trigger('runtime_start');
+    expect(h.ingest).toHaveBeenCalledWith(JSON.parse(original!.command_json));
+    expect(await h.connection.getFirstAsync('SELECT evidence_json FROM offline_protected_quarantine'))
+      .toEqual({evidence_json: original!.command_json});
+    expect(await h.database.readQuarantineReport()).toMatchObject({workEventId: eventId(1)});
+    await h.append(2);
+    expect(await h.scheduler.trigger('event_append')).toMatchObject({status: 'server_decision', workEventId: eventId(2)});
+    expect(h.skip).toHaveBeenCalledOnce();
+  } finally { await h.close(); }
+});
+
+it('T055d returns a confirmed event without intake to its normal archive check after a conflict', async () => {
+  let operation: typeof restoreOperation | null = null;
+  const h = await archiveHarness(undefined, 'synchronized', false, {
+    discoverRecovery: async () => ({contractVersion: 1, operation}), offerEvidence: async () => evidenceConflict,
+  });
+  try {
+    await h.append(1);
+    await h.scheduler.trigger('event_append');
+    operation = restoreOperation;
+    await h.scheduler.trigger('session_restored');
+    expect(await h.rows()).toEqual([{work_event_id: eventId(1), queue_state: 'confirmed_awaiting_archive'}]);
+    expect(h.ingest).toHaveBeenCalledOnce();
+    h.records.set(eventId(1), {...h.records.get(eventId(1))!, archiveStatus: 'offsite_archived'});
+    await h.scheduler.reconcileArchives(true);
+    expect(h.reconcile).toHaveBeenLastCalledWith([eventId(1)]);
+    expect(await h.rows()).toEqual([]);
+  } finally { await h.close(); }
+});
+
+it('T055d preserves the original and its intake on conflict during archive polling and a later restore', async () => {
+  let operationId: string = restoreOperation.id;
+  const offerEvidence = vi.fn<(c: RestoreEvidenceCommandV1) => Promise<EvidenceResponse>>()
+    .mockImplementationOnce(async c => intake(c)).mockResolvedValue(evidenceConflict);
+  const h = await archiveHarness(undefined, 'synchronized', false, {
+    discoverRecovery: async () => ({contractVersion: 1, operation: {...restoreOperation, id: operationId}}), offerEvidence,
+  });
+  try {
+    await h.append(1);
+    await h.scheduler.trigger('runtime_start');
+    const original = () => h.connection.getFirstAsync('SELECT command_json FROM offline_event_queue');
+    const receipt = () => h.connection.getFirstAsync('SELECT evidence_id, receipt_operation FROM offline_restore_delivery');
+    const bytes = await original(), accepted = await receipt();
+    expect(bytes).toBeTruthy();
+    expect(accepted).toEqual({evidence_id: ids.customer1, receipt_operation: operationId});
+    await h.scheduler.reconcileArchives(true);
+    expect(await receipt()).toEqual(accepted);
+    expect(await original()).toEqual(bytes);
+    operationId = ids.assignment2;
+    expect(await h.scheduler.trigger('session_restored')).toMatchObject({status: 'retry_wait'});
+    expect(offerEvidence.mock.calls.map(([c]) => c.operationId)).toEqual([restoreOperation.id, restoreOperation.id, operationId]);
+    expect(await receipt()).toEqual(accepted);
+    expect(await original()).toEqual(bytes);
+    expect(h.ingest).not.toHaveBeenCalled();
+  } finally { await h.close(); }
+});
+
+it('T055d returns quarantined evidence with only an event receipt to the skip reporting path on conflict', async () => {
+  let operation: typeof restoreOperation | null = null;
+  const offerEvidence = vi.fn<(c: RestoreEvidenceCommandV1) => Promise<EvidenceResponse>>()
+    .mockImplementationOnce(async ({evidence}) => ({
+      status: 'synchronized', workEventId: evidence.workEvent.id, receiptId: evidence.receipt.id,
+      deviceSequence: evidence.deviceSequence, decision: {status: 'time_entry_started', timeEntryId: ids.timeEntry},
+      archiveStatus: 'archive_pending', idempotentRetry: true,
+    })).mockResolvedValue(evidenceConflict);
+  const h = await archiveHarness(undefined, 'synchronized', true, {
+    discoverRecovery: async () => ({contractVersion: 1, operation}), offerEvidence,
+  });
+  try {
+    await h.append(1);
+    h.ingest.mockResolvedValueOnce(evidenceConflict);
+    await h.scheduler.trigger('event_append');
+    const report = await h.database.readQuarantineReport();
+    expect(report).toMatchObject({workEventId: eventId(1)});
+    operation = restoreOperation;
+    await h.scheduler.trigger('session_restored');
+    expect(await h.database.readQuarantineReport()).toBeNull();
+
+    await h.scheduler.reconcileArchives(true);
+    expect(await h.database.readQuarantineReport()).toEqual(report);
+    await h.append(2);
+    expect(await h.scheduler.trigger('event_append')).toMatchObject({status: 'server_decision', workEventId: eventId(2)});
+    expect(h.skip).toHaveBeenCalledExactlyOnceWith(report);
+  } finally { await h.close(); }
 });

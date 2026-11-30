@@ -28,6 +28,15 @@ Die Veröffentlichungen laufen nacheinander, damit Bau und Aufräumen verschiede
 überschneiden. Actions sind auf vollständige Commit-SHAs festgelegt; Dependabot schlägt wöchentlich
 Aktualisierungen vor. Diese durchlaufen die übliche Prüfung, keine automatische Übernahme.
 
+## PO-Schritte für T-055d und den gemeinsamen Deploy mit T-144
+
+1. **Server.** TL und PO gehen die Schritte für T-144 und T-055a bis d durch. Nach grüner CI und erfolgreichem Image-Lauf startet der PO den gemeinsamen Deploy aus seiner interaktiven Terminalsitzung. Die Mindest-Builds bleiben unverändert, damit die bisherigen Apps weiterarbeiten.
+2. **Apps.** Erst nach dem Deploy gibt der PO die neuen Builds für iOS und Android frei. Auf beiden Geräten das Update über die vorhandene App installieren, ohne Neuinstallation, damit die verschlüsselten Belege erhalten bleiben. Ab Schema 9 muss der Build diesen Datenbestand lesen können. Anschließend Anmeldung, Übertragung und eigene Zeiten prüfen.
+3. **Mindest-Builds.** Sobald alle Tester den neuen Build haben, nennt der PO die tatsächlichen Build-Nummern (iOS `CFBundleVersion`, Android `versionCode`). Development hebt beide Grenzen in `apps/backend-api/src/minimumAppBuilds.json` in einem eigenen kleinen Commit an. Die Grenzen wirken mit dem nächsten Deploy. Danach den Hinweis „Bitte App aktualisieren“ (HTTP 426) am älteren Build prüfen.
+4. **Rollback.** Nach einem Rollback auf einen Serverstand vor T-055a erfassen die neuen Apps weiter lokal und warten mit der Übertragung. Nach dem erneuten Deploy übertragen sie die gesammelten Belege automatisch.
+
+Nach einer Wiederherstellung bearbeitet die Verwaltung die Belege in „Zeiten prüfen“ gemäß `infrastructure/RESTORE.md`.
+
 ## PO-Schritte für Deploy 10: T-135 und T-136b
 
 Separat durch den PO freizugeben; Deploy 9 bleibt bei `c84dfc9`. Vor Deploy 10 klärt der TL mit

@@ -1,3 +1,4 @@
+import { OFFLINE_SCHEMA_V8_TO_V9, snapshotRestore, readRestoreDelivery, acceptRestore, type RestoreDelivery } from './OfflineRestoreEvidence';
 import type { ConfirmedOwnTime, OwnTimeOwner } from '../work/ProvisionalOwnTime';
 import type { OfflineSequenceSkipCommand } from '@taptime/offline-sync-contract';
 import type { OfflineMembershipRole } from '@taptime/offline-sync-contract';
@@ -164,6 +165,7 @@ interface IntegrityRow {
 }
 
 interface OwnerRow {
+  readonly restore_rebind_pending: number;
   readonly organization_id: string;
   readonly user_id: string;
   readonly membership_id: string;
@@ -285,7 +287,7 @@ export interface UntransferredCapture {
   readonly reason: string;
 }
 
-export const OFFLINE_LOCAL_SCHEMA_VERSION_V8 = 8;
+export const OFFLINE_LOCAL_SCHEMA_VERSION_V9 = 9;
 
 export const OFFLINE_DATABASE_NAME = 'taptime-offline-v1.db';
 const lowercaseSha256Pattern = /^[0-9a-f]{64}$/;
@@ -330,18 +332,18 @@ export class OfflineCaptureDatabase {
           await database.closeAsync().catch(() => undefined);
           return this.protect('corrupt_row');
         }
-        if (version.user_version > OFFLINE_LOCAL_SCHEMA_VERSION_V8) {
+        if (version.user_version > OFFLINE_LOCAL_SCHEMA_VERSION_V9) {
           await database.closeAsync().catch(() => undefined);
           return this.protect('unknown_schema');
         }
-        if (version.user_version < OFFLINE_LOCAL_SCHEMA_VERSION_V8) {
+        if (version.user_version < OFFLINE_LOCAL_SCHEMA_VERSION_V9) {
           try {
             // Parent-table replacement requires FK enforcement off before BEGIN, not inside it.
             // Validate the complete graph before committing and re-enable enforcement below.
             await database.execAsync('PRAGMA foreign_keys = OFF;');
             await database.withExclusiveTransactionAsync(async (transaction) => {
               if (version.user_version === 0) {
-                await transaction.execAsync(OFFLINE_SCHEMA_V8);
+                await transaction.execAsync(OFFLINE_SCHEMA_V9);
               } else {
                 if (version.user_version === 1) await transaction.execAsync(OFFLINE_SCHEMA_V1_TO_V2);
                 if (version.user_version <= 2) await transaction.execAsync(OFFLINE_SCHEMA_V2_TO_V3);
@@ -351,10 +353,11 @@ export class OfflineCaptureDatabase {
                 if (version.user_version <= OFFLINE_LOCAL_SCHEMA_VERSION_V6) await transaction.execAsync(OFFLINE_SCHEMA_V6_TO_V7);
                 if (version.user_version <= OFFLINE_LOCAL_SCHEMA_VERSION_V7) await transaction.execAsync(OFFLINE_SCHEMA_V7_TO_V8);
               }
+              if (version.user_version > 0) await transaction.execAsync(OFFLINE_SCHEMA_V8_TO_V9);
               if ((await transaction.getAllAsync('PRAGMA foreign_key_check')).length !== 0) {
                 throw new Error('Offline migration foreign key check failed');
               }
-              await transaction.execAsync(`PRAGMA user_version = ${OFFLINE_LOCAL_SCHEMA_VERSION_V8}`);
+              await transaction.execAsync(`PRAGMA user_version = ${OFFLINE_LOCAL_SCHEMA_VERSION_V9}`);
             });
           } catch (error) {
             await database.closeAsync().catch(() => undefined);
@@ -422,6 +425,7 @@ export class OfflineCaptureDatabase {
       const result=await this.requireReady().runAsync(`UPDATE offline_owner SET confirmed_own_time_json=?
         WHERE singleton_id=1 AND organization_id=? AND user_id=? AND membership_id=? AND capture_invalidated=0
         AND review_pending_sequence IS NULL
+        AND NOT EXISTS (SELECT 1 FROM offline_restore_delivery)
         AND NOT EXISTS (SELECT 1 FROM offline_event_queue WHERE queue_state <> 'confirmed_awaiting_archive')
         AND NOT EXISTS (SELECT 1 FROM offline_legacy_queue)`,
         [JSON.stringify(value),owner.organizationId,owner.userId,owner.membershipId]);
@@ -437,7 +441,7 @@ export class OfflineCaptureDatabase {
     return this.serialized(async()=>{
       const rows=await this.requireReady().getAllAsync<{command_json:string;display_name:string|null}>(`SELECT q.command_json,i.display_name
         FROM offline_event_queue q LEFT JOIN offline_lease_items i ON i.lease_id=q.lease_id AND i.item_id=q.lease_item_id
-        WHERE q.queue_state IN ('pending','retry_wait','in_flight') ORDER BY q.device_sequence`);
+        WHERE q.queue_state IN ('pending','retry_wait','in_flight') AND q.work_event_id NOT IN (SELECT work_event_id FROM offline_restore_delivery) ORDER BY q.device_sequence`);
       return rows.map(row=>{const command=parseOfflineCommand(row.command_json);if(!command)throw Error('Invalid own-time evidence');
         return {command,displayName:row.display_name??'Arbeitsziel'};});
     });
@@ -453,7 +457,9 @@ export class OfflineCaptureDatabase {
       const row = await db.getFirstAsync<{ empty: number }>(`SELECT (
         NOT EXISTS (SELECT 1 FROM offline_event_queue)
         AND NOT EXISTS (SELECT 1 FROM offline_legacy_queue)
-        AND NOT EXISTS (SELECT 1 FROM offline_protected_quarantine q WHERE NOT EXISTS (SELECT 1 FROM offline_quarantine_reports r WHERE r.work_event_id=q.quarantine_id))
+        AND NOT EXISTS (SELECT 1 FROM offline_restore_delivery)
+        AND NOT EXISTS (SELECT 1 FROM offline_protected_quarantine q WHERE NOT EXISTS (SELECT 1 FROM offline_quarantine_reports r WHERE r.work_event_id=q.quarantine_id)
+          AND q.quarantine_id NOT IN (SELECT work_event_id FROM offline_transferred_quarantine))
       ) AS empty`);
       return row?.empty === 1;
     });
@@ -530,6 +536,7 @@ export class OfflineCaptureDatabase {
           || (
             owner.installation_id !== null
             && owner.installation_id !== page.installationId
+            && owner.restore_rebind_pending !== 1
           )
           || (
             owner.identity_binding_id !== null
@@ -561,7 +568,7 @@ export class OfflineCaptureDatabase {
         }
         await transaction.runAsync(
           `UPDATE offline_owner
-           SET installation_id = ?, identity_binding_id = ?, capture_invalidated = 0
+           SET installation_id = ?, identity_binding_id = ?, capture_invalidated = 0, restore_rebind_pending=0
            WHERE singleton_id = 1`,
           [page.installationId, page.identityBindingId],
         );
@@ -1138,7 +1145,7 @@ export class OfflineCaptureDatabase {
         if (row === null || parseOfflineCommand(row.command_json) === null) throw new Error('Quarantine identity mismatch');
         // The check and insert share the transaction: another rejection must never grow
         // the unresolved transmission quarantine, including across scheduler instances.
-        const existing = await tx.getFirstAsync("SELECT quarantine_id FROM offline_protected_quarantine WHERE reason <> 'legacy_membership_unknown' AND NOT EXISTS (SELECT 1 FROM offline_quarantine_reports r WHERE r.work_event_id=quarantine_id) LIMIT 1");
+        const existing = await tx.getFirstAsync("SELECT quarantine_id FROM offline_protected_quarantine WHERE reason <> 'legacy_membership_unknown' AND NOT EXISTS (SELECT 1 FROM offline_quarantine_reports r WHERE r.work_event_id=quarantine_id) AND quarantine_id NOT IN (SELECT work_event_id FROM offline_transferred_quarantine) LIMIT 1");
         if (existing !== null) return;
         const command = parseOfflineCommand(row.command_json)!;
         await tx.runAsync(`INSERT INTO offline_protected_quarantine (quarantine_id, reason, evidence_json, created_at) VALUES (?, ?, ?, ?)`,
@@ -1155,7 +1162,7 @@ export class OfflineCaptureDatabase {
   readUntransferredCaptures(): Promise<readonly UntransferredCapture[]> {
     return this.serialized(async () => {
       const db = this.requireReady();
-      const rows = await db.getAllAsync<QuarantineRow>("SELECT quarantine_id, reason, evidence_json FROM offline_protected_quarantine WHERE reason <> 'legacy_membership_unknown'");
+      const rows = await db.getAllAsync<QuarantineRow>("SELECT quarantine_id, reason, evidence_json FROM offline_protected_quarantine WHERE reason <> 'legacy_membership_unknown' AND quarantine_id NOT IN (SELECT work_event_id FROM offline_transferred_quarantine)");
       const result: UntransferredCapture[] = [];
       for (const row of rows) {
         const command = parseOfflineCommand(row.evidence_json);
@@ -1171,7 +1178,7 @@ export class OfflineCaptureDatabase {
     return this.serialized(async () => {
       const row = await this.requireReady().getFirstAsync<QuarantineRow>(`SELECT quarantine_id,reason,evidence_json
         FROM offline_protected_quarantine q WHERE reason<>'legacy_membership_unknown'
-        AND NOT EXISTS(SELECT 1 FROM offline_quarantine_reports r WHERE r.work_event_id=q.quarantine_id) LIMIT 1`);
+        AND NOT EXISTS(SELECT 1 FROM offline_quarantine_reports r WHERE r.work_event_id=q.quarantine_id) AND q.quarantine_id NOT IN (SELECT work_event_id FROM offline_transferred_quarantine) LIMIT 1`);
       if (!row) return null;
       const c=parseOfflineCommand(row.evidence_json);
       if (!c || !isQuarantinableFailureReason(row.reason)) throw new Error('Invalid quarantine');
@@ -1196,16 +1203,17 @@ export class OfflineCaptureDatabase {
   }
 
   hasReportedQuarantine(): Promise<boolean> {
-    return this.serialized(async () => (await this.requireReady().getFirstAsync('SELECT 1 FROM offline_quarantine_reports LIMIT 1'))!==null);
+    return this.serialized(async () => (await this.requireReady().getFirstAsync('SELECT 1 FROM offline_quarantine_reports UNION ALL SELECT 1 FROM offline_quarantine_restore_archives LIMIT 1'))!==null);
   }
 
   readOwnerReleaseBlock(): Promise<'archive_pending' | 'quarantine' | 'open' | null> {
     return this.serialized(async () => {
       const row = await this.requireReady().getFirstAsync<{quarantined:number;open:number;archived:number}>(`SELECT
-        (SELECT count(*) FROM offline_protected_quarantine q WHERE NOT EXISTS (SELECT 1 FROM offline_quarantine_reports r WHERE r.work_event_id=q.quarantine_id)) AS quarantined,
+        (SELECT count(*) FROM offline_protected_quarantine q WHERE NOT EXISTS (SELECT 1 FROM offline_quarantine_reports r WHERE r.work_event_id=q.quarantine_id)
+          AND q.quarantine_id NOT IN (SELECT work_event_id FROM offline_transferred_quarantine)) AS quarantined,
         ((SELECT count(*) FROM offline_event_queue WHERE queue_state <> 'confirmed_awaiting_archive') +
-         (SELECT count(*) FROM offline_legacy_queue) + (SELECT count(*) FROM offline_owner WHERE review_pending_sequence IS NOT NULL)) AS open,
-        (SELECT count(*) FROM offline_event_queue WHERE queue_state = 'confirmed_awaiting_archive') AS archived`);
+         (SELECT count(*) FROM offline_legacy_queue) + (SELECT count(*) FROM offline_owner WHERE review_pending_sequence IS NOT NULL) + (SELECT count(*) FROM offline_restore_delivery WHERE answered=0)) AS open,
+        (SELECT count(*) FROM offline_event_queue WHERE queue_state = 'confirmed_awaiting_archive') + (SELECT count(*) FROM offline_restore_delivery WHERE answered=1) AS archived`);
       if (!row) throw new Error('Owner release state unavailable');
       return row.quarantined > 0 ? 'quarantine' : row.open > 0 ? 'open' : row.archived > 0 ? 'archive_pending' : null;
     });
@@ -1343,6 +1351,8 @@ export class OfflineCaptureDatabase {
           `SELECT queue_state, attempt_count, next_attempt_at, command_json
            FROM offline_event_queue
            WHERE queue_state <> 'confirmed_awaiting_archive'
+             AND work_event_id NOT IN (SELECT work_event_id FROM offline_restore_delivery)
+             AND NOT EXISTS (SELECT 1 FROM offline_restore_delivery d WHERE d.answered=0 AND d.device_sequence<=offline_event_queue.device_sequence)
            ORDER BY device_sequence
            LIMIT 1`,
         );
@@ -1431,6 +1441,7 @@ export class OfflineCaptureDatabase {
           `UPDATE offline_event_queue
            SET queue_state = 'retry_wait', attempt_count = ?, next_attempt_at = ?
            WHERE device_sequence = ? AND work_event_id = ? AND receipt_id = ?
+             AND work_event_id NOT IN (SELECT work_event_id FROM offline_restore_delivery)
              AND device_sequence = (
                SELECT min(device_sequence) FROM offline_event_queue
                WHERE queue_state <> 'confirmed_awaiting_archive'
@@ -1539,6 +1550,7 @@ export class OfflineCaptureDatabase {
             : `UPDATE offline_event_queue
                SET queue_state = 'confirmed_awaiting_archive', next_attempt_at = NULL`}
            WHERE device_sequence = ? AND work_event_id = ? AND receipt_id = ?
+             AND work_event_id NOT IN (SELECT work_event_id FROM offline_restore_delivery)
              AND device_sequence = (
                SELECT min(device_sequence) FROM offline_event_queue
                WHERE queue_state <> 'confirmed_awaiting_archive'
@@ -1552,11 +1564,45 @@ export class OfflineCaptureDatabase {
     });
   }
 
+  observeRestore(owner: OfflineDatabaseOwner, operationId: string): Promise<boolean> {
+    return this.serialized(async () => {
+      let changed = false;
+      await this.requireReady().withExclusiveTransactionAsync(async tx => { changed = await snapshotRestore(tx,owner,operationId); });
+      return changed;
+    });
+  }
+
+  readRestoreDelivery(answered = false, afterSequence = 0): Promise<RestoreDelivery | null> {
+    return this.serialized(() => readRestoreDelivery(this.requireReady(), answered, afterSequence));
+  }
+
+  acceptRestore(delivery: RestoreDelivery, result: Parameters<typeof acceptRestore>[2]): Promise<void> {
+    return this.serialized(() => this.requireReady().withExclusiveTransactionAsync(tx => acceptRestore(tx, delivery, result)));
+  }
+
+  releaseRestoreWithoutIntake(delivery: RestoreDelivery): Promise<void> {
+    return this.serialized(async () => {
+      const changed = await this.requireReady().runAsync(`DELETE FROM offline_restore_delivery
+        WHERE operation_id=? AND work_event_id=? AND evidence_id IS NULL AND answered=?`,
+        [delivery.command.operationId,delivery.command.evidence.workEvent.id,Number(delivery.answered)]);
+      if (!changed.changes) throw Error('Cannot release accepted recovery evidence');
+    });
+  }
+
+  readRestoreReviews(): Promise<readonly {workEventId:string;occurredAt:string}[]> {
+    return this.serialized(() => this.requireReady().getAllAsync(`SELECT d.work_event_id AS workEventId,
+      json_extract(coalesce(q.command_json,k.evidence_json),'$.workEvent.occurredAt') AS occurredAt
+      FROM offline_restore_delivery d LEFT JOIN offline_event_queue q ON q.work_event_id=d.work_event_id
+      LEFT JOIN offline_protected_quarantine k ON k.quarantine_id=d.work_event_id
+      WHERE evidence_id IS NOT NULL ORDER BY d.device_sequence`));
+  }
+
   readAwaitingArchive(afterSequence: number, limit: number): Promise<OfflineDurableResultIdentity[]> {
     return this.serialized(async () => this.requireReady().getAllAsync<OfflineDurableResultIdentity>(
       `SELECT device_sequence AS deviceSequence, work_event_id AS workEventId, receipt_id AS receiptId
        FROM offline_event_queue
        WHERE queue_state = 'confirmed_awaiting_archive' AND device_sequence > ?
+         AND work_event_id NOT IN (SELECT work_event_id FROM offline_restore_delivery)
        ORDER BY device_sequence LIMIT ?`,
       [afterSequence, limit],
     ));
@@ -1570,7 +1616,7 @@ export class OfflineCaptureDatabase {
       const deleted = await this.requireReady().runAsync(
         `DELETE FROM offline_event_queue
          WHERE device_sequence = ? AND work_event_id = ? AND receipt_id = ?
-           AND queue_state = 'confirmed_awaiting_archive'`,
+           AND queue_state = 'confirmed_awaiting_archive' AND work_event_id NOT IN (SELECT work_event_id FROM offline_restore_delivery)`,
         [record.deviceSequence, record.workEventId, record.receiptId],
       );
       if (deleted.changes !== 1) throw new Error('Offline archive acknowledgement identity mismatch');
@@ -2701,6 +2747,7 @@ export const OFFLINE_SCHEMA_V7 = OFFLINE_SCHEMA_V6 + OFFLINE_SCHEMA_V6_TO_V7;
 // D-159 adds no table or history. The existing installation owner has one nullable checkpoint.
 export const OFFLINE_SCHEMA_V7_TO_V8 = `ALTER TABLE offline_owner ADD COLUMN confirmed_own_time_json TEXT;`;
 export const OFFLINE_SCHEMA_V8 = OFFLINE_SCHEMA_V7 + OFFLINE_SCHEMA_V7_TO_V8;
+export const OFFLINE_SCHEMA_V9 = OFFLINE_SCHEMA_V8 + OFFLINE_SCHEMA_V8_TO_V9;
 
 function validConfirmedOwnTime(value:unknown):value is ConfirmedOwnTime {
   if(!isRecord(value)||Object.keys(value).sort().join(',')!=='activeTimeId,breakStartedAt,confirmedAt,startedAt,target'

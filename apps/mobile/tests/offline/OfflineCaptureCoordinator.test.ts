@@ -4,7 +4,7 @@ import {nativeAuthorityHarness} from '../lockScreen/nativeAuthorityHarness';
 import type {MobileOwnTimeQueryResponse} from '@taptime/mobile-work-contract';
 import type {OfflineCanonicalDecision,OfflineLifecycleEventCommandV3} from '@taptime/offline-sync-contract';
 import {OfflineActiveCapture} from '../../src/work/OfflineActiveCapture';
-import { OFFLINE_LOCAL_SCHEMA_VERSION_V8 } from '../../src/offline/OfflineCaptureDatabase';
+import { OFFLINE_LOCAL_SCHEMA_VERSION_V9 } from '../../src/offline/OfflineCaptureDatabase';
 import { legacyOfflineSchemas } from '../support/LegacyOfflineSchemas';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -639,7 +639,7 @@ describe('OfflineCaptureCoordinator', () => {
       let database = new OfflineCaptureDatabase(async () => connection, new Uint8Array(32).fill(8));
       try {
         await expect(database.initialize()).resolves.toEqual({ status: 'ready' });
-        expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: OFFLINE_LOCAL_SCHEMA_VERSION_V8 });
+        expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: OFFLINE_LOCAL_SCHEMA_VERSION_V9 });
         expect(await connection.getAllAsync('PRAGMA foreign_key_check')).toEqual([]);
         if (version !== 0) expect(await connection.getFirstAsync(`SELECT membership_role,
           generation_state, lease_schema_version, manifest_version FROM offline_lease_generations`))
@@ -679,9 +679,9 @@ describe('OfflineCaptureCoordinator', () => {
     const database = new OfflineCaptureDatabase(async () => connection, new Uint8Array(32).fill(8));
     try {
       await expect(database.initialize()).resolves.toEqual({ status: 'ready' });
-      expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: OFFLINE_LOCAL_SCHEMA_VERSION_V8 });
+      expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: OFFLINE_LOCAL_SCHEMA_VERSION_V9 });
       const after=await sqliteSnapshot(connection);
-      for(const [table,rows] of Object.entries(before)) expect(after[table]).toEqual(table==='offline_owner'?rows.map(row=>({...row as Record<string,unknown>,confirmed_own_time_json:null})):rows);
+      for(const [table,rows] of Object.entries(before)) expect(after[table]).toEqual(table==='offline_owner'?rows.map(row=>({...row as Record<string,unknown>,confirmed_own_time_json:null,restore_operation_id:null,restore_rebind_pending:0})):rows);
       expect(after.offline_quarantine_reports).toEqual([]);
       expect(await connection.getAllAsync('PRAGMA foreign_key_check')).toEqual([]);
       await expect(connection.runAsync("UPDATE offline_lease_generations SET membership_role = 'standortleitung'", []))
@@ -718,7 +718,7 @@ describe('OfflineCaptureCoordinator', () => {
       installationBinding: binding, lookupKey: encodeBase64Url(new Uint8Array(32).fill(7)) });
     if (lease.status !== 'ready') throw new Error('Invalid fixture');
     await seedV5PendingRoleChange(setup, lease.page);
-    if (mode === 'future_version') await setup.execAsync(`PRAGMA user_version = ${OFFLINE_LOCAL_SCHEMA_VERSION_V8 + 1};`);
+    if (mode === 'future_version') await setup.execAsync(`PRAGMA user_version = ${OFFLINE_LOCAL_SCHEMA_VERSION_V9 + 1};`);
     const before = await sqliteSnapshot(setup);
     const schemaBefore = await setup.getAllAsync('SELECT * FROM sqlite_master ORDER BY name');
     await setup.closeAsync();
@@ -740,7 +740,7 @@ describe('OfflineCaptureCoordinator', () => {
       try {
         expect(await sqliteSnapshot(reopened)).toEqual(before);
         expect(await reopened.getAllAsync('SELECT * FROM sqlite_master ORDER BY name')).toEqual(schemaBefore);
-        expect(await reopened.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: mode === 'rollback' ? 5 : OFFLINE_LOCAL_SCHEMA_VERSION_V8 + 1 });
+        expect(await reopened.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: mode === 'rollback' ? 5 : OFFLINE_LOCAL_SCHEMA_VERSION_V9 + 1 });
       } finally { await reopened.closeAsync(); }
     } finally { await database.close(); rmSync(root, { recursive: true, force: true }); }
   });
@@ -854,16 +854,16 @@ describe('OfflineCaptureCoordinator', () => {
   });
 
   it('T-076 blocks even an empty queue while its scheduler flight is unfinished', async () => {
-    const h = await accountHarness(); const count = deferred<number>();
-    const read = vi.spyOn(h.database(), 'queueCount').mockReturnValueOnce(count.promise);
+    const h = await accountHarness(); const count = deferred<void>();
+    const read = vi.spyOn(h.database(), 'resetRetryDeadlines').mockReturnValueOnce(count.promise);
     try {
       const sync = h.scheduler().trigger('manual');
       await vi.waitFor(()=>expect(read).toHaveBeenCalled());
       h.change({ ...session, membershipId: ids.receipt });
       await vi.waitFor(() => expect(h.coordinator.getState()).toMatchObject({ status: 'protected_pending', reason: 'identity_mismatch' }));
       expect(h.bindings).toHaveLength(1);
-      count.resolve(0); await sync;
-    } finally { count.resolve(0); read.mockRestore(); await h.close(); }
+      count.resolve(); await sync;
+    } finally { count.resolve(); read.mockRestore(); await h.close(); }
   });
 
   it('T-076 blocks an outstanding Legacy SecureStore outbox independently of SQLite', async () => {
@@ -989,6 +989,7 @@ describe('OfflineCaptureCoordinator', () => {
       ...(decisionStatus.startsWith('break_') ? { breakIntervalId: ids.receipt } : {}) };
     let scheduler!: OfflineSyncScheduler;
     const client = new OfflineLifecycleClient(new URL('https://api.example/'), {
+      async get() { return {status:'response',statusCode:200,contentType:'application/json',body:JSON.stringify({contractVersion:1,operation:null})}; },
       async post(endpoint, requestBody) {
         const command = JSON.parse(requestBody);
         const reconciliation = endpoint.pathname.endsWith('/reconcile');
@@ -2058,6 +2059,7 @@ function databaseFake(
     readOwnTimeEvidence:vi.fn(async()=>[]),
     clearConfirmedOwnTime:vi.fn(async()=>{}),
     readOwner:vi.fn(async()=>null),
+    readRestoreReviews: vi.fn(async()=>[]),
     readUntransferredCaptures: vi.fn(async()=>[]),
     readReviewPendingSequence: vi.fn(async () => null),
     ...methods,

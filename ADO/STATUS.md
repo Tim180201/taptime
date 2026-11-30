@@ -18,8 +18,8 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
   Lokales Schema 8: keine ältere App darüber installieren.
 - **Aufgabe:** T-144 und T-055a bis c sind auf main (Migrationen 069 bis 071), CI und Images grün auf `32ff849`.
-  Jetzt T-055d (App, Brief in TASK). Danach ein App-Build und ein Deploy mit T-144 (PO 11.11.); die Messung vorher
-  und nachher macht der PO.
+  T-055d ist auf main (App, lokales Schema 9). Jetzt der gemeinsame Deploy mit T-144, danach die App-Builds
+  (Reihenfolge in DEPLOY.md, PO 11.11.); die Messung vorher und nachher macht der PO.
 - **CI:** läuft seit dem 29.11. fest auf `ubuntu-24.04`, wie der Server. `ubuntu-latest` ist jetzt Ubuntu 26.04; dessen
   `timeout` bricht die Frist der Retention (T-153, BEKANNTE).
 - **frogs:** Der Pilot ist zugesagt (CEO, Ende November). Wünsche: nur zugeordnete Schüler, Gruppenstunden, online und
@@ -27,7 +27,7 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Weg zum Pilot
 
-T-055d → App-Build und ein Deploy mit T-144 → T-148 (online / vor Ort, D-164) → T-149 (White Label, D-165) → T-150
+Deploy mit T-144 und T-055, dann die App-Builds → T-148 (online / vor Ort, D-164) → T-149 (White Label, D-165) → T-150
 (strenge Zuordnung) → T-151 (Gruppenstunden, Entwurf zuerst) → T-147 und T-152 (eigene Zeiten, Monatsabschluss) →
 T-123b (Lohnformat) → T-146 und restliche Geräteabnahme → Pilot (D-152). Ziel des TL: 1. März 2027, Start an einem
 Monatsersten.

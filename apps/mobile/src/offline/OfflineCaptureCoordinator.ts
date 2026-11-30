@@ -301,6 +301,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
   private readonly manualAcknowledgements = new Map<string, ManualOfflineAcknowledgement>();
   private readonly manualAcknowledgementListeners = new Set<() => void>();
   private untransferred: NonNullable<ProductScanState['untransferred']> = [];
+  private restoreReviews: NonNullable<ProductScanState['restoreReviews']> = [];
   private updateRequired = false;
   private transmissionPaused = false;
   private transmissionRetryAvailable = false;
@@ -413,10 +414,12 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       this.logoutWaiting = false;
       if (this.canPreserveActiveOfflineCapture()) return;
       this.pauseSynchronization();
+      const hadRestoreReviews = this.restoreReviews.length > 0;
       this.untransferred = [];
+      this.restoreReviews = [];
       this.captureMode = null;
       this.visibleTerminalOutcome = null; this.visibleWorkEventId = null;
-      if (this.state.status !== 'inactive' && this.state.status !== 'checking') this.setState({ status: 'checking' });
+      if (hadRestoreReviews || (this.state.status !== 'inactive' && this.state.status !== 'checking')) this.setState({ status: 'checking' });
       void this.scheduleSessionTransition(++this.generation);
     });
     await this.scheduleSessionTransition(generation);
@@ -428,6 +431,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     if (!this.started) return;
     this.started = false;
     this.untransferred = [];
+    this.restoreReviews = [];
     this.transmissionPaused=false;this.logoutOwner=null;this.logoutWaiting=false;
     this.generation += 1;
     this.captureMode = null;
@@ -661,13 +665,19 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     await this.scheduleSessionTransition(generation);
   }
 
+  private onRestoreEvidenceChanged(newOperation: boolean): void {
+    if (!this.canSynchronize()) return;
+    if (newOperation) this.clearOwnTimeMemory();
+    void this.refreshTransferIssues();
+  }
+
   private async refreshTransferIssues(): Promise<void> {
     const database = this.database, generation = this.generation;
     const mayRead=()=>this.canSynchronize() || this.captureMode==='offline' && this.offlineCaptureContext!==null
       && this.offlineRestorationSnapshot!==null && this.session.isOfflineRestorationSnapshotCurrent(this.offlineRestorationSnapshot);
     if (!database || !mayRead()) return;
-    let issues;
-    try {issues=await database.readUntransferredCaptures();}
+    let issues, reviews;
+    try { [issues,reviews] = await Promise.all([database.readUntransferredCaptures(),database.readRestoreReviews()]); }
     catch {
       if(generation===this.generation && database===this.database && mayRead()) {
         this.pauseSynchronization();
@@ -677,7 +687,8 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       return;
     }
     if (generation !== this.generation || database !== this.database || !mayRead()) return;
-    if (JSON.stringify(this.untransferred) !== JSON.stringify(issues)) {
+    if (JSON.stringify(this.untransferred) !== JSON.stringify(issues) || JSON.stringify(this.restoreReviews) !== JSON.stringify(reviews)) {
+      this.restoreReviews = reviews;
       this.untransferred = issues;
       this.setState(this.state);
     }
@@ -794,7 +805,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
         rejectOfflineCapture: () => this.rejectOfflineCapture(),
       });
       this.scheduler.stop();
-      this.unsubscribeScheduler = this.scheduler.subscribe(() => this.onSchedulerState());
+      this.unsubscribeScheduler = this.scheduler.subscribe(() => this.onSchedulerState(), changed => this.onRestoreEvidenceChanged(changed));
       this.backgroundBinding.bind(this.scheduler);
     } catch {
       this.unsubscribeScheduler?.();
@@ -947,7 +958,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
           this.transmissionPaused=false;
           this.scheduler = this.schedulerFactory(switched.database, { rejectOfflineCapture: () => this.rejectOfflineCapture() });
           this.scheduler.stop();
-          this.unsubscribeScheduler = this.scheduler.subscribe(() => this.onSchedulerState());
+          this.unsubscribeScheduler = this.scheduler.subscribe(() => this.onSchedulerState(), changed => this.onRestoreEvidenceChanged(changed));
           this.backgroundBinding.bind(this.scheduler);
           if (this.isCurrent(generation) && this.session.isCurrent(snapshot)) await this.prepareAuthenticatedCapture(snapshot, generation);
           return;
@@ -1002,6 +1013,8 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       ));
       return;
     }
+    const discovered = await this.scheduler?.recoverBeforeLease?.();
+    if (!this.isCurrent(generation) || !this.session.isCurrent(snapshot)) return;
     let result;
     try {
       result = this.leaseClient.issueCompleteV3 === undefined
@@ -1019,6 +1032,12 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       await this.rejectOfflineCapture();
       this.setReady({ status: 'session_rejected' });
       return;
+    }
+    if (discovered === false && result.status === 'ready') {
+      const existing = await database.readActiveCaptureContext();
+      if (!this.isCurrent(generation) || !this.session.isCurrent(snapshot)) return;
+      // A recreated installation may only replace the old ID after discovery.
+      if (existing && existing.installationId !== result.page.installationId) result = {status:'unavailable' as const};
     }
     let readinessProtection: ProductScanProtectionClass | null = null;
     if (result.status === 'ready' && sameSessionLease(result.page, snapshot)) {
@@ -1668,6 +1687,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     this.clearOwnTimeMemory();
     this.logoutOwner=null;this.logoutWaiting=false;this.transmissionPaused=false;
     this.untransferred = [];
+    this.restoreReviews = [];
     const generation = this.generation;
     const database = this.database;
     this.pauseSynchronization();
@@ -1844,9 +1864,10 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
 
   private setState(state: ProductScanState): void {
     void this.refreshOwnTimeDisplay();
-    const {untransferred,updateRequired,transmissionPaused,transmissionRetryAvailable,nativeNfcRetryRequired,...value} = state;
+    const {untransferred,restoreReviews,updateRequired,transmissionPaused,transmissionRetryAvailable,nativeNfcRetryRequired,...value} = state;
     const next = {...(this.logoutWaiting ? {status:'archive_signout_pending' as const} : value),
       ...(this.nativeNfcRetryRequired ? { nativeNfcRetryRequired: true as const } : {}),
+      ...(this.restoreReviews.length ? {restoreReviews:this.restoreReviews} : {}),
       ...(this.untransferred.length ? {untransferred:this.untransferred} : {}), ...(this.updateRequired ? {updateRequired:true} : {}),
       ...(this.transmissionPaused && (this.canSynchronize() || this.captureMode==='offline')
         ? {transmissionPaused:true,...(this.transmissionRetryAvailable ? {transmissionRetryAvailable:true} : {})} : {})};

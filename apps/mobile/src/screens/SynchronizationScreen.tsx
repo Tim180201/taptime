@@ -1,3 +1,4 @@
+import { RestoreReviewNotice } from './RestoreReviewNotice';
 import type { LockScreenCapability, LockScreenTapDiagnostic } from '../lockScreen/contracts';
 import { ThemeSwitch } from '../design/ThemeSwitch';
 import { AppUpdateButton } from '../design/AppUpdateButton';
@@ -36,13 +37,14 @@ export function SynchronizationScreen({ scan, indicator, signOut, lockScreen }: 
     <Card><Text style={{ color: mobileTokens.color.textMuted, fontSize: 13 }}>Zustand</Text>
       <Text accessibilityLiveRegion="polite" style={{ fontSize: 15, fontWeight: '800',
         color: status.kind === 'confirmed' ? mobileTokens.color.accent : mobileTokens.color.notice }}>
-        {state.transmissionPaused ? `Übertragung angehalten: ${presentScanState(state).message}` : state.updateRequired ? 'Bitte App aktualisieren' : unreported.length ? `${unreported.length} Erfassung konnte nicht übertragen werden` : reported.length ? `${reported.length} Erfassung · Wird von der Verwaltung geprüft` : status.kind === 'confirmed' ? 'Alles bestätigt' : status.kind === 'pending' ? 'Wird nachgereicht'
+        {state.transmissionPaused ? `Übertragung angehalten: ${presentScanState(state).message}` : state.updateRequired ? 'Bitte App aktualisieren' : state.restoreReviews?.length ? 'Wird nach Wiederherstellung geprüft' : unreported.length ? `${unreported.length} Erfassung konnte nicht übertragen werden` : reported.length ? `${reported.length} Erfassung · Wird von der Verwaltung geprüft` : status.kind === 'confirmed' ? 'Alles bestätigt' : status.kind === 'pending' ? 'Wird nachgereicht'
           : status.kind === 'protected' ? 'Vorgänge geschützt' : status.kind === 'review' ? 'Wird von der Verwaltung geprüft' : 'Noch nicht bestätigt'}
       </Text>
       {unreported.length ? <Text>Der Beleg bleibt erhalten und sperrt den Kontowechsel. Prüfe „Meine Zeiten“; fehlende Zeit kannst du über „Zeit hinzufügen“ ergänzen.</Text> : !reported.length && (status.kind === 'protected' || status.kind === 'review') ? <Text>{presentScanState(state).message}</Text> : null}
       {reported.length ? <Text>Wird von der Verwaltung geprüft. Der Originalbeleg bleibt auf dem Handy erhalten.</Text> : null}
       {state.transmissionPaused ? state.untransferred?.map(entry=><Text key={entry.workEventId}>{entry.displayName} · {new Date(entry.occurredAt).toLocaleTimeString('de-DE',{timeZone:'Europe/Berlin',hour:'2-digit',minute:'2-digit'})}</Text>) : null}
     </Card>
+    <RestoreReviewNotice reviews={state.restoreReviews} />
     {state.updateRequired ? <AppUpdateButton /> : null}
     <Card><Text style={{ fontWeight: '800' }}>Wartet auf den Server</Text>
       <Text>{pendingCount === null ? 'Der aktuelle Stand ist noch nicht bekannt.'
