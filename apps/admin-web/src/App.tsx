@@ -237,9 +237,18 @@ function ReadyAdministration({state,administration,accountInvitations,route,navi
   const accountBlock=<div className="sidebar-footer"><div className="sidebar-account">{account}</div><ThemeSwitch/><button className="text-button sidebar-signout" onClick={()=>void administration.signOut()}>Abmelden</button>{helpButton}</div>;
   const subtitles:Record<AdminView,string>={uebersicht:overviewDateLabel(),kunden:'Stunden und Kontingente Ihrer Kunden.',beschaeftigte:'Mitarbeiter und ihre Zeiten im gewählten Monat.',pruefungen:'Diese Erfassungen konnten noch keiner Arbeitszeit sicher zugeordnet werden.','meine-zeiten':'Ihre Zeiten im gewählten Monat.',manuell:'Starten und beenden Sie Ihre Zeit ohne Karte.',einrichtung:'Verwalten Sie Standorte, Mitarbeiter, Kunden und Karten.',archiv:'Ehemalige Mitarbeiter und gelöschte Kunden und Projekte.',lohnexport:'Laden Sie die Zeiten für Ihre Lohnabrechnung herunter.'};
   const ownHeader=['kunden','manuell','einrichtung','beschaeftigte','pruefungen','lohnexport','archiv'].includes(activeRoute.view);
-  return <HeaderOutlet.Provider value={headerHost}><div className="app-shell">
-    <div className="top-band"><Brand/><strong className="band-organization" title={state.projection.organization.name}>{state.projection.organization.name}</strong><span className="band-account" title={accountLabel}>{accountLabel}</span><button className="text-button" onClick={()=>void administration.signOut()}>Abmelden</button></div>
-    <div className="mobile-top"><Brand/><span>{state.projection.organization.name}</span></div>
+  const brand = state.branding;
+  const brandStyle = brand ? {
+    '--brand-light':brand.light.accent, '--brand-light-ink':brand.light.onAccent,
+    '--brand-dark':brand.dark.accent, '--brand-dark-ink':brand.dark.onAccent,
+  } as React.CSSProperties : undefined;
+  const organizationName = state.brandOrganizationName ?? state.projection.organization.name;
+  const headerBrand = brand ? <div className="brand tenant-brand">
+    <img src={'data:image/png;base64,' + brand.dark.logo} alt={organizationName}/><small>von {APP_NAME}</small>
+  </div> : <Brand/>;
+  return <HeaderOutlet.Provider value={headerHost}><div className="app-shell" data-branded={brand ? true : undefined} style={brandStyle}>
+    <div className="top-band">{headerBrand}<strong className="band-organization" title={organizationName}>{organizationName}</strong><span className="band-account" title={accountLabel}>{accountLabel}</span><button className="text-button" onClick={()=>void administration.signOut()}>Abmelden</button></div>
+    <div className="mobile-top">{headerBrand}<span>{organizationName}</span></div>
     <aside className="sidebar">{navigation(visibleViews)}<div className="sidebar-footer"><ThemeSwitch/>{helpButton}</div></aside>
     <main className="workspace">
       <AdministrationErrorBoundary resetKey={canonicalRoutePath(activeRoute)}>

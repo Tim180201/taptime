@@ -748,6 +748,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
     const opened=this.state;
     if(opened.status !== 'ready') return;
     await Promise.all([
+      this.loadBranding(generation,session.organizationId,refreshEpoch),
       opened.managedPeople === undefined ? undefined : this.refreshManagedPeople(opened.managedPeople.isRunning,false,opened.managedPeople.month,opened.managedPeople.search),
       opened.calendar === undefined ? undefined : opened.calendar.targetMembershipId === null
         ? this.loadOwnTime(opened.calendar.month) : this.loadPersonTime(opened.calendar.targetMembershipId,opened.calendar.month),
@@ -2637,7 +2638,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
           sectionStates(projection),
         );
         this.setState({ ...next, notice });
-        await this.refreshLocationSetup();
+        await Promise.all([this.refreshLocationSetup(), this.loadBranding(generation,session.organizationId,this.refreshEpoch)]);
       } else {
         const failure = readyDataFailureStatus(projection);
         this.setState({
@@ -2653,6 +2654,15 @@ export class AdminWebCoordinator implements AdminWebCapability {
     this.pendingManual = null;this.pendingStops.clear();this.pendingCreations.clear();this.pendingAssignments.clear();this.assignedTargets=null;
         this.setState({ status: 'unavailable', message: 'Die Anmeldung ist derzeit nicht erreichbar. Versuchen Sie es später erneut.' });
       }
+    }
+  }
+
+  private async loadBranding(generation: number, organizationId: string, refreshEpoch: number) {
+    if (!this.api.branding) return;
+    const result = await this.safeSectionRead(() => this.auth.withAccessToken(token => this.api.branding!(token)));
+    if (this.generation !== generation || this.refreshEpoch !== refreshEpoch || this.state.status !== 'ready' || this.session?.organizationId !== organizationId) return;
+    if (result?.status === 'succeeded' && result.value.organizationId === organizationId) {
+      this.setState({...this.state, branding:result.value.branding ?? undefined, brandOrganizationName:result.value.branding ? result.value.organizationName : undefined});
     }
   }
 

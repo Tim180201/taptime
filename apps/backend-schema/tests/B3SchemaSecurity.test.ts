@@ -897,6 +897,19 @@ describe('B3 deterministic migration system', () => {
 });
 
 describe('B3 least-privilege roles and request context', () => {
+  it('exposes organization branding only to its read and write function owners', async () => {
+    const table = 'taptime_server.organization_branding';
+    const flags = await installerPool.query('SELECT relrowsecurity,relforcerowsecurity FROM pg_class WHERE oid=$1::regclass',[table]);
+    expect(flags.rows).toEqual([{relrowsecurity:true,relforcerowsecurity:true}]);
+    const grants = await installerPool.query(`
+      SELECT rolname,has_any_column_privilege(oid,$1,'SELECT') AS reads,
+        has_any_column_privilege(oid,$1,'INSERT,UPDATE') OR has_table_privilege(oid,$1,'DELETE,TRUNCATE') AS writes
+      FROM pg_roles WHERE rolname LIKE 'taptime_%' AND NOT rolsuper`,[table]);
+    for (const row of grants.rows) {
+      expect(row.reads,row.rolname).toBe(['taptime_platform_operator_owner','taptime_identity_lookup_owner'].includes(row.rolname));
+      expect(row.writes,row.rolname).toBe(row.rolname==='taptime_platform_operator_owner');
+    }
+  });
   it('T118 exposes assignment storage only through the authorized definer functions', async () => {
     const access = await installerPool.query<{ role: string; can_read: boolean; can_write: boolean }>(`
       SELECT rolname AS role,

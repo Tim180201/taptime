@@ -1,8 +1,9 @@
+import { BRANDING_ERRORS } from '@taptime/core';
 import { AUTH_RATE_LIMIT_MESSAGE } from '../../../shared/authPolicy';
 import { APP_NAME } from '../../../shared/product';
 import { OperatorError } from './OperatorError';
 export { OperatorError } from './OperatorError';
-import { OPERATOR_WORK_MODE_ACCEPT } from "./contracts";
+import { OPERATOR_BRANDING_ACCEPT } from "./contracts";
 export interface MfaFactor {
   factorId: string;
   qrCode?: string;
@@ -234,6 +235,7 @@ export class OperatorRuntime {
         "organizations/status",
         "organizations/package",
         "organizations/work-mode",
+        "organizations/branding",
         "audit",
         "health",
       ].includes(path)
@@ -247,7 +249,7 @@ export class OperatorRuntime {
         method: body === undefined ? "GET" : "POST",
         headers: {
           Authorization: `Bearer ${token}`,
-          Accept: OPERATOR_WORK_MODE_ACCEPT,
+          Accept: OPERATOR_BRANDING_ACCEPT,
           "Content-Type": "application/json",
         },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -283,6 +285,7 @@ export function errorText(error: unknown): string {
   const code =
     error instanceof OperatorError ? error.code : "service_unavailable";
   const messages: Record<string, string> = {
+    ...BRANDING_ERRORS,
     credentials_rejected:
       "E-Mail-Adresse oder Passwort stimmen nicht. Bitte prüfen Sie Ihre Eingaben.",
     email_not_confirmed: "Bitte bestätigen Sie zuerst Ihre E-Mail-Adresse.",

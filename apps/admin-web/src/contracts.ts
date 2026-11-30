@@ -183,6 +183,8 @@ export type AdminWebState =
   | { readonly status: 'unavailable'; readonly message: string }
   | {
       readonly status: 'ready';
+      readonly branding?: import('@taptime/core').Branding;
+      readonly brandOrganizationName?: string;
       readonly ownDisplayName?: string;
       readonly roleAssignmentMembershipId?: string;
       readonly membershipId?: string;

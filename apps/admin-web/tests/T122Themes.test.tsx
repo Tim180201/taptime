@@ -78,3 +78,25 @@ for(const app of ['admin-web','operator-web','landing-web'])it(`${app}: hex colo
   expect(content.match(/#[0-9a-f]{3,8}\b/gi),file).toBeNull();
  }
 });
+
+it('T149a accepts accents exactly when text is readable on the actual web and mobile surfaces', async () => {
+  const {brandingColor} = await import('@taptime/core');
+  const {mobileThemes} = await import('../../mobile/src/design/tokens');
+  const css = readFileSync(resolve(root,'apps/admin-web/src/styles.css'),'utf8');
+  function ratio(a:string,b:string) {
+    const x=luminance(a), y=luminance(b);
+    return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05);
+  }
+  for (const theme of ['dark','light'] as const) {
+    const web=variables(css,theme), mobile=mobileThemes[theme].color;
+    const surfaces=[web.ground,web.surface,web['surface-raised'],mobile.ground,mobile.surface,mobile.surfaceRaised];
+    for (let channel=0;channel<=255;channel++) {
+      const accent='#'+channel.toString(16).padStart(2,'0').repeat(3);
+      const color=brandingColor(theme,accent);
+      const readable=surfaces.every(surface=>ratio(accent,surface)>=textMinimum)
+        && ['#FFFFFF','#0E1512'].some(ink=>ratio(accent,ink)>=textMinimum);
+      expect('onAccent' in color).toBe(readable);
+      if ('onAccent' in color) expect(ratio(accent,color.onAccent)).toBeGreaterThanOrEqual(textMinimum);
+    }
+  }
+});

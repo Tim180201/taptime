@@ -9,6 +9,8 @@
   --color-accent: #7EE0C0;
   --color-action: #C9F24D;
   --color-on-action: #0E1512;
+  --color-success: var(--color-accent);
+  --color-on-notice: var(--color-on-action);
   --color-running: #C9F24D;
   --color-on-running: #0E1512;
   --color-notice: #E0A44C;
@@ -31,6 +33,8 @@
   --color-accent: #156F55;
   --color-action: #156F55;
   --color-on-action: #FFFFFF;
+  --color-success: var(--color-accent);
+  --color-on-notice: var(--color-on-action);
   --color-running: #9CC21A;
   --color-on-running: #0E1512;
   --color-notice: #875506;
@@ -54,6 +58,8 @@
   --color-accent: #156F55;
   --color-action: #156F55;
   --color-on-action: #FFFFFF;
+  --color-success: var(--color-accent);
+  --color-on-notice: var(--color-on-action);
   --color-running: #9CC21A;
   --color-on-running: #0E1512;
   --color-notice: #875506;
@@ -306,7 +312,8 @@ small { color: var(--color-text-muted); }
 .notice p { margin: 0; }
 .notice-error { border-color: var(--color-error); color: var(--color-error); }
 .notice-error strong { color: var(--color-error); }
-.notice-success strong { color: var(--color-accent); }
+.notice-success { border-color: var(--color-success); }
+.notice-success strong { color: var(--color-success); }
 
 .metric-grid {
   display: grid;
@@ -364,7 +371,7 @@ small { color: var(--color-text-muted); }
   background: var(--color-surface-raised);
   white-space: nowrap;
 }
-.pill.success { color: var(--color-accent); border-color: var(--color-accent); }
+.pill.success { color: var(--color-success); border-color: var(--color-success); }
 .review-list li > span {
   max-width: 45%;
   color: var(--color-notice);
@@ -669,7 +676,7 @@ input[type="search"] { font-size: 1rem; }
 
 /* Consequential actions keep their explicit text and existing confirmation. */
 button.warning-action { color: var(--color-text); background: transparent; border: 1px solid var(--color-text-muted); }
-.confirmation button.warning-action { color: var(--color-on-action); background: var(--color-notice); border-color: var(--color-notice); }
+.confirmation button.warning-action { color: var(--color-on-notice); background: var(--color-notice); border-color: var(--color-notice); }
 button.warning-action:hover:not(:disabled) { background: var(--color-surface-raised); }
 .confirmation button.warning-action:hover:not(:disabled) { background: var(--color-notice); }
 
@@ -926,7 +933,7 @@ input:not([type="radio"]):not([type="checkbox"]), select { min-height: 44px; }
 .target-picker { padding: 0; margin: 1rem 0; border: 0; }
 .target-picker legend { margin-bottom: .75rem; }
 .time-fields > p { margin-bottom: 0; }
-button.warning-action.primary-action { background: var(--color-notice); color: var(--color-on-action); border-color: var(--color-notice); }
+button.warning-action.primary-action { background: var(--color-notice); color: var(--color-on-notice); border-color: var(--color-notice); }
 .payroll-filters { display: flex; flex-wrap: wrap; gap: 1rem 2rem; margin: 1rem 0; }
 .payroll-filters .filter-chips { align-items: center; }
 .filter-group-label { color: var(--color-text-muted); font-size: .75rem; font-weight: 400; }
@@ -989,3 +996,31 @@ button.warning-action.primary-action { background: var(--color-notice); color: v
 .payroll-settings { margin-bottom: 16px; }
 .payroll-wage, .payroll-export-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
 .payroll-export-actions select { max-width: 100%; }
+
+@media screen {
+  .app-shell[data-branded] {
+    --color-accent: var(--brand-dark);
+    --color-action: var(--brand-dark);
+    --color-on-action: var(--brand-dark-ink);
+  }
+  :root[data-theme="light"] .app-shell[data-branded] {
+    --color-accent: var(--brand-light);
+    --color-action: var(--brand-light);
+    --color-on-action: var(--brand-light-ink);
+  }
+  /* Both header backgrounds stay dark in every theme. */
+  .app-shell[data-branded] :is(.top-band, .mobile-top) {
+    --color-accent: var(--brand-dark);
+    --color-action: var(--brand-dark);
+    --color-on-action: var(--brand-dark-ink);
+  }
+  .tenant-brand img { display: block; width: auto; height: auto; max-width: min(24vw, 9rem); max-height: 2.25rem; object-fit: contain; }
+  .top-band .tenant-brand small, .mobile-top .tenant-brand small { display: inline; color: var(--color-band-text-muted); }
+}
+@media screen and (prefers-color-scheme: light) {
+  :root:not([data-theme]) .app-shell[data-branded] {
+    --color-accent: var(--brand-light);
+    --color-action: var(--brand-light);
+    --color-on-action: var(--brand-light-ink);
+  }
+}

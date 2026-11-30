@@ -122,6 +122,9 @@ class FakeApi implements AdminWebApiPort {
   readonly recordPasswordReset = vi.fn<AdminWebApiPort['recordPasswordReset']>(async () => ({
     status: 'succeeded', value: true,
   }));
+  readonly branding = vi.fn<NonNullable<AdminWebApiPort['branding']>>(async () => ({status:'succeeded',value:{
+    contractVersion:1,version:0,organizationId:administratorSession.organizationId,organizationName:projection.organization.name,branding:null,
+  }}));
   readonly session = vi.fn<AdminWebApiPort['session']>(async () => ({
     status: 'succeeded', value: administratorSession,
   }));
@@ -2160,4 +2163,28 @@ it.each(['no_time_record_change','completeness_unconfirmed'] as const)('T055c ro
  expect(resolveRestoreReview.mock.calls[1]).toEqual(resolveRestoreReview.mock.calls[0]);
  expect(resolveRestoreReview.mock.calls[0]![1]).toMatchObject({evidenceId:item.reviewItemId,expectedEvidenceDigest:recovery.evidenceDigest,resolution:{type:resolution}});
  expect(api.adjudicateReviewItem).not.toHaveBeenCalled();
+});
+
+it('T149a binds the brand to the signed-in organization and drops it on removal and sign-out', async () => {
+  const {auth,api,coordinator} = setup();
+  const brand = { light:{accent:'#254867',onAccent:'#FFFFFF',logo:'light'}, dark:{accent:'#C4DCFF',onAccent:'#0E1512',logo:'dark'} };
+  const value = {contractVersion:1 as const,version:1,organizationId:administratorSession.organizationId,organizationName:'Beispielbetrieb',branding:brand};
+  api.branding.mockResolvedValueOnce({status:'succeeded',value:{...value,organizationId:'another-organization'}});
+  await coordinator.signIn('member@example.invalid','synthetic');
+  expect(coordinator.getState()).toMatchObject({status:'ready'});
+  expect(coordinator.getState()).not.toHaveProperty('branding',brand);
+  api.branding.mockResolvedValueOnce({status:'succeeded',value});
+  await coordinator.refresh();
+  expect(coordinator.getState()).toMatchObject({status:'ready',branding:brand,brandOrganizationName:value.organizationName});
+  await coordinator.refresh();
+  expect(coordinator.getState()).not.toHaveProperty('branding',brand);
+  const pending = deferred<ApiResult<typeof value>>();
+  api.branding.mockImplementationOnce(()=>pending.promise);
+  const refresh = coordinator.refresh();
+  await vi.waitFor(()=>expect(api.branding).toHaveBeenCalledTimes(4));
+  await coordinator.signOut();
+  pending.resolve({status:'succeeded',value});
+  await refresh;
+  expect(coordinator.getState()).toEqual({status:'signed_out'});
+  expect(auth.active).toBe(false);
 });

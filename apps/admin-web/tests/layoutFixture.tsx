@@ -191,7 +191,7 @@ class FakeCapability implements AdminWebCapability {
   signIn = async () => undefined;
   requestPasswordReset = async () => undefined;
   completePasswordRecovery = async () => undefined;
-  signOut = async () => undefined;
+  signOut = async () => { if (variant.startsWith('t149a-')) this.emit({status:'signed_out'}); };
   refresh = async () => undefined;
   selectLocation = async () => undefined;
   // T-122b: the default month now changes the query; mirror the capability's result window.
@@ -358,6 +358,21 @@ if (variant === 't122c-long') ready = {...ready,
 if (variant === 't122c-own') ready = {...ready, role:'employee',availableSections:['own_time','manual_capture'],calendar:{...ready.calendar!,status:'ready',value:{...ready.calendar!.value!,windowStartedAt:'2026-07-31T22:00:00.000Z'}}};
 if (variant === 't122c-old-review') ready = {...ready,reviewItems:ready.reviewItems.map(item=>({...item,occurredAt:'2020-07-20T09:00:00.000Z'}))};
 if (variant === 't122c-render-error') ready = {...ready,timeRecords:null as never};
+if (variant.startsWith('t149a-')) {
+  const logo = document.createElement('canvas');
+  logo.width = variant==='t149a-wide' ? 768 : 248;
+  logo.height = variant==='t149a-wide' ? 48 : 256;
+  const context = logo.getContext('2d')!;
+  const sample = (color:string) => {
+    context.fillStyle = color;
+    context.fillRect(0,0,logo.width,logo.height);
+    return logo.toDataURL('image/png').split(',')[1]!;
+  };
+  ready = {...ready,branding:{
+    light:{accent:'#27486A',onAccent:'#FFFFFF',logo:sample('#27486A')},
+    dark:{accent:'#C6DFFF',onAccent:'#0E1512',logo:sample('#C6DFFF')},
+  }};
+}
 const stateful = new FakeCapability(authStates[variant] ?? ready);
 const capability: AdminWebCapability = Object.assign(stateful, { loadBackfillTargets: async () => ({ status: 'ready' as const, targets: [{targetType:'customer' as const,targetId:customer.id,displayName:'Werkstatt am Beispielweg'}] }), saveTimeEdit: async () => ({ status: 'unavailable' as const }) });
 if(variant==='t138')Object.assign(capability,{manageCustomer:async()=>{

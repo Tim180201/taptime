@@ -29,6 +29,76 @@ function layoutTest(web, name, ...args) {
   }
   test(name, ...args);
 }
+layoutTest('operator-web','T149a operator previews, saves and removes branding',async () => {
+  const page = await browser.newPage({viewport:{width:1280,height:900}});
+  try {
+    await page.goto(webs['operator-web'].origin+'/#t149a');
+    const row = page.getByRole('row').filter({hasText:'Beispiel Gebäudereinigung'});
+    await row.getByRole('button',{name:'Marke ändern'}).click();
+    const panel = page.getByRole('dialog');
+    await panel.getByLabel('Akzentfarbe Hell').fill('#EEEEEE');
+    await panel.getByText(/mindestens 4,5/).waitFor();
+    await panel.getByLabel('Akzentfarbe Hell').fill('#27486A');
+    await panel.getByLabel('Akzentfarbe Dunkel').fill('#C6DFFF');
+    const png = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width=8; canvas.height=4;
+      return canvas.toDataURL().split(',')[1];
+    });
+    for (const theme of ['Hell','Dunkel']) {
+      await panel.getByLabel('Logo '+theme+' (PNG)').setInputFiles({name:'logo.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+      await panel.getByLabel('Vorschau '+theme).getByRole('img').waitFor();
+    }
+    await panel.getByLabel('Grund').fill('Ersteinrichtung');
+    await panel.getByRole('button',{name:'Marke speichern'}).click();
+    await row.getByText('Marke gesetzt').waitFor();
+    const command = await page.evaluate(()=>window.brandingCommand);
+    assert.equal(command.branding.light.logo,png);
+    assert.equal(command.branding.dark.accent,'#C6DFFF');
+    await row.getByRole('button',{name:'Marke entfernen'}).click();
+    await panel.getByLabel('Grund').fill('Zurücksetzen');
+    await panel.getByRole('button',{name:'Marke entfernen'}).click();
+    await row.getByText('Keine Marke').waitFor();
+    assert.equal(await page.evaluate(()=>window.brandingCommand.branding),null);
+  } finally { await page.close(); }
+});
+layoutTest('admin-web', 'T149a brand colors, logo bounds, accessibility and sign-out', async () => {
+  for (const width of [360,1440]) for (const shape of ['wide','square']) {
+    const page = await browser.newPage({viewport:{width,height:900}});
+    try {
+      await page.goto(webs['admin-web'].origin + '/#t149a-' + shape);
+      const shell = page.locator('.app-shell');
+      const header = page.locator(width===360 ? '.mobile-top' : '.top-band');
+      const logo = header.getByRole('img', {name:'Beispiel Gebäudereinigung'});
+      await logo.waitFor();
+      await page.locator('.metric-grid').waitFor();
+      await logo.evaluate(image => image.decode());
+      assert.equal(await header.getByText('von Taptura').isVisible(),true);
+      const bounds = await logo.boundingBox(), band = await header.boundingBox();
+      assert.ok(bounds.width>0 && bounds.height>0 && bounds.x>=band.x && bounds.x+bounds.width<=band.x+band.width);
+      assert.ok(bounds.y>=band.y && bounds.y+bounds.height<=band.y+band.height);
+      for (const [scheme,accent,ink] of [['light','#27486A','#FFFFFF'],['dark','#C6DFFF','#0E1512']]) {
+        await page.emulateMedia({colorScheme:scheme});
+        const colors = await shell.evaluate(el => ['--color-accent','--color-action','--color-on-action','--color-running'].map(name => getComputedStyle(el).getPropertyValue(name).trim()));
+        assert.deepEqual(colors.slice(0,3),[accent,accent,ink]);
+        assert.notEqual(colors[3],accent);
+        if (width===1440) {
+          const signOut = header.getByRole('button',{name:'Abmelden'});
+          await signOut.hover();
+          assert.equal(await signOut.evaluate(el=>getComputedStyle(el).color),'rgb(198, 223, 255)');
+          await page.mouse.move(0,0);
+        }
+        const {geometry,axe} = await measure(page);
+        assert.deepEqual(geometry,[]); assert.deepEqual(axe,[]);
+      }
+      if (width===360) await page.getByRole('button',{name:'Mehr',exact:true}).click();
+      await page.getByRole('button',{name:'Abmelden',exact:true}).click();
+      await page.getByRole('button',{name:'Anmelden',exact:true}).waitFor();
+      assert.equal(await page.locator('[data-branded], .tenant-brand').count(),0);
+      assert.equal(await page.locator('.login-card .brand').isVisible(),true);
+    } finally { await page.close(); }
+  }
+});
 layoutTest('admin-web', 'T055c recovery cases, keyboard focus and retained incomplete closure', { skip: !!process.env.TAPTIME_LAYOUT_SOURCE }, async () => {
   await verifyT055c(browser, webs['admin-web']);
 });

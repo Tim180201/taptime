@@ -969,3 +969,18 @@ Vor der Umstellung verschickte `access_token`-Links funktionieren weiter; verbra
 an der Anmeldung den Hinweis, einen neuen Link anzufordern.
 
 Der Backend-Prozess benötigt zusätzlich den **öffentlichen** `SUPABASE_PUBLISHABLE_KEY` in seiner Konfiguration. Der PO übernimmt ihn aus dem Projekt, aktualisiert ihn bei Rotation und entfernt ihn bei Projektablösung. Beim Start und vor jedem Einladungsversand liest der Prozess damit `/auth/v1/settings`. Nur `disable_signup=true` und `mailer_autoconfirm=false` erlauben Einladungen. Fehlende, unlesbare oder unsichere Einstellungen liefern `account_creation_not_configured`, mit Korrelations-ID und Ursache im Serverprotokoll; andere Funktionen laufen weiter. Das Backend ändert keine Supabase-Einstellungen. Den geheimen service-role-Schlüssel weiterhin ausschließlich nach D-049 verwahren.
+
+### T-149a · Marke eines Betriebs einrichten
+
+Nach Migration 073 öffnet der Betreiber mit zweitem Faktor den Betrieb unter „Übersicht“ und
+wählt „Marke ändern“. Für hellen und dunklen Hintergrund jeweils ein unbewegtes PNG vorbereiten
+(höchstens 768 × 256 Pixel und 64 KiB je Datei) und die Akzentfarbe als `#RRGGBB` eintragen.
+Die Vorschau zeigt beide Varianten. Farbe auf Fläche und Schrift auf Farbe müssen mindestens
+4,5 zu 1 erreichen. Grund angeben und speichern. Unter „Protokoll“ stehen Farben und
+SHA-256-Prüfsummen. Zum Ersetzen erneut beide Varianten angeben, zum Zurücksetzen „Marke entfernen“
+mit Grund wählen. Pausieren erhält die Marke. Die Daten liegen in PostgreSQL und gehören zur
+regulären Sicherung und Wiederherstellung.
+
+Mit einem Mitglied dieses Betriebs im Web anmelden und beide Farbschemata prüfen. Kopfband und
+mobile Kopfzeile zeigen das Logo für dunklen Hintergrund und „von Taptura“. Nach dem Abmelden
+erscheint die Taptura-Anmeldung. Für die App folgt die Darstellung mit T-149b.

@@ -1,3 +1,4 @@
+import { BrandingForm } from './BrandingForm';
 import {PageHeader} from '../../admin-web/src/PageHeader';
 import {MobileSheet} from '../../admin-web/src/MobileSheet';
 import {ThemeSwitch} from '../../admin-web/src/ThemeSwitch';
@@ -16,8 +17,8 @@ import {
 import { BUSINESS_TIME_ZONE } from "@taptime/core";
 import { OperatorRuntime, errorText } from "./OperatorRuntime";
 import {
-  overviewResultV3,
-  auditResultV2,
+  overviewResultV4,
+  auditResultV3,
   healthResult,
   mutationResult,
   type Overview,
@@ -37,6 +38,8 @@ const date = (value: string | null) =>
       }).format(new Date(value));
 const actions: Record<string, string> = {
   organization_created: "Betrieb angelegt",
+  branding_set: "Marke gespeichert",
+  branding_removed: "Marke entfernt",
   work_mode_enabled: "Online / vor Ort eingeschaltet",
   work_mode_disabled: "Online / vor Ort ausgeschaltet",
   organization_package_changed: "Paket geändert",
@@ -214,7 +217,7 @@ function Business({ runtime }: { runtime: OperatorRuntime }) {
   const [loading, setLoading] = useState(false),
     [error, setError] = useState<string>(),
     [notice, setNotice] = useState("");
-  const [actionKind,setActionKind]=useState<'status'|'package'|'workMode'>('status');
+  const [actionKind,setActionKind]=useState<'status'|'package'|'workMode'|'branding'|'removeBranding'>('status');
   const [moreOpen,setMoreOpen]=useState(false);
   const [panel, setPanel] = useState<"create" | Organization | null>(null),
     [refresh, setRefresh] = useState(0),
@@ -236,12 +239,12 @@ function Business({ runtime }: { runtime: OperatorRuntime }) {
     setError(undefined);
     const work =
       page === "overview"
-        ? runtime.request("overview", {}, overviewResultV3).then((value) => {
+        ? runtime.request("overview", {}, overviewResultV4).then((value) => {
             if (live) setOverview(value);
           })
         : page === "audit"
           ? runtime
-              .request("audit", { before, limit: 50 }, auditResultV2)
+              .request("audit", { before, limit: 50 }, auditResultV3)
               .then((value) => {
                 if (live) setAudit(value);
               })
@@ -413,6 +416,9 @@ function Business({ runtime }: { runtime: OperatorRuntime }) {
                             <td data-label="Einladungen">{row.open_invitations}</td>
                             <td data-label="Angelegt">{date(row.created_at)}</td>
                             <td data-label="Aktion">
+                              <span>{row.branding_set ? 'Marke gesetzt' : 'Keine Marke'}</span>
+                              <button onClick={()=>{setActionKind('branding');setPanel(row);}}>Marke ändern</button>
+                              {row.branding_set && <button onClick={()=>{setActionKind('removeBranding');setPanel(row);}}>Marke entfernen</button>}
                               <span>Online / vor Ort {row.work_mode_enabled ? 'ein' : 'aus'}</span>
                               <button onClick={()=>{setActionKind('workMode');setPanel(row);}}>Online / vor Ort ändern</button>
                               <button onClick={()=>{setActionKind('package');setPanel(row);}}>Paket ändern</button>
@@ -455,6 +461,9 @@ function Business({ runtime }: { runtime: OperatorRuntime }) {
                             : ""}
                         </p>
                         {event.reason && <p>Grund: {event.reason}</p>}
+                        {event.branding_change && (['light','dark'] as const).map(theme=><p key={theme} className="branding-audit">
+                          {theme==='light'?'Hell':'Dunkel'} · {event.branding_change![theme].accent} · Logo SHA-256 {event.branding_change![theme].sha256}
+                        </p>)}
                         {event.action==='organization_package_changed' ? <p>Paket: {event.package_size_before ?? 'kein Paket'} → {event.package_size_after ?? 'kein Paket'}</p>
                           : event.action==='organization_created' && event.package_size_after != null ? <p>Paket: {event.package_size_after}</p> : null}
                       </div>
@@ -585,7 +594,7 @@ function ActionPanel({
 }: {
   runtime: OperatorRuntime;
   target: "create" | Organization;
-  actionKind: 'status'|'package'|'workMode';
+  actionKind: 'status'|'package'|'workMode'|'branding'|'removeBranding';
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
@@ -607,6 +616,12 @@ function ActionPanel({
     },
     [],
   );
+  if (target !== 'create' && (actionKind==='branding' || actionKind==='removeBranding')) {
+    const remove = actionKind==='removeBranding';
+    return <SidePanel title={`${remove ? 'Marke entfernen' : 'Marke ändern'} · ${target.name}`} busy={busy} onClose={onClose}>
+      <BrandingForm target={target} remove={remove} runtime={runtime} busy={busy} setBusy={setBusy} onDone={message => { if (alive.current) onDone(message); }}/>
+    </SidePanel>;
+  }
   const action =
     target === "create"
       ? "Betrieb anlegen"
