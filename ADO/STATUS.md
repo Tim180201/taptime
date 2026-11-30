@@ -17,19 +17,20 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
   - „Meine Zeiten“ am iPhone sofort, am Android 0,85–1,5 s.
 
   Lokales Schema 8: keine ältere App darüber installieren.
-- **Aufgabe:** T-144 und T-055a bis d sind auf main (Migrationen 069 bis 071, lokales Schema 9 in der App), zuletzt
-  `3ce835a`. T-148a ist auf main (online / vor Ort: Server, Web, Export; Migration 072, `5a1b666`). Jetzt T-148b (App,
-  Brief in TASK). Der gemeinsame Deploy kommt nach T-147 (D-166); die Messung zu T-144 vorher und nachher macht der PO.
-- **Ablauf:** Seit dem 30.11. läuft jede Umsetzung über einen Pull Request (D-167, AGENTS 7); T-148b ist die erste. Der
-  technische Schutz von `main` folgt mit T-155.
+- **Aufgabe:** T-144, T-055a bis d, T-148a und T-148b sind auf main (Migrationen 069 bis 072, lokales Schema 10 in der
+  App), zuletzt `280e912`. Jetzt T-149a (White Label: Server, Betreiber-Bereich, Web; Brief in TASK). Der gemeinsame
+  Deploy kommt nach T-147 (D-166); die Messung zu T-144 vorher und nachher macht der PO.
+- **Ablauf:** Seit dem 30.11. läuft jede Umsetzung über einen Pull Request (D-167, AGENTS 7). T-148b war die erste
+  (Pull Request #8); ein CI-Lauf verbraucht 49 Minuten Kontingent. Der technische Schutz von `main` folgt mit T-155.
 - **CI:** läuft seit dem 29.11. fest auf `ubuntu-24.04`, wie der Server. `ubuntu-latest` ist jetzt Ubuntu 26.04; dessen
   `timeout` bricht die Frist der Retention (T-153, BEKANNTE).
 - **frogs:** Der Pilot ist zugesagt (CEO, Ende November). Wünsche: nur zugeordnete Schüler, Gruppenstunden, online und
-  vor Ort getrennt, White Label, später ein Identity Provider. Der Folgetermin klärt die Fragen im PLAN.
+  vor Ort getrennt, White Label, später ein Identity Provider. Der Folgetermin klärt die Fragen im PLAN. Ein Entwurf
+  für das White Label ging am 30.11. an den CEO (`Claude outputs/`).
 
 ## Weg zum Pilot
 
-T-148b (App) → T-149 (White Label, D-165) → T-147 (eigene Zeiten, D-163) → ein Deploy mit T-144, T-055,
+T-149a und T-149b (White Label, D-165, D-169) → T-147 (eigene Zeiten, D-163) → ein Deploy mit T-144, T-055,
 T-148, T-149 und T-147, danach die App-Builds (Reihenfolge in DEPLOY.md) → T-150 (strenge Zuordnung) → T-151
 (Gruppenstunden, Entwurf zuerst) → T-152 (Monatsabschluss) → T-123b (Lohnformat) → T-146 und restliche Geräteabnahme →
 Pilot (D-152). Ziel des TL: 1. März 2027, Start an einem Monatsersten.

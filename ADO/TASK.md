@@ -1,74 +1,75 @@
 # Aktuelle Aufgabe
 
-> **Stand 30.11.2026:** T-148a ist auf main (`5a1b666`). Jetzt T-148b, die erste Aufgabe über einen Pull Request
-> (AGENTS 7, D-167). Danach T-149, T-147, dann ein Deploy und die App-Builds (D-166).
+> **Stand 30.11.2026:** T-148b ist auf main (`280e912`, Pull Request #8). Jetzt T-149a. Danach T-149b (App), T-147,
+> dann ein Deploy und die App-Builds (D-166).
 
-## T-148b · Online oder vor Ort: App (D-164)
+## T-149a · White Label „Marke“: Server, Betreiber-Bereich, Web (D-165, D-169)
 
-**Für:** Development (Astra, Extra High) · **Risiko:** hoch. Es geht um Belege auf dem Gerät, eine neue Belegversion
-und die Wiederaufnahme nach einem Restore · **Zeitbox:** zwei Sitzungen. Reißt sie, wird zuerst Punkt 6 abgetrennt
-und gemeldet (AGENTS 3).
+**Für:** Development (Astra, Extra High) · **Risiko:** mittel bis hoch. Ein neuer Schreibweg des Betreibers nimmt
+Dateien an, und ein neuer Leseweg muss die Betriebe sauber trennen · **Zeitbox:** zwei Sitzungen. Reißt sie, wird
+zuerst die Vorschau im Betreiber-Bereich (Punkt 6) vereinfacht und gemeldet (AGENTS 3).
 
-**Grundlage:** D-164, D-166, die Wiederaufnahme aus T-055d und die Verträge aus T-148a. Die App nutzt davon: Sitzung
-Version 4 (`workModeEnabled`), Belegversion 4 über `/v5/lifecycle-events/offline`, `/v2/lifecycle-events/manual`,
-`/v2/time-records/backfill`, `/v2/administration/time-records/correct`, `/v2/restore-recovery/evidence` und den
-Accept-Typ `work-mode.v1`.
+**Grundlage:** D-165 und D-169. Vorbild für den Schreibweg ist `operator_set_organization_work_mode_v1` (072).
 
 ### Umfang
 
-1. **Schalter:** Die App fragt die Sitzung in Version 4 an und liest den Schalter daraus; ohne Netz gilt der zuletzt
-   bekannte Stand. Ältere Antwortformen bleiben gültig, der Schalter gilt dann als aus. Ist er aus, bleibt alles wie
-   heute: keine Auswahl, keine Anzeige, Belege und alle Anfragen außer der Sitzungsanfrage unverändert.
-2. **Manuell starten:** Bei eingeschaltetem Schalter wählt die Person mit zwei großen Knöpfen „Vor Ort“ oder „Online“
-   (PO 29.11.). Es gibt keine Vorauswahl, ohne Wahl keinen Start. Das gilt für jeden Weg, auf dem die App einen
-   manuellen Start auslöst, auch für den Wechsel auf ein anderes Ziel. Karte, Pause, Weiter, Stopp und der
-   Sperrbildschirm fragen nicht.
-3. **Beleg:** Ein Beleg bekommt Version 4 genau dann, wenn er eine Angabe trägt, und geht an `/v5/…`. Alle anderen
-   Belege behalten Version und Weg. Die Angabe gilt mit und ohne Netz gleich; die vorläufige Anzeige (D-158) zeigt
-   sie sofort aus dem eigenen Beleg.
-4. **Nachtragen:** Die Auswahl ist Pflicht, für eigene und für fremde Zeiten.
-5. **Anzeigen:** Wo die App Zeiteinträge zeigt und der Server die Angabe schon liefert (laufende Erfassung, eigene
-   Zeiten, Kalender, Zeiten verwalteter Personen), steht sie als Text: „Vor Ort“, „Online“ oder „Nicht angegeben“.
-6. **Ändern:** Wer in der App Zeiten korrigieren darf, kann die Angabe dabei ändern wie im Web: freiwillig, und eine
-   Änderung braucht einen Grund.
-7. **Wiederaufnahme (T-055d):** Belege der Version 4 gehen mit Vertragsversion 2 und `encodeRestoreEvidenceV2` an
-   `/v2/restore-recovery/evidence`, alle anderen wie bisher. Gemischte Bestände laufen weiter in Gerätefolge. Heute
-   scheitert ein Beleg der Version 4 an der Prüfung in `OfflineRestoreEvidence.ts` und hielte das Gerät an.
-8. **Grenzfälle, so entschieden:**
-   - Hält die App eine Zeit für laufend, der Server aber nicht, entsteht ein Eintrag ohne Angabe. Das bleibt so: Eine
-     Erfassung wird nie wegen fehlender Angabe abgewiesen oder aufgehalten.
-   - Wird der Schalter ausgeschaltet, während Belege mit Angabe warten, werden sie unverändert übertragen.
-   - Kennt der Server `/v5` nicht (Rollback vor T-148a), wartet der Beleg. Er wird nie gelöscht und nie herabgestuft.
-9. **Gerätedatenbank:** eine Migration nur, wenn nötig, dann additiv und mit getestetem Aufstieg von Schema 9.
-10. **Lebenszyklus (AGENTS 1.5):** Die Angabe entsteht mit dem Beleg, wird auf dem Gerät nie geändert und
-    verschwindet mit ihm.
-11. **`infrastructure/DEPLOY.md`:** Der Betreiber schaltet einen Betrieb erst ein, wenn die Mindest-Builds die neue
-    App verlangen; aus älteren Apps bleiben manuelle Starts „nicht angegeben“. Dazu das Verhalten nach einem Rollback.
+1. **Daten (Migration 073):** Je Betrieb höchstens eine „Marke“: Akzentfarbe für hell und für dunkel, Logo für
+   hellen und für dunklen Hintergrund (PNG), Version. Mandantenbindung, RLS mit ENABLE und FORCE und keine
+   Tabellenrechte für Laufzeitrollen, wie in 070 bis 072.
+2. **Schreiben (Betreiber):** `POST /v1/operator/organizations/branding` setzt oder entfernt die Marke: mit Grund,
+   Zeilenversion des Betriebs, Kommando-Quittung und Protokolleintrag, wie beim Schalter „Online / vor Ort“. Das
+   Protokoll nennt Farben und Prüfsummen der Logos, nie die Bilddaten.
+3. **Prüfung beim Speichern (Server, maßgeblich):**
+   - Farbe: `#RRGGBB`. Als Text erreicht sie auf jeder Fläche, auf der sie in Web und App steht, 4,5 : 1, getrennt
+     für hell und dunkel. Die Schrift auf der Farbe wählt das System (weiß oder dunkel); auch sie erreicht 4,5 : 1.
+   - Logo: echtes PNG laut Kopfdaten, höchstens 768 × 256 Pixel, höchstens 64 KiB je Datei, nicht animiert. Dafür
+     wird keine Bildbibliothek installiert.
+   - Jede Ablehnung nennt ihren Grund. Gespeichert wird dann nichts.
+4. **Anfragegröße:** Nur diese eine Route nimmt mehr als 16 KiB an, höchstens 256 KiB. Alle anderen bleiben, wie sie
+   sind.
+5. **Lesen (Mitglieder):** `GET /v1/branding` liefert dem angemeldeten Mitglied die Marke des eigenen Betriebs oder
+   „keine“: Vertragsversion 1, Version, beide Farben mit ihrer Schriftfarbe, beide Logos. Mit ETag; unverändert
+   antwortet der Server mit 304. Die Sitzung bleibt unverändert, alte Apps merken nichts.
+6. **Betreiber-Bereich:** Beim Betrieb „Marke ändern“ mit zwei Farben, zwei Dateien und Grund. Eine Vorschau zeigt
+   hell und dunkel und sagt vor dem Speichern, was der Server ablehnen würde (dieselbe Rechenregel aus einem
+   gemeinsamen Paket). Dazu „Marke entfernen“. Die Übersicht zeigt, ob eine Marke gesetzt ist.
+7. **Web:** Nach der Anmeldung gelten Akzent- und Aktionsfarbe des Betriebs, in hell und dunkel. Kopfband und mobile
+   Kopfzeile zeigen das Logo für dunklen Hintergrund mit dem Betriebsnamen als Alternativtext, daneben klein „von
+   Taptura“. Ohne Marke und nach dem Abmelden sieht alles aus wie heute. Anmeldung, Willkommensseite und
+   Passwort-Reset bleiben Taptura.
+8. **Unverändert:** die Farben für „läuft“, Hinweis und Fehler, alle Flächen und Texte, die Schrift, die
+   Druckansicht, E-Mails und die CSP (`img-src 'self' data:` reicht für das Logo).
+9. **Lebenszyklus (AGENTS 1.5):** Die Marke entsteht, ändert sich und verschwindet nur durch den Betreiber. Sie
+   übersteht das Pausieren des Betriebs und ist in Sicherung und Restore enthalten.
+10. **`infrastructure/DEPLOY.md`:** die PO-Schritte zum Einrichten: Dateien vorbereiten, Grenzen, Kontrolle im Web.
 
 ### Tests und Nachweis
 
-- **Schalter aus und ältere Sitzungsform:** Belege und Anfragen sind bytegleich zu heute (außer der Sitzungsanfrage),
-  die App arbeitet weiter.
-- **Start:** ohne Wahl unmöglich, auch beim Zielwechsel; mit Wahl ein Beleg der Version 4 mit dem Wert, mit und ohne
-  Netz, nach einem App-Neustart unverändert. Stopp, Pause und Karte erzeugen weiter die bisherige Version.
-- **Ende zu Ende:** der echte App-Code gegen den echten Server: Start „Online“ ergibt einen Zeiteintrag mit dieser
-  wirksamen Angabe; dasselbe für einen Nachtrag und eine Änderung.
-- **Wiederaufnahme:** ein Beleg der Version 4 allein und im gemischten Bestand, bis zum Archivnachweis.
-- **Grenzfälle** aus Punkt 8, jeder mit einem Test.
-- **Anzeige:** Texte, Vorlesetexte für beide Knöpfe, große Schrift.
-- **Rot zuerst** gegen den Stand vor der Änderung. Lokal laufen Typecheck und Tests der berührten Workspaces und die
-  Offline-Suite; die volle CI läuft auf dem Pull Request. Ein unabhängiges Review (AGENTS 4).
-- **Bericht:** `.t148b-review/bericht.md`; die vier Punkte daraus sind der Text des Pull Requests.
+- **Mandantentrennung:** Ein Mitglied liest nie die Marke eines anderen Betriebs, ein entzogener Zugang liest
+  nichts. Ohne zweite Anmeldestufe schreibt der Betreiber nicht.
+- **Schreiben:** Dieselbe Kommando-ID ergibt dasselbe Ergebnis, eine veraltete Zeilenversion einen Konflikt.
+  Entfernen erhöht die Version.
+- **Ablehnungen**, je ein Test, nichts gespeichert: kein PNG, zu viele Bytes, zu viele Pixel, animiert, falsche
+  Farbe, zu wenig Kontrast.
+- **Anfragegröße:** Die Route nimmt eine gültige große Anfrage an; eine andere Route lehnt dieselbe Größe weiter ab.
+- **Lesen:** ETag und 304; „keine“ ohne Marke.
+- **Web:** Farben und Logo nach der Anmeldung in hell und dunkel; ohne Marke unveränderter Kopf; nach dem Abmelden
+  wieder Taptura. Ein sehr breites und ein fast quadratisches Logo sprengen Kopfband und mobile Kopfzeile nicht
+  (Layout-Tests). Die Barrierefreiheitsprüfung läuft mit einer Beispielmarke.
+- **Migration:** Wiederholung, Rechte, RLS.
+- **Testdaten:** erfundene Farben und ein selbst erzeugtes Test-PNG, kein fremdes Logo.
+- **Rot zuerst** gegen den Stand vor der Änderung. Die volle CI läuft auf dem Pull Request. Ein unabhängiges Review
+  (AGENTS 4). **Bericht:** `.t149a-review/bericht.md`; die vier Punkte daraus sind der Text des Pull Requests.
 
 ### Ablauf (AGENTS 7)
 
-Zweig `task/t148b` vom aktuellen `main`, Commits dort, Pull Request gegen `main`. Die Meldung an den TL nennt Zweig,
+Zweig `task/t149a` vom aktuellen `main`, Commits dort, Pull Request gegen `main`. Die Meldung an den TL nennt Zweig,
 Commit-SHA, Pull Request und den CI-Lauf zu genau diesem Commit. Kein Merge vor `APPROVED`.
 
 ### Grenzen
 
-- Keine Server-Änderung, nichts unter `ADO/`, nichts Natives (Swift, Kotlin). Fehlt dem Server etwas, melden statt
-  erweitern.
+- Kein „Marke Plus“ (weitere Farben), keine App-Änderung (T-149b), keine CSP-Änderung, keine neue Abhängigkeit,
+  nichts unter `ADO/`. Fehlt etwas, melden statt erweitern.
 - Kein Deploy, kein Server, kein Supabase, kein EAS-Build, keine GHCR-Paketaktion, kein manueller Workflow-Start,
   keine Image-Pulls, nichts installieren.
 - `acceptance.yml`, `.dossier/`, `junit-*.xml` und `Claude outputs/` gehören dem PO: nicht ändern, nicht committen,

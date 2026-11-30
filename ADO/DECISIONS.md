@@ -2186,3 +2186,20 @@ dieser, als Squash-Merge, nach `APPROVED` und mit grüner CI. Dokumentations-Com
 keine im Diff), und ein roter Lauf blockiert den Image-Bau. Der TL kann Docker-Tests nicht selbst ausführen und bekam
 den Stand nur über den Mac des PO. Mit dem Pull Request bleibt `main` auslieferbar, und der Review hängt nicht mehr an
 der Verbindung zum Mac. Jede Aufgabe kostet dafür etwa einen CI-Lauf mehr.
+
+## D-168 · Manueller Start in der App mit zwei Start-Knöpfen · 30.11.2026 · Tim (PO)
+Ist „Online / vor Ort“ eingeschaltet, startet die App eine manuelle Erfassung mit „Vor Ort starten“ oder „Online
+starten“: Ein Tipp wählt und startet. Im Offline-Bildschirm und in den Formularen für Nachtrag und Änderung bleibt es
+bei „erst wählen, dann speichern“. Das Web behält vorerst seine Auswahlliste.
+**Warum:** One Tap. One Decision. In der ersten Fassung stand die Auswahl hinter der Zielliste und der gesperrte
+Startknopf fest darunter; bei langen Listen war die Auswahl nicht zu sehen (TL-Review T-148b).
+
+## D-169 · White Label „Marke“: zwei Farbwerte, zwei PNG-Logos, eigener Leseweg · 30.11.2026 · Claude (TL)
+Präzisiert D-165 für T-149. Die eine Akzentfarbe des Kunden hat zwei Werte, für die helle und für die dunkle
+Darstellung. Das Logo gibt es für hellen und für dunklen Hintergrund, als PNG. Die Akzentfarbe ersetzt Akzent- und
+Aktionsfarbe, sonst nichts. Der Server prüft beim Speichern Kontrast und Bilddaten und lehnt sonst ab. Web und App
+holen die Marke über einen eigenen Leseweg mit Version; die Sitzung bleibt unverändert. „Marke Plus“ wird später eine
+neue Vertragsversion mit weiteren Farben.
+**Warum:** Eine Farbe, die auf Weiß lesbar ist, ist es auf Dunkel selten. PNG sieht in Web und App gleich aus und
+braucht keine Bereinigung wie SVG. Die Sitzung wird bei jedem Start gelesen und soll klein bleiben; ein eigener Leseweg
+lässt alte Apps unberührt. Die CSP des Web erlaubt Bilder als `data:` schon heute.

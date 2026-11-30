@@ -19,8 +19,9 @@ die Aufgabentabelle bis 05.10. mit allen Begründungen: `git show 1043011:ADO/PL
 | **T-055d ✓** | App: Wiederaufnahme erkennen und Belege erneut anbieten (D-162) — APPROVED 29.11. | Die App erkennt einen neuen Vorgang, bietet erhaltene Belege unverändert in Gerätefolge an, zeigt „wird nach Wiederherstellung geprüft“ und löscht erst nach exaktem Archivnachweis. Alte App-Versionen bekommen einen klaren Update-Weg. Danach App-Build und ein Deploy mit T-144. | Codex |
 | **T-055e** | Nach dem Pilotstart: Vorbeugung und Automatik | Lease erst nach Archivnachweis (L1), Bewertungsfenster aus belegter Ausfallzeit (W1), signierte Entscheidungskette für eine automatische Wiederaufnahme (O2). Entwurf T-055 Teil 1, Abschnitt 5. | Codex |
 | **T-148a ✓** | Online oder vor Ort: Server, Web, Export (D-164, D-166) — APPROVED 30.11. | Schalter je Betrieb, den nur der Betreiber setzt. Karte gilt als vor Ort; beim manuellen Starten und Nachtragen wählt man ohne Vorauswahl. Angabe am Zeiteintrag, mit Revision änderbar. Neue Versionen der Einzelzeiten-CSV und der Monatsübersicht, neue Belegversion im Offline-Vertrag. Brief in TASK. | Codex |
-| **T-148b** | Online oder vor Ort: App (D-164) — in Arbeit | Auswahl beim manuellen Starten und Nachtragen in der App, Beleg mit der Angabe auch ohne Netz, Anzeige und Änderung bei den Zeiten, Wiederaufnahme für die neue Belegversion. Erste Aufgabe über einen Pull Request (D-167). Brief in TASK. | Codex |
-| **T-149** | White Label, Stufe „Marke“ (D-165) | Logo und eine Akzentfarbe je Betrieb, eingerichtet vom Betreiber im Betreiber-Bereich; „von Taptura“ bleibt klein sichtbar. Kontrastprüfung beim Speichern. Anmeldeseite, Store, Einladungsmail und Sperrbildschirm bleiben Taptura. Brief folgt vom TL. | Codex |
+| **T-148b ✓** | Online oder vor Ort: App (D-164, D-168) — APPROVED 30.11. | Zwei Start-Knöpfe beim manuellen Starten, Pflichtauswahl beim Nachtragen, Beleg mit der Angabe auch ohne Netz (Belegversion 4, lokales Schema 10), Anzeige und Änderung bei den Zeiten, Wiederaufnahme für die neue Belegversion. Erste Aufgabe über einen Pull Request (#8, D-167). | Codex |
+| **T-149a** | White Label „Marke“: Server, Betreiber-Bereich, Web (D-165, D-169) — in Arbeit | Marke je Betrieb (Migration 073): Akzentfarbe für hell und dunkel, Logo für hellen und dunklen Hintergrund. Der Betreiber setzt sie mit Grund und Protokoll; der Server prüft Kontrast und Bilddaten. Eigener Leseweg für Mitglieder, das Web zeigt Farben und Logo nach der Anmeldung, „von Taptura“ bleibt klein sichtbar. Brief in TASK. | Codex |
+| **T-149b** | White Label „Marke“: App (D-165, D-169) | Die App holt die Marke nach der Anmeldung, zeigt Logo und Akzentfarbe und behält sie für den Start ohne Netz. Store-Name, App-Symbol, Anmeldung und Sperrbildschirm bleiben Taptura. Brief folgt vom TL. | Codex |
 | **T-150** | Strenge Zuordnung (Wunsch frogs, D-135) | Schalter je Betrieb: Lehrkräfte sehen und erfassen nur zugeordnete Schüler. Vorher klären: Vertretung, Karte eines nicht zugeordneten Schülers (abweisen oder zur Prüfung). | Codex |
 | **T-151** | Gruppenstunden (Wunsch frogs) | Zuerst ein Entwurf wie bei T-055: mehrere Schüler an einer Stunde, die Lehrkraft zählt einmal, jeder Schüler einmal mit Gruppengröße. Taptura speichert die Fakten und rechnet keine Preise oder Löhne; das tun Lohnprogramm und Business Central über Lohnart und Artikel. Braucht die Antworten von frogs. | Codex |
 | **T-147** | Eigene Zeiten ändern (D-163) | Jede Person ändert und trägt eigene abgeschlossene Zeiten nach, nur im laufenden Monat, mit Revision und Hinweisliste für die Leitung. `acceptance.yml` LK-10 passt der PO an. | Codex |
@@ -137,11 +138,13 @@ Paket, wenn es startet; große Pakete werden dann geteilt.
 | B24 | Kalender und Zeitzone | F-023, F-072, F-141, F-159 | nach Pilotstart |
 
 **Offene Fragen an frogs (Folgetermin, der Pilot ist zugesagt):** Start als Ganzes oder in Stufen, erster Standort,
-Ansprechpartner; Umsatzsteuerbefreiung (D-116); Karten je Schüler oder Raum, gleich als NTAG 424 DNA (D-111).
+Ansprechpartner; Umsatzsteuerbefreiung (D-116); Karten je Schüler oder Raum, gleich als NTAG 424 DNA (D-111). Laut
+frogs.school findet die Nachhilfe bei den Familien zuhause statt: Liegt die Karte dann bei der Familie?
 **Gruppen (T-151):** Welche Gruppengrößen haben eigenen Preis und eigenen Lohn? Zählt die angemeldete oder die anwesende
 Zahl, und was gilt bei Fehlen, Zuspätkommen, früherem Gehen? Feste oder wechselnde Gruppen? **Online (T-148):** Kostet
 und zahlt eine Online-Stunde anders, gibt es gemischte Gruppen? **Zuordnung (T-150):** Wie läuft eine Vertretung?
-**White Label (T-149):** Reicht Logo plus eine Farbe, oder ein ganzes Farbschema? Logo-Dateien und Farbcodes. **Lohn
+**White Label (T-149):** Reicht Logo plus eine Farbe, oder ein ganzes Farbschema (Entwurf am 30.11. verschickt)?
+Logo-Dateien für hellen und dunklen Hintergrund und Farbcodes. **Lohn
 (T-123b):** Welches Lohnsystem, rechnet es über Lohnarten, und in welcher Form bekommt es heute die Stunden (Beispieldatei)?
 **Business Central (T-124):** Stunden je Mitarbeiter, je Schüler oder beides, mit welchen Nummern; eigener Artikel oder
 Preis je Gruppengröße; schiebt Taptura oder holt BC; Korrekturen nach der Übergabe; Sandbox. **Monatsabschluss (T-152):**

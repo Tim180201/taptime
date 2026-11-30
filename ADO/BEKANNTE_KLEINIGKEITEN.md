@@ -4,9 +4,13 @@ Hierher gehören die nicht blockierenden Befunde aus Reviews und Tests (AGENTS 5
 Klammern, Einzelheiten in Git. Erledigte Zeilen werden entfernt, nicht durchgestrichen. Keine Seitengrenze, aber nichts
 als diese Liste. Einordnung in die Analyse-Pakete mit B16. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
 
+- **T-148b, TL-Review (P3):** Zeiten verwalteter Personen liest die App bei eingeschaltetem „Online / vor Ort“ über `/v2/administration/managed-person-time`, sonst über v1. Vereinheitlichen, sobald v1 an dieser Stelle nicht mehr gebraucht wird.
+- **T-148b, TL-Review (P3):** An einem Server vor T-148a (nach einem Rollback) fragt die App die Sitzung zweimal an, erst in Version 4, dann in Version 3.
+- **T-148b, TL-Review (P3):** Die Kundenstunden in der App zeigen „Online / vor Ort“ nicht; das Web zeigt die Angabe je Tag.
+- **T-148b, TL-Review (P3):** Im Offline-Bildschirm und in den Formularen für Nachtrag und Änderung ist der Knopf gesperrt, solange die Auswahl fehlt. Sonst zeigt die App beim Antippen einen Pflichtfeld-Hinweis.
 - **T-148a, TL-Review (P3):** `organizations.work_mode_enabled` ist nullable; NULL und false bedeuten beide „aus“. Alle Leser fangen das ab. Bei der nächsten Schemaänderung an dieser Stelle auf NOT NULL umstellen.
 - **T-148a, TL-Review (P3):** In der Monatsübersicht werden die drei Teilstunden einzeln gerundet. Ihre Summe kann um 0,01 h von „Stunden“ abweichen. Mit T-123b klären, welche Spalten das Lohnprogramm importiert.
-- **T-148a, TL-Review (P3):** Im Web ist die Auswahl eine Liste mit „Bitte wählen“. Der PO hatte zwei große Knöpfe gewählt (29.11.); die App bekommt sie in T-148b. Ob das Web nachzieht, entscheidet der PO.
+- **T-148a, TL-Review (P3):** Im Web ist die Auswahl eine Liste mit „Bitte wählen“. Der PO hatte zwei große Knöpfe gewählt (29.11.); die App hat seit T-148b zwei Start-Knöpfe (D-168). Ob das Web nachzieht, entscheidet der PO.
 - **T-055d, TL-Review (P2):** Der Hinweis „Wird nach Wiederherstellung geprüft“ verschwindet, sobald die Eingangsquittung extern archiviert und die Telefonkopie gelöscht ist, auch wenn der Fall im Web noch offen ist. Neue Erfassungen zeigen dann nur den normalen Prüfzustand. Ein durchgängiger Hinweis braucht einen Server-Lesevertrag für eigene offene Wiederaufnahme-Fälle.
 - **T-055d, TL-Review (P3):** Die neue App überträgt nur gegen einen Server mit `GET /v1/restore-recovery`. Nach einem Rollback davor erfasst sie weiter und wartet (DEPLOY.md).
 - **T-055d, lokaler CI-Nachbau (P2):** Der gemeinsame ShellCheck-Aufruf im Linux-Testcontainer endete mit Signal 9, die Nicht-root-Backup-Probe ohne Docker-CLI mit Status 127. Derselbe ShellCheck-Aufruf lief als Mac-Benutzer durch, die Backup-Probe mit UID 1000 und vorhandener CLI in der lokalen VM. Erstläufe und Gegenproben stehen im T-055d-Bericht.
