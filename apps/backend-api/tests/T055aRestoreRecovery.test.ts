@@ -38,3 +38,27 @@ it('requires a resolved session, returns the new contract, and leaves v1/v2 sess
   expect(failed.status).toBe(503);
   expect(await failed.text()).not.toContain('private');
 });
+
+it('serves own reviews only to a resolved session, with no-store and the original discovery bytes', async () => {
+  const row = {workEventId:'10000000-0000-4000-8000-000000000004',occurredAt:'2026-11-29T08:00:00.000Z'};
+  const session = {organizationId:'org',userId:'user',membershipId:'member',role:'employee'};
+  const authority = {resolve:vi.fn(async()=>({status:'resolved',session}))};
+  const restoreReviewsReader = vi.fn(async()=>({reviews:[row],totalCount:1}));
+  const server = createBackendHttpServer({sessionAuthority:authority,restoreReviewsReader,
+    restoreRecoveryReader:async()=>({contractVersion:1,operation:null})} as unknown as BackendApiDependencies);
+  servers.push(server); await listen(server);
+  const discovery = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/restore-recovery`;
+  const url = discovery + '/reviews';
+  const headers = {authorization:'Bearer header.payload.signature'};
+  expect((await fetch(url)).status).toBe(401);
+  authority.resolve.mockResolvedValueOnce({status:'rejected'} as never);
+  expect((await fetch(url,{headers})).status).toBe(401);
+  expect(restoreReviewsReader).not.toHaveBeenCalled();
+  const res = await fetch(url,{headers});
+  expect(res.status).toBe(200);
+  expect(res.headers.get('cache-control')).toBe('no-store');
+  expect(await res.json()).toEqual({reviews:[row],totalCount:1});
+  expect(restoreReviewsReader).toHaveBeenCalledWith(session);
+  expect((await fetch(url,{headers,method:'POST'})).status).toBe(405);
+  expect(await (await fetch(discovery,{headers})).text()).toBe('{"contractVersion":1,"operation":null}');
+});

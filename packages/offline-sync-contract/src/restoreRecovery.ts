@@ -1,3 +1,5 @@
+import { isCanonicalOfflineUuid } from './validation.js';
+
 /** Additive discovery contract. Existing capture/reconciliation contracts are unchanged. */
 export interface RestoreRecoveryStateV1 {
   readonly contractVersion: 1;
@@ -34,4 +36,25 @@ function timestamp(value: unknown): value is string {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3,6}Z$/.test(value)
     && Number.isFinite(Date.parse(value))
     && new Date(value).toISOString() === value.replace(/(\.\d{3})\d*Z$/, '$1Z');
+}
+
+export interface RestoreReviewsV1 {
+  readonly reviews: readonly { readonly workEventId: string; readonly occurredAt: string }[];
+  readonly totalCount: number;
+}
+
+export function parseRestoreReviewsV1(value: unknown): RestoreReviewsV1 | null {
+  if (!fields(value, ['reviews', 'totalCount']) || !Array.isArray(value.reviews)
+    || typeof value.totalCount !== 'number' || !Number.isSafeInteger(value.totalCount)
+    || value.reviews.length !== Math.min(value.totalCount, 50)) return null;
+
+  const reviews = [];
+  const seen = new Set<string>();
+  for (const row of value.reviews) {
+    if (!fields(row, ['workEventId', 'occurredAt']) || !isCanonicalOfflineUuid(row.workEventId)
+      || !timestamp(row.occurredAt) || seen.has(row.workEventId)) return null;
+    seen.add(row.workEventId);
+    reviews.push({ workEventId: row.workEventId, occurredAt: row.occurredAt });
+  }
+  return { reviews, totalCount: value.totalCount };
 }

@@ -175,6 +175,7 @@ export function createProductMobileRuntime(): ProductMobileRuntimeCreation {
     accountStorage,
     activity,
     branding,
+    () => offlineLifecycle.readRestoreReviews(),
   );
   const offlineSchedulingLifecycle = new OfflineSchedulingLifecycle(scanOrchestrator);
   const nativeNfcIngressLifecycle = new NativeNfcIngressLifecycle(

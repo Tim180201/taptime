@@ -1,3 +1,4 @@
+import type { RestoreReviewsV1 } from '@taptime/offline-sync-contract';
 import type { MobileBranding } from '../branding/MobileBranding';
 import type { WorkMode } from '@taptime/core';
 import {manualCaptureOutcome} from '../work/manualCaptureFeedback';
@@ -304,6 +305,10 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
   private readonly manualAcknowledgementListeners = new Set<() => void>();
   private untransferred: NonNullable<ProductScanState['untransferred']> = [];
   private restoreReviews: NonNullable<ProductScanState['restoreReviews']> = [];
+  private serverReviews: RestoreReviewsV1 | null = null;
+  private reviewOwner: OwnTimeOwner | null = null;
+  private reviewRequest = 0;
+  private unsubscribeReviewSession: (() => void) | null = null;
   private updateRequired = false;
   private transmissionPaused = false;
   private transmissionRetryAvailable = false;
@@ -326,6 +331,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     private readonly accountStorage?: OfflineAccountStorage,
     private readonly activity: SessionActivity = alwaysForeground,
     private readonly branding?: MobileBranding,
+    private readonly readServerReviews?: () => Promise<RestoreReviewsV1 | null>,
   ) {}
 
   getBranding() {
@@ -391,6 +397,10 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     this.started = true;
     const generation = ++this.generation;
     this.setState({ status: 'checking' });
+    if (this.readServerReviews) {
+      this.unsubscribeReviewSession = this.session.subscribe(() => this.observeReviewSession());
+      this.observeReviewSession();
+    }
     const ready = await this.initializeInfrastructure();
     if (!this.isCurrent(generation) || !ready) return;
     this.unsubscribeSession = this.session.subscribe(() => {
@@ -441,6 +451,9 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
   async stop(): Promise<void> {
     if (!this.started) return;
     this.started = false;
+    this.unsubscribeReviewSession?.();
+    this.unsubscribeReviewSession = null;
+    this.clearServerReviews();
     this.branding?.closeStorage();
     this.untransferred = [];
     this.restoreReviews = [];
@@ -677,6 +690,38 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     await this.scheduleSessionTransition(generation);
   }
 
+  private clearServerReviews(): void {
+    this.reviewRequest++;
+    this.reviewOwner = null;
+    this.serverReviews = null;
+  }
+
+  private observeReviewSession(): void {
+    const snapshot = this.session.capture();
+    if (snapshot && this.reviewOwner && sameAccount(snapshot, this.reviewOwner)) return;
+    if (!snapshot && this.session.captureOfflineRestorationSnapshot()) return;
+    this.clearServerReviews();
+    this.restoreReviews = [];
+    this.setState(this.state);
+    if (snapshot) {
+      this.reviewOwner = snapshot.session;
+      void this.refreshServerReviews();
+    }
+  }
+
+  private async refreshServerReviews(): Promise<void> {
+    const snapshot = this.session.capture();
+    if (!snapshot || !this.readServerReviews) return;
+    const request = ++this.reviewRequest;
+    let page: RestoreReviewsV1 | null;
+    try { page = await this.readServerReviews(); }
+    catch { return; }
+    if (page && request === this.reviewRequest && this.session.isCurrent(snapshot)) {
+      this.serverReviews = page;
+      this.setState(this.state);
+    }
+  }
+
   private onRestoreEvidenceChanged(newOperation: boolean): void {
     if (!this.canSynchronize()) return;
     if (newOperation) this.clearOwnTimeMemory();
@@ -818,7 +863,8 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
         rejectOfflineCapture: () => this.rejectOfflineCapture(),
       });
       this.scheduler.stop();
-      this.unsubscribeScheduler = this.scheduler.subscribe(() => this.onSchedulerState(), changed => this.onRestoreEvidenceChanged(changed));
+      this.unsubscribeScheduler = this.scheduler.subscribe(() => this.onSchedulerState(), changed => this.onRestoreEvidenceChanged(changed),
+        () => { void this.refreshServerReviews(); });
       this.backgroundBinding.bind(this.scheduler);
     } catch {
       this.unsubscribeScheduler?.();
@@ -971,7 +1017,8 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
           this.transmissionPaused=false;
           this.scheduler = this.schedulerFactory(switched.database, { rejectOfflineCapture: () => this.rejectOfflineCapture() });
           this.scheduler.stop();
-          this.unsubscribeScheduler = this.scheduler.subscribe(() => this.onSchedulerState(), changed => this.onRestoreEvidenceChanged(changed));
+          this.unsubscribeScheduler = this.scheduler.subscribe(() => this.onSchedulerState(), changed => this.onRestoreEvidenceChanged(changed),
+            () => { void this.refreshServerReviews(); });
           this.backgroundBinding.bind(this.scheduler);
           if (this.isCurrent(generation) && this.session.isCurrent(snapshot)) await this.prepareAuthenticatedCapture(snapshot, generation);
           return;
@@ -1703,6 +1750,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
 
   private async invalidateCapture(removeLookupKey: boolean): Promise<void> {
     this.clearOwnTimeMemory();
+    this.clearServerReviews();
     this.logoutOwner=null;this.logoutWaiting=false;this.transmissionPaused=false;
     this.untransferred = [];
     this.restoreReviews = [];
@@ -1882,10 +1930,19 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
 
   private setState(state: ProductScanState): void {
     void this.refreshOwnTimeDisplay();
-    const {untransferred,restoreReviews,updateRequired,transmissionPaused,transmissionRetryAvailable,nativeNfcRetryRequired,...value} = state;
+    const owner = this.session.capture()?.session ?? (this.offlineRestorationSnapshot
+      && this.session.isOfflineRestorationSnapshotCurrent(this.offlineRestorationSnapshot) ? this.offlineCaptureContext : null);
+    const page = owner && this.reviewOwner && ownTimeOwnerKey(owner) === ownTimeOwnerKey(this.reviewOwner)
+      ? this.serverReviews : null;
+    const merged = new Map(this.restoreReviews.map(row => [row.workEventId, row]));
+    for (const row of page?.reviews ?? []) merged.set(row.workEventId, row);
+    const rows = [...merged.values()].sort((a,b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt));
+    const remaining = page ? page.totalCount - page.reviews.length : 0;
+    const {untransferred,restoreReviews,additionalRestoreReviews,updateRequired,transmissionPaused,transmissionRetryAvailable,nativeNfcRetryRequired,...value} = state;
     const next = {...(this.logoutWaiting ? {status:'archive_signout_pending' as const} : value),
       ...(this.nativeNfcRetryRequired ? { nativeNfcRetryRequired: true as const } : {}),
-      ...(this.restoreReviews.length ? {restoreReviews:this.restoreReviews} : {}),
+      ...(rows.length ? {restoreReviews:rows} : {}),
+      ...(remaining ? {additionalRestoreReviews:remaining} : {}),
       ...(this.untransferred.length ? {untransferred:this.untransferred} : {}), ...(this.updateRequired ? {updateRequired:true} : {}),
       ...(this.transmissionPaused && (this.canSynchronize() || this.captureMode==='offline')
         ? {transmissionPaused:true,...(this.transmissionRetryAvailable ? {transmissionRetryAvailable:true} : {})} : {})};
