@@ -662,7 +662,9 @@ it('Abnahme DS-1: direct HTTP reads return the own history and disclose no data 
     });
     const allowed = await query(own);
     expect(allowed.status).toBe(200);
-    expect((await allowed.json()).records.length).toBeGreaterThan(0);
+    expect(await allowed.json()).toMatchObject({
+      records: expect.arrayContaining([expect.objectContaining({timeRecordId: expect.any(String)})]),
+    });
     const denied = await query(other);
     expect(denied.status).toBe(403);
     expect(await denied.json()).toEqual({error: {code: 'forbidden'}});
