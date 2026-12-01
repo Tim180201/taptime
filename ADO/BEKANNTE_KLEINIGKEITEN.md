@@ -4,6 +4,8 @@ Hierher gehören die nicht blockierenden Befunde aus Reviews und Tests (AGENTS 5
 Klammern, Einzelheiten in Git. Erledigte Zeilen werden entfernt, nicht durchgestrichen. Keine Seitengrenze, aber nichts
 als diese Liste. Einordnung in die Analyse-Pakete mit B16. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
 
+- **T-156, TL-Review (P3):** Beide Web-Oberflächen verlangen die neue Fassung mit den Nutzungszahlen. Gegen einen Server vor Migration 076 laden „Mitarbeiter“ (Administrator) und die Betreiber-Übersicht nicht. Betrifft nur ein Zurückrollen des Servers allein.
+- **T-156, Development (P2, lokaler Ablauf):** Die Upgrade-Proben ändern Rollen im ganzen Datenbank-Cluster. Sie dürfen nicht neben anderen Suiten auf demselben Cluster laufen (erster Lauf mit HTTP 503).
 - **T-154, TL-Review (P3):** Bei mehr als 50 offenen Wiederaufnahme-Fällen steht in der App „Die Serverauskunft zählt 8 weitere offene Fälle ohne Einzeldaten mit.“ Genau, aber schwer zu lesen; bei Gelegenheit vereinfachen.
 - **T-154, TL-Review (P3):** Nach einem Zurücksetzen der Erfassung ohne Sitzungswechsel (`invalidateCapture`) zeigt die App den Stand vom Server erst nach der nächsten Sitzungsmeldung wieder. Sichere Richtung, selten.
 - **T-147b, TL-Review (P3):** Tippt der Administrator in der Personenansicht das Datum einer eigenen Zeit, kann das Grundfeld kurz erscheinen und wieder verschwinden (Vergleich des halb getippten Monats). Nur Anzeige.

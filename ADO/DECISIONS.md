@@ -2273,3 +2273,14 @@ festhält. Eine laufende Zeit zählt im Monat ihres Beginns. Empfehlung an den P
 die Zahl abgelesen wurde. Wie gerundet und ab wann berechnet wird, regelt der Vertrag mit frogs.
 **Warum:** Beide Seiten sollen dieselbe Zahl nachrechnen können (D-170). Eine gespeicherte Zahl könnte von den
 sichtbaren Zeiten abweichen, und vor dem Monatsabschluss gibt es keinen Zeitpunkt, an dem ein Monat feststeht.
+
+## D-177 · Nachzug aus T-156 kommt in T-146; Lastmessung künftig mit Historie · 01.12.2026 · Claude (TL)
+Ändert D-175 in einem Punkt: T-146 ändert nicht nur Tests, sondern bringt die Migration 077 mit und gehört damit zum
+gemeinsamen Deploy. 077 stellt die Zählung aus T-156 so um, dass sie nur die Zeiten des angezeigten Fensters liest;
+die Ergebnisse bleiben gleich. Dazu kommen zwei Tests, die im Review von T-156 fehlten (Fenster am Monatswechsel,
+junger Betrieb in der Betreiber-Übersicht). Jede Lastmessung verlangt der TL künftig mit zwei Jahren Historie je
+Betrieb, nicht nur mit dem angezeigten Zeitraum. Die Monate bleiben in beiden Oberflächen als Zahl stehen
+(`2026-12`); das hat der PO am 01.12. im Chat mit dem TL entschieden.
+**Warum:** Die Abfrage aus 076 liest alle Zeiten eines Betriebs und filtert danach. Bei 120.000 Zeiten dauert ein
+Aufruf 0,35 bis 0,5 Sekunden statt 0,07 (Messung TL). Der Brief zu T-156 verlangte die Messung nur mit vier Monaten
+Daten, deshalb fiel es erst im Review auf. Ein eigener Pull Request würde einen CI-Lauf und eine Abnahme mehr kosten.

@@ -14,10 +14,10 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 - **Apps:** iPhone aus `62266b4` (Build 14, iOS 26.5), Android aus `5ba70b8`. Geräteprüfung PO 10.11. bestanden:
   Initialen auf dem Sperrbildschirm; iPhone-Knöpfe wirken nach Face ID, auch bei geschlossener App (D-161); „Meine
   Zeiten“ am iPhone sofort, am Android 0,85–1,5 s. Lokales Schema 8: keine ältere App darüber installieren.
-- **Aufgabe:** T-144, T-055a bis d, T-148a/b, T-149a/b, T-147a/b und T-154 sind auf main (Migrationen 069 bis 075,
-  lokales Schema 11 in der App), zuletzt `fe88f24`. Jetzt T-156 (Brief in TASK), danach T-146, dann der gemeinsame
-  Deploy, sobald der PO am Mac ist (D-175); die Messung zu T-144 vorher und nachher macht der PO.
-- **Ablauf:** Seit dem 30.11. läuft jede Umsetzung über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #13 mit
+- **Aufgabe:** T-144, T-055a bis d, T-148a/b, T-149a/b, T-147a/b, T-154 und T-156 sind auf main (Migrationen 069 bis
+  076, lokales Schema 11 in der App), zuletzt `ceb72e2`. Jetzt T-146 mit dem Nachzug aus T-156 (Brief in TASK, D-177),
+  dann der gemeinsame Deploy, sobald der PO am Mac ist (D-175); die Messung zu T-144 vorher und nachher macht der PO.
+- **Ablauf:** Seit dem 30.11. läuft jede Umsetzung über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #14 mit
   grüner CI auf `main`. Ein CI-Lauf verbraucht 49 Minuten Kontingent. Der TL prüft nach Risiko und baut die CI nur
   noch vor einem Deploy ganz nach (D-171). Der technische Schutz von `main` folgt mit T-155.
 - **CI:** läuft seit dem 29.11. fest auf `ubuntu-24.04`, wie der Server. `ubuntu-latest` ist jetzt Ubuntu 26.04; dessen
@@ -28,8 +28,8 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Weg zum Pilot
 
-T-156 und T-146 (D-175) → voller CI-Nachbau, dann ein Deploy mit T-144, T-055, T-148, T-149, T-147, T-154 und
-T-156, danach die App-Builds (Reihenfolge in DEPLOY.md) → T-150 (strenge Zuordnung) → T-151
+T-146 (D-175, D-177) → voller CI-Nachbau, dann ein Deploy mit T-144, T-055, T-148, T-149, T-147, T-154, T-156 und
+der Migration 077, danach die App-Builds (Reihenfolge in DEPLOY.md) → T-150 (strenge Zuordnung) → T-151
 (Gruppenstunden, Entwurf zuerst) → T-152 (Monatsabschluss) → T-123b (Lohnformat) → restliche Geräteabnahme →
 Pilot (D-152). Ziel des TL: 1. März 2027, Start an einem Monatsersten.
 
@@ -47,7 +47,7 @@ Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen 
 - AVV mit Hetzner und Brevo, Drittlandfrage (D-006), Anschrift und Kontakt für die Rechtstexte (T-134).
 - **Haftpflicht:** Angebot einholen (Recherche TL 30.11.). Vorher schriftlich bestätigen lassen: SaaS als
   Auftragsverarbeiter mit Daten Minderjähriger, Art. 82 DSGVO und AVV, Inhalt des Cyber-Bausteins.
-- **Abnahme:** LK-10 in `acceptance.yml` nennt das Ändern noch als Sache der Standortleitung; an D-172 anpassen.
+- **Abnahme:** LK-10 in `acceptance.yml` an D-172 anpassen. Nach T-146 die Testnamen aus der Zuordnung übernehmen.
 - **Einladungsvorlage:** `docs/T-047-Einladungsvorlage.md` vollständig in Supabase übertragen und `https://tb-infra.de/app`
   prüfen.
 - **Store-Links:** TestFlight- und Play-Test-Link liefern; Development trägt sie in `apps/landing-web/src/appLinks.json`
