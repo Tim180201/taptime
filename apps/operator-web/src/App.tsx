@@ -1,3 +1,4 @@
+import { MonthlyUsageFigures } from '../../../shared/MonthlyUsageFigures';
 import { BrandingForm } from './BrandingForm';
 import {PageHeader} from '../../admin-web/src/PageHeader';
 import {MobileSheet} from '../../admin-web/src/MobileSheet';
@@ -17,7 +18,7 @@ import {
 import { BUSINESS_TIME_ZONE } from "@taptime/core";
 import { OperatorRuntime, errorText } from "./OperatorRuntime";
 import {
-  overviewResultV4,
+  overviewResultV5,
   auditResultV3,
   healthResult,
   mutationResult,
@@ -239,7 +240,7 @@ function Business({ runtime }: { runtime: OperatorRuntime }) {
     setError(undefined);
     const work =
       page === "overview"
-        ? runtime.request("overview", {}, overviewResultV4).then((value) => {
+        ? runtime.request("overview", {}, overviewResultV5).then((value) => {
             if (live) setOverview(value);
           })
         : page === "audit"
@@ -399,6 +400,7 @@ function Business({ runtime }: { runtime: OperatorRuntime }) {
                               <strong>{row.package_usage.active_access_count} Zugänge, {row.package_usage.package_size === null ? 'kein Paket' : `Paket ${row.package_usage.package_size}`}</strong>
                               <span>Höchstwert {row.package_usage.current_month}: {row.package_usage.current_month_peak}</span>
                               <span>Höchstwert {row.package_usage.previous_month}: {row.package_usage.previous_month_peak}</span>
+                              {row.monthly_usage && <MonthlyUsageFigures usage={row.monthly_usage} />}
                               {row.package_usage.package_size !== null && row.package_usage.active_access_count > row.package_usage.package_size
                                 ? <span className="package-warning">Paket überschritten</span> : null}
                             </div>}</td>

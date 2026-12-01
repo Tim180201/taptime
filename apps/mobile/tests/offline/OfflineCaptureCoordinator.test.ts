@@ -2341,7 +2341,8 @@ function activeContext() {
 }
 
 async function accountHarness(newBusiness=false,withBreak=false,decide?:(command:OfflineLifecycleEventCommandV3)=>OfflineCanonicalDecision,branding?:MobileBranding,
-  reviewsGet?: (url: URL) => Promise<import('../../src/transport/AuthenticatedHttpRequestExecutor').AuthenticatedHttpResult>) {
+  reviewsGet?: (url: URL) => Promise<import('../../src/transport/AuthenticatedHttpRequestExecutor').AuthenticatedHttpResult>,
+  recovery: Pick<import('../../src/offline/OfflineLifecycleClient').OfflineLifecycleApiPort,'offerEvidence'|'discoverRecovery'> = {}) {
   const root = mkdtempSync(join(tmpdir(), 't076-coordinator-'));
   const values = new Map<string, string>();
   const listeners = new Set<() => void>();
@@ -2392,6 +2393,7 @@ async function accountHarness(newBusiness=false,withBreak=false,decide?:(command
     database: () => currentDb, scheduler: () => scheduler };
   const decision = { status: 'time_entry_started' as const, timeEntryId: ids.event };
   const client = {
+    ...recovery,
     async reconcile(eventIds: readonly string[]) { if (h.reconcileGate) { h.reconcileWaiting = true; await h.reconcileGate; } return { status: 'ready' as const, records: eventIds.flatMap(id => {
       const record = records.get(id); return record ? [{ ...record, archiveStatus: h.mode === 'unarchived' ? 'archive_pending' as const : 'offsite_archived' as const,
         result: { status: 'synchronized' as const, decision:record.decision??decision } }] : [];
@@ -2567,6 +2569,71 @@ describe('T154 restore notices', () => {
       local.mockResolvedValue([]);
       await h.coordinator.refreshOfflineGrant();
       await vi.waitFor(()=>expect(h.coordinator.getState().restoreReviews).toBeUndefined());
+    } finally { await h.close(); }
+  });
+  it('T156 skips sixty idle archive polls after an empty response and still refreshes after transmission',async()=>{
+    const get = vi.fn(async (_url:URL)=>response([]));
+    const h = await accountHarness(false,false,undefined,undefined,get);
+    try {
+      await h.scheduler().whenIdle();
+      expect(get).toHaveBeenCalled();
+      get.mockClear();
+      for (let minute = 0; minute < 60; minute++) {
+        h.advance();
+        await h.scheduler().reconcileArchives();
+      }
+      expect(get).not.toHaveBeenCalled();
+      await h.scheduler().trigger('manual');
+      expect(get).toHaveBeenCalledTimes(1);
+    } finally { await h.close(); }
+  });
+  it('T156 retries archive reads until the session has its first valid server response',async()=>{
+    const get = vi.fn(async (_url:URL)=>({...response([]),statusCode:503}));
+    const h = await accountHarness(false,false,undefined,undefined,get);
+    try {
+      await h.scheduler().whenIdle();
+      get.mockClear();
+      get.mockResolvedValue(response([]));
+      await h.scheduler().reconcileArchives(true);
+      expect(get).toHaveBeenCalledTimes(1);
+      await h.scheduler().reconcileArchives(true);
+      expect(get).toHaveBeenCalledTimes(1);
+    } finally { await h.close(); }
+  });
+  it('T156 polls while a local intake receipt is present with an empty server page',async()=>{
+    const get = vi.fn(async (_url:URL)=>response([]));
+    const h = await accountHarness(false,false,undefined,undefined,get);
+    try {
+      vi.spyOn(h.database(),'hasRestoreReview').mockResolvedValue(true);
+      await h.scheduler().whenIdle();
+      get.mockClear();
+      await h.scheduler().reconcileArchives(true);
+      await vi.waitFor(()=>expect(get).toHaveBeenCalledTimes(1));
+    } finally { await h.close(); }
+  });
+  it('T156 reads after deleting the last local receipt despite an empty last server page',async()=>{
+    let restored = false, archived = false;
+    const get = vi.fn(async (_url:URL)=>response([]));
+    const operation = {id:ids.lease,activatedAt:'2026-07-18T10:01:00Z',target:{kind:'latest' as const}};
+    const h = await accountHarness(false,false,undefined,undefined,get,{
+      discoverRecovery:async()=>({contractVersion:1,operation:restored ? operation : null}),
+      offerEvidence:async command=>({status:'recovery_pending',operationId:command.operationId,evidenceId:ids.item,
+        workEventId:command.evidence.workEvent.id,receiptId:command.evidence.receipt.id,deviceSequence:command.evidence.deviceSequence,
+        evidenceDigest:mobileSha256Hex(command.contractVersion===2 ? encodeRestoreEvidenceV2(command) : encodeRestoreEvidenceV1(command)),
+        reason:'origin_lost',archiveStatus:archived ? 'offsite_archived' : 'archive_pending',idempotentRetry:archived}),
+    });
+    try {
+      h.mode = 'unconfirmed';
+      await h.coordinator.captureManual({targetType:'customer',targetId:ids.customer});
+      await h.scheduler().whenIdle();
+      restored = true;
+      await h.scheduler().trigger('restore_check');
+      expect(await h.database().hasRestoreReview()).toBe(true);
+      archived = true;
+      get.mockClear();
+      await h.scheduler().reconcileArchives(true);
+      expect(await h.database().hasRestoreReview()).toBe(false);
+      expect(get).toHaveBeenCalledTimes(1);
     } finally { await h.close(); }
   });
   it('refreshes after archive polling even if no new capture triggered a transmission',async()=>{

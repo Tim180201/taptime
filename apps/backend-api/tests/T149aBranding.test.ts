@@ -281,3 +281,19 @@ it('revalidates ETags for the current brand and keeps rejected reads uncacheable
   expect(rejected.headers.get('etag')).toBeNull();
   expect((await read('employeeA', undefined, 'POST')).status).toBe(405);
 });
+
+it('T156 negotiates monthly people only on the new overview, after MFA and with a single audit entry',async()=>{
+  const overview = (version: number,level = 'high') => fetch(base+'/v1/operator/overview',{method:'POST',
+    headers:{authorization:`Bearer ${level}.test.token`,'x-forwarded-host':'betreiber.tb-infra.de',
+      accept:`application/vnd.taptime.operator.v${version}+json`,'content-type':'application/json'},body:'{}'});
+  expect((await overview(6,'low')).status).toBe(403);
+  const old = await (await overview(5)).json() as {organizations:Record<string,unknown>[]};
+  const result = await (await overview(6)).json() as {organizations:({monthly_usage:{months:unknown[]}} & Record<string,unknown>)[]};
+  expect(result.organizations).toHaveLength(old.organizations.length);
+  for (const [i,{monthly_usage,...row}] of result.organizations.entries()) {
+    expect(row).toEqual(old.organizations[i]);
+    expect(monthly_usage).toMatchObject({months:expect.any(Array)});
+    expect(monthly_usage.months).toHaveLength(4);
+  }
+  expect((await pool.query("SELECT action FROM taptime_server.platform_audit_events WHERE action='overview'")).rowCount).toBe(2);
+});

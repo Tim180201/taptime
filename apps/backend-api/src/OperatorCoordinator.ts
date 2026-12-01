@@ -6,6 +6,7 @@ import type { AccessTokenVerifier } from '@taptime/backend-identity';
 import { accountInvitationEmailHash, normalizeInvitationEmail, type AccountInvitationContext, type SupabaseAccountInviter } from '@taptime/backend-administration';
 
 export type OperatorAction = 'session' | 'overview' | 'create' | 'status' | 'audit' | 'health' | 'package' | 'work_mode' | 'branding';
+export const OPERATOR_USAGE_ACCEPT = 'application/vnd.taptime.operator.v6+json';
 export const OPERATOR_BRANDING_ACCEPT = 'application/vnd.taptime.operator.v5+json';
 export const OPERATOR_WORK_MODE_ACCEPT = 'application/vnd.taptime.operator.v4+json';
 export const OPERATOR_PACKAGE_ACCEPT = 'application/vnd.taptime.operator.v2+json';
@@ -19,7 +20,7 @@ export class OperatorCoordinator {
     private readonly inviter?: Pick<SupabaseAccountInviter,'issuer'|'invite'|'needsAttention'|'diagnose'>,
     private readonly version: string|null = null) {}
 
-  async execute(token: string,action: OperatorAction,input: unknown, includePackage = false, includeAdministratorName = false, includeWorkMode = false, includeBranding = false): Promise<Result> {
+  async execute(token: string,action: OperatorAction,input: unknown, includePackage = false, includeAdministratorName = false, includeWorkMode = false, includeBranding = false, includeMonthlyUsage = false): Promise<Result> {
     const verified = await this.verifier.verify(token);
     if (verified.status !== 'verified') return {status:'unauthorized'};
     const client = await this.pool.connect();
@@ -42,7 +43,10 @@ export class OperatorCoordinator {
       let result: Result;
       if (action==='session') result={status:verified.aal==='aal2'?'active':'mfa_required',aal:verified.aal};
       else if (!record(input)) return {status:'invalid_request'};
-      else if (action==='overview' && keys(input,[])) result=await query(includeBranding ? 'read_operator_overview_v4()' : includeWorkMode ? 'read_operator_overview_v3()' : includePackage ? 'read_operator_overview_v2()' : 'read_operator_overview_v1()');
+      else if (action==='overview' && keys(input,[])) {
+        const version = includeMonthlyUsage ? 5 : includeBranding ? 4 : includeWorkMode ? 3 : includePackage ? 2 : 1;
+        result = await query(`read_operator_overview_v${version}()`);
+      }
       else if (action==='health' && keys(input,[])) result={...await query('read_operator_health_v1()'),version:this.version};
       else if (action==='audit' && keys(input,['before','limit'],true)) {
         if ((input.before!==undefined && input.before!==null && (typeof input.before!=='string' || !/^[1-9][0-9]{0,17}$/.test(input.before)))

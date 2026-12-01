@@ -73,6 +73,7 @@ it('T127 running overview calls v2 and omits former people; July keeps former ho
   cleanup(); window.history.replaceState(null, '', '/beschaeftigte?monat=2026-07'); render(<App administration={coordinator}/>);
   await screen.findByRole('heading', { name: 'Ehemalige · Zeiten in diesem Monat' });
   expect(screen.getByText('Erika Ehemalig')).toBeVisible();
+  expect(screen.getByText('Dreimonatsdurchschnitt: 2,3')).toBeVisible();
   fireEvent.click(screen.getByRole('tab', { name: 'Zugänge' }));
   await screen.findByRole('table', { name: 'Zugänge' });
   expect(screen.queryByRole('group', { name: 'Zugangsfilter' })).toBeNull();

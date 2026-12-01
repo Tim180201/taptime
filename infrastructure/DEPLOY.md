@@ -28,6 +28,20 @@ Die Veröffentlichungen laufen nacheinander, damit Bau und Aufräumen verschiede
 überschneiden. Actions sind auf vollständige Commit-SHAs festgelegt; Dependabot schlägt wöchentlich
 Aktualisierungen vor. Diese durchlaufen die übliche Prüfung, keine automatische Übernahme.
 
+## Monatliche Nutzung nach Migration 076 (T-156)
+
+Die Betreiberübersicht zeigt unter „Paket und Zugänge“ die Personen mit erfasster Zeit im laufenden und in den
+drei vorangegangenen Monaten. Im Kunden-Web sieht die Verwaltung mit Sicht auf den ganzen Betrieb dieselben Zahlen
+unter „Mitarbeiter“ bei den Zugängen.
+
+Eine Person zählt pro Betrieb und Monat einmal, sobald eine wirksame Zeit mit Beginn in diesem Berliner Kalendermonat
+vorliegt. Laufende und nachgetragene Zeiten zählen in jeder Rolle, auch nach Entzug des Zugangs. Gelöschte Zeiten
+fallen aus der Zählung. Bestand der Betrieb seit Beginn des ältesten angezeigten Monats, erscheint der Durchschnitt
+der drei abgeschlossenen Monate mit einer Nachkommastelle.
+
+Jeder Abruf berechnet die Zahlen neu. Nachträge, Korrekturen und Löschungen können einen früheren Monatswert ändern,
+bis der geplante Monatsabschluss (T-152) ihn festhält.
+
 ## Online / vor Ort nach dem gemeinsamen Deploy (T-148)
 
 Erst einschalten, wenn die wirksamen Mindest-Builds auf iOS und Android die App mit der Auswahl „Online / vor Ort“ verlangen. Manuelle Starts älterer Builds erscheinen als „Nicht angegeben“.

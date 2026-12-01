@@ -27,6 +27,7 @@ export interface ManagedPerson {
   readonly runningTargetDisplayName: string | null;
 }
 export interface OrganizationPackageUsage {
+  readonly monthlyUsage?: import('@taptime/core').MonthlyUsage;
   readonly packageSize: number | null;
   readonly activeAccessCount: number;
 }

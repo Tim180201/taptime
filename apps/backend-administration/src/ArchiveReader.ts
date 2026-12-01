@@ -5,7 +5,7 @@ import { personCursor, readManagedPerson } from './ManagedPeopleReader.js';
 
 const timestamp = (value: Date | string | null): string | null => value === null ? null : new Date(value).toISOString();
 const location = (row: QueryResultRow) => row.location_id === null ? null : { id: row.location_id, name: row.location_name };
-export async function readArchive<K extends ArchiveKind>(client: PoolClient, kind: K, request: ArchiveRequests[K], includeWorkMode = false): Promise<ArchiveReadResult<K>> {
+export async function readArchive<K extends ArchiveKind>(client: PoolClient, kind: K, request: ArchiveRequests[K], includeWorkMode = false, includeMonthlyUsage = false): Promise<ArchiveReadResult<K>> {
   let response: unknown;
   if (kind === 'person_time') {
     const input = request as ArchiveRequests['person_time'];
@@ -32,7 +32,8 @@ export async function readArchive<K extends ArchiveKind>(client: PoolClient, kin
       [input.locationId, people.membershipId, input.search, after?.name ?? null, after?.id ?? null, input.limit + 1])
       : kind === 'targets' ? await client.query('SELECT * FROM taptime_server.read_archive_targets_v1($1,$2,$3,$4,$5,$6)',
         [input.locationId, input.search, after?.name ?? null, after?.id ?? null, after ? (after.rank === 1 ? 'customer' : 'project') : null, input.limit + 1])
-        : await client.query('SELECT *,taptime_server.read_organization_package_v1() AS package_usage FROM taptime_server.read_managed_active_summary_v6($1,$2,$3,$4,$5,$6,$7,$8)',
+        : await client.query(`SELECT *, (SELECT taptime_server.${includeMonthlyUsage ? 'read_organization_package_v2' : 'read_organization_package_v1'}()) AS package_usage
+            FROM taptime_server.read_managed_active_summary_v6($1,$2,$3,$4,$5,$6,$7,$8)`,
           [input.locationId, summary.isRunning, after?.name ?? null, after?.id ?? null, input.limit + 1, summary.fromInclusive, summary.toExclusive, input.search]);
     const first = result.rows[0];
     if (first?.result_status === 'forbidden' || first?.result_status === 'invalid_request') return { status: first.result_status };
@@ -50,6 +51,6 @@ export async function readArchive<K extends ArchiveKind>(client: PoolClient, kin
     }, row => context.cursor({ name: (kind === 'managed_people' ? row.membership_display_name : row.display_name) ?? '',
       id: kind === 'targets' ? row.target_id : row.membership_id, ...(kind === 'targets' ? { rank: row.target_type === 'customer' ? 1 : 2 } : {}) }));
   }
-  if (!isArchiveResponse(kind, response, includeWorkMode)) throw new Error('Invalid archive response');
+  if (!isArchiveResponse(kind, response, includeWorkMode, includeMonthlyUsage)) throw new Error('Invalid archive response');
   return { status: 'succeeded', response: response as ArchiveResponses[K] };
 }

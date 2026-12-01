@@ -1,7 +1,10 @@
+import { isMonthlyUsage } from '@taptime/core';
 import { isManagedPersonTimeRequest, isManagedTimestamp, isManagedUuid, type ManagedPersonTimeRequest } from '@taptime/administration-contract/managed-people';
 import { normalizeTapTimeNameV1 } from '@taptime/administration-contract/names';
 import { isCalendarTimeResponse, type DetailedTimeResponse, type DetailedTimeRecord, type CalendarTimeData } from './index.js';
 import { isSearchCursor, isManagedActiveSummaryV6, parseSearchRequest, type SearchRequests, type SearchResponses, type SearchListRequest } from './search.js';
+
+export const MANAGED_PEOPLE_ACCEPT_V7 = 'application/vnd.taptime.managed-people.v7+json';
 
 export type ArchiveKind = 'people' | 'targets' | 'status' | 'managed_people' | 'person_time';
 export interface ArchiveTargetId { readonly targetType: 'customer' | 'project'; readonly targetId: string }
@@ -38,7 +41,7 @@ export interface ArchiveResponses {
 export type ArchiveReadResult<K extends ArchiveKind> = { readonly status: 'succeeded'; readonly response: ArchiveResponses[K] }
   | { readonly status: 'invalid_request' | 'forbidden' | 'unauthorized' };
 export interface ArchiveReader {
-  queryArchive<K extends ArchiveKind>(kind: K, command: { readonly accessToken: string; readonly includeWorkMode?: boolean; readonly request: ArchiveRequests[K] }): Promise<ArchiveReadResult<K>>;
+  queryArchive<K extends ArchiveKind>(kind: K, command: { readonly accessToken: string; readonly includeWorkMode?: boolean; readonly includeMonthlyUsage?: boolean; readonly request: ArchiveRequests[K] }): Promise<ArchiveReadResult<K>>;
 }
 const object = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const exact = (v: Record<string, unknown>, keys: string[]) => Object.keys(v).length === keys.length && keys.every(k => Object.hasOwn(v, k));
@@ -73,9 +76,14 @@ export function parseArchiveRequest<K extends ArchiveKind>(kind: K, value: unkno
   }
   return { ...value, search } as unknown as ArchiveRequests[K];
 }
-export function isArchiveResponse<K extends ArchiveKind>(kind: K, value: unknown, includeWorkMode = false): value is ArchiveResponses[K] {
+export function isArchiveResponse<K extends ArchiveKind>(kind: K, value: unknown, includeWorkMode = false, includeMonthlyUsage = false): value is ArchiveResponses[K] {
   if (!object(value)) return false;
-  if (kind === 'managed_people') return isManagedActiveSummaryV6(value);
+  if (kind === 'managed_people') {
+    if (!includeMonthlyUsage || value.packageUsage === null) return isManagedActiveSummaryV6(value);
+    if (!object(value.packageUsage)) return false;
+    const {monthlyUsage,...previous} = value.packageUsage;
+    return isMonthlyUsage(monthlyUsage) && isManagedActiveSummaryV6({...value,packageUsage:previous});
+  }
   if (kind === 'person_time') {
     const { canManageTime, ...time } = value;
     return typeof canManageTime === 'boolean' && isCalendarTimeResponse(time, includeWorkMode);

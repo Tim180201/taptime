@@ -47,3 +47,18 @@ describe('archive responses', () => {
     expect(isArchiveResponse('status', { ...response, secret: 'no' })).toBe(false);
   });
 });
+
+it('accepts monthly usage only in the negotiated administrator package, keeping both contracts closed',()=>{
+  const base = {people:[],nextCursor:null,totalCount:0,runningCount:0,serverTime:'2026-12-01T00:00:00.000Z'};
+  const legacy = {activeAccessCount:1,packageSize:null};
+  const monthlyUsage = {months:['2026-12','2026-11','2026-10','2026-09'].map(month=>({month,people:0})),average:null};
+  const check = (packageUsage:unknown, negotiated:boolean) => isArchiveResponse('managed_people',{...base,packageUsage},false,negotiated);
+  expect(check(legacy,false)).toBe(true);
+  expect(check(legacy,true)).toBe(false);
+  expect(check({...legacy,monthlyUsage},true)).toBe(true);
+  expect(check({...legacy,monthlyUsage},false)).toBe(false);
+  expect(check({...legacy,monthlyUsage,employeeIds:[]},true)).toBe(false);
+  expect(check({...legacy,monthlyUsage:[]},true)).toBe(false);
+  expect(check('invalid',true)).toBe(false);
+  expect(check(null,true)).toBe(true);
+});

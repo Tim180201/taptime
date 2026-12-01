@@ -1915,3 +1915,91 @@ it('T055d returns quarantined evidence with only an event receipt to the skip re
     expect(h.skip).toHaveBeenCalledExactlyOnceWith(report);
   } finally { await h.close(); }
 });
+
+it('T156 signals the archive poll that removed an intake receipt, including the last one',async()=>{
+  let archived = false;
+  const h = await archiveHarness(undefined,'synchronized',false,{
+    discoverRecovery:async()=>({contractVersion:1,operation:restoreOperation}),
+    offerEvidence:async command=>intake(command,archived),
+  });
+  const completed = vi.fn();
+  const unsubscribe = h.scheduler.subscribe(()=>{},undefined,completed);
+  try {
+    await h.append(1);
+    await h.scheduler.trigger('runtime_start');
+    expect(await h.database.readRestoreReviews()).toHaveLength(1);
+    await h.scheduler.reconcileArchives(true);
+    expect(completed).toHaveBeenLastCalledWith('archive_receipt_pending');
+    expect(await h.database.hasRestoreReview()).toBe(true);
+    archived = true;
+    await h.scheduler.reconcileArchives(true);
+    expect(await h.database.readRestoreReviews()).toEqual([]);
+    expect(completed).toHaveBeenLastCalledWith('archive_receipt_removed');
+    expect(await h.database.hasRestoreReview()).toBe(false);
+    await h.scheduler.reconcileArchives(true);
+    expect(completed).toHaveBeenLastCalledWith('archive');
+  } finally { unsubscribe(); await h.close(); }
+});
+
+it('T156 does not treat an archived ordinary event receipt as a recovery intake',async()=>{
+  let operation: typeof restoreOperation|null = null, archived = false;
+  const h = await archiveHarness(undefined,'synchronized',false,{
+    discoverRecovery:async()=>({contractVersion:1,operation}),
+    offerEvidence:async ({evidence})=>({status:'synchronized',decision:{status:'time_entry_started',timeEntryId:ids.timeEntry},
+      workEventId:evidence.workEvent.id,receiptId:evidence.receipt.id,deviceSequence:evidence.deviceSequence,
+      idempotentRetry:true,archiveStatus:archived ? 'offsite_archived' : 'archive_pending'}),
+  });
+  const completed = vi.fn();
+  const unsubscribe = h.scheduler.subscribe(()=>{},undefined,completed);
+  try {
+    await h.append(1);
+    h.ingest.mockResolvedValueOnce(evidenceConflict);
+    await h.scheduler.trigger('runtime_start');
+    operation = restoreOperation;
+    await h.scheduler.trigger('session_restored');
+    expect(await h.database.readRestoreDelivery(true)).not.toBeNull();
+    expect(await h.database.hasRestoreReview()).toBe(false);
+    archived = true;
+    await h.scheduler.reconcileArchives(true);
+    expect(await h.database.readRestoreDelivery(true)).toBeNull();
+    expect(completed).toHaveBeenLastCalledWith('archive');
+  } finally { unsubscribe(); await h.close(); }
+});
+
+it('T156 does not inspect local receipts after the archive session has stopped',async()=>{
+  const h = await archiveHarness();
+  const receipts = vi.spyOn(h.database,'hasRestoreReview');
+  const readStarted = Promise.withResolvers<void>(), finish = Promise.withResolvers<never[]>();
+  vi.spyOn(h.database,'readAwaitingArchive').mockImplementationOnce(()=>{
+    readStarted.resolve();
+    return finish.promise;
+  });
+  try {
+    const poll = h.scheduler.reconcileArchives(true);
+    await readStarted.promise;
+    h.scheduler.stop();
+    finish.resolve([]);
+    await poll;
+    expect(receipts).not.toHaveBeenCalled();
+  } finally { await h.close(); }
+});
+
+it('T156 ignores a pending local receipt result after the archive session has stopped',async()=>{
+  const h = await archiveHarness();
+  const completed = vi.fn();
+  const unsubscribe = h.scheduler.subscribe(()=>{},undefined,completed);
+  const readStarted = Promise.withResolvers<void>(), finish = Promise.withResolvers<boolean>();
+  vi.spyOn(h.database,'hasRestoreReview').mockImplementationOnce(()=>{
+    readStarted.resolve();
+    return finish.promise;
+  });
+  try {
+    const poll = h.scheduler.reconcileArchives(true);
+    await readStarted.promise;
+    completed.mockClear();
+    h.scheduler.stop();
+    finish.resolve(true);
+    await poll;
+    expect(completed).not.toHaveBeenCalled();
+  } finally { unsubscribe(); await h.close(); }
+});

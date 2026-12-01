@@ -1024,3 +1024,5 @@ button.warning-action.primary-action { background: var(--color-notice); color: v
     --color-on-action: var(--brand-light-ink);
   }
 }
+
+.monthly-usage { display: flex; flex-wrap: wrap; gap: .25rem .8rem; margin-top: .35rem; }

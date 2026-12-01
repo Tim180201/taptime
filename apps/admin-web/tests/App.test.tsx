@@ -1338,11 +1338,13 @@ it('T102 reports an already assigned customer at its field instead of preparing 
 
 it('T075 administrator sees whole-organization usage and may invite above the package; managers see no hint',async()=>{
   window.history.replaceState(null,'','/beschaeftigte');
-  const summary={serverTime:'2026-10-06T08:00:00.000Z',runningCount:0,totalCount:1,people:[],nextCursor:null,packageUsage:{packageSize:10 as number|null,activeAccessCount:12}};
+  const summary={serverTime:'2026-10-06T08:00:00.000Z',runningCount:0,totalCount:1,people:[],nextCursor:null,packageUsage:{packageSize:10 as number|null,activeAccessCount:12,monthlyUsage:{months:[{month:'2026-10',people:8},{month:'2026-09',people:3},{month:'2026-08',people:2},{month:'2026-07',people:2}],average:2.3}}};
   const state={...readyState,managedPeople:{status:'ready' as const,isRunning:null,value:summary}};
   const capability=new FakeCapability(state);const invite=vi.fn(async()=>({status:'succeeded' as const}));
   await render(<App administration={capability} accountInvitations={{invite}}/>);
   expect(screen.getByText(/12 Zugänge · Paket 10/)).toBeVisible();
+  expect(screen.getByText('Dreimonatsdurchschnitt: 2,3')).toBeVisible();
+  expect(screen.getByText('2026-10: 8')).toBeVisible();
   fireEvent.click(screen.getByRole('button',{name:'+ Mitarbeiter einladen'}));
   expect(screen.getByText(/Mit dieser Einladung wird das Paket von 10 Zugängen überschritten/)).toBeVisible();
   fireEvent.change(screen.getByLabelText('Name',{exact:true}),{target:{value:'Alex'}});
@@ -1352,6 +1354,7 @@ it('T075 administrator sees whole-organization usage and may invite above the pa
   await act(async()=>capability.emit({...state,managedPeople:{...state.managedPeople,value:{...summary,packageUsage:{packageSize:null,activeAccessCount:12}}}}));
   expect(screen.queryByText(/12 Zugänge · Paket/)).toBeNull();
   await act(async()=>capability.emit({...locationReadyState(),managedPeople:state.managedPeople}));
+  expect(screen.queryByText(/Dreimonatsdurchschnitt/)).toBeNull();
   expect(screen.queryByText(/12 Zugänge · Paket/)).toBeNull();
   fireEvent.click(screen.getByRole('tab',{name:'Zugänge'}));fireEvent.click(screen.getByRole('button',{name:'+ Mitarbeiter einladen'}));expect(screen.queryByText(/Mit dieser Einladung wird das Paket/)).toBeNull();
 });

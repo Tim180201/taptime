@@ -1633,6 +1633,11 @@ export class OfflineCaptureDatabase {
     });
   }
 
+  hasRestoreReview(): Promise<boolean> {
+    return this.serialized(async () => (await this.requireReady().getFirstAsync(
+      'SELECT 1 FROM offline_restore_delivery WHERE evidence_id IS NOT NULL LIMIT 1')) !== null);
+  }
+
   readRestoreReviews(): Promise<readonly {workEventId:string;occurredAt:string}[]> {
     return this.serialized(() => this.requireReady().getAllAsync(`SELECT d.work_event_id AS workEventId,
       json_extract(coalesce(q.command_json,k.evidence_json),'$.workEvent.occurredAt') AS occurredAt

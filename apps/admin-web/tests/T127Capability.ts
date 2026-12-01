@@ -55,6 +55,7 @@ export async function createArchiveCapability(role: 'administrator' | 'standortl
       targets: body.targets.map((target: object) => ({ ...target, archived: true })),
     });
     if (path.endsWith('/managed-active-summary')) {
+      const monthly = new Headers(init?.headers).get('accept') === 'application/vnd.taptime.managed-people.v7+json';
       const month = businessDay(Date.parse(body.fromInclusive)).slice(0, 7);
       const people = members.filter(m => m.active).map(m => ({ membershipId: m.id, displayName: m.displayName, role: m.role, location: m.location,
         isRunning: m.id === id.active, runningSince: m.id === id.active ? '2026-10-19T08:00:00.000Z' : null,
@@ -62,7 +63,7 @@ export async function createArchiveCapability(role: 'administrator' | 'standortl
       if (month === '2026-07') people.push(...archivePeople.filter(p => p.lastStartedAt && inScope(p, body.locationId)).map(p => ({
         membershipId: p.membershipId, displayName: p.displayName!, role: p.role, location: p.location!, isRunning: false,
         runningSince: null, runningTargetDisplayName: null, departedAt: p.revokedAt, monthWorkDurationSeconds: 7200 })));
-      return Response.json({ serverTime: asOf, runningCount: 1, totalCount: members.length, packageUsage: role === 'administrator' ? { packageSize: 10, activeAccessCount: members.length } : null,
+      return Response.json({ serverTime: asOf, runningCount: 1, totalCount: members.length, packageUsage: role === 'administrator' ? { packageSize: 10, activeAccessCount: members.length, ...(monthly && {monthlyUsage:{months:[{month:'2026-10',people:8},{month:'2026-09',people:3},{month:'2026-08',people:2},{month:'2026-07',people:2}],average:2.3}}) } : null,
         people: people.filter(p => inScope(p, body.locationId) && (body.isRunning === null || p.isRunning === body.isRunning) && (!body.search || p.displayName.includes(body.search))), nextCursor: null });
     }
     if (path.endsWith('/managed-person-time')) {

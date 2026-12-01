@@ -1,3 +1,4 @@
+import { MonthlyUsageFigures } from '../../../../shared/MonthlyUsageFigures';
 import { PersonnelNumberChange } from './PayrollFields';
 import {MembershipNameChange} from './MembershipNameChange';
 import {MonthSwitch} from '../MonthSwitch';
@@ -84,6 +85,7 @@ export default function EmployeesView({ state, administration, accountInvitation
     }} />;
   return <><PageHeader organization={state.projection.organization.name} title="Mitarbeiter"
     subtitle={packageUsage ? <><span>{packageUsage.activeAccessCount} Zugänge{packageUsage.packageSize === null ? '' : ` · Paket ${packageUsage.packageSize}`}</span>
+      {packageUsage.monthlyUsage && <MonthlyUsageFigures usage={packageUsage.monthlyUsage} />}
       {packageUsage.packageSize !== null && packageUsage.activeAccessCount > packageUsage.packageSize
         ? <span className="access-notice">Paket überschritten, alle Zugänge bleiben nutzbar</span> : null}</> : 'Mitarbeiter und Zugänge in Ihrem Bereich.'}
     actions={<>{tab === 'zeiten' ? <MonthSwitch value={month} {...monthRange()} onChange={changeMonth}/> : null}{state.role === 'administrator' ? invitation : null}</>}
