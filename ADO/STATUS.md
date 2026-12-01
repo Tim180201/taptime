@@ -14,11 +14,11 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 - **Apps:** iPhone aus `62266b4` (Build 14, iOS 26.5), Android aus `5ba70b8`. Geräteprüfung PO 10.11. bestanden:
   Initialen auf dem Sperrbildschirm; iPhone-Knöpfe wirken nach Face ID, auch bei geschlossener App (D-161); „Meine
   Zeiten“ am iPhone sofort, am Android 0,85–1,5 s. Lokales Schema 8: keine ältere App darüber installieren.
-- **Aufgabe:** T-144, T-055a bis d, T-148a/b, T-149a/b und T-147a sind auf main (Migrationen 069 bis 074, lokales
-  Schema 11 in der App), zuletzt `13f5772`. Jetzt T-147b (eigene Zeiten ändern in der App; Brief in TASK). Der
-  gemeinsame Deploy kommt danach (D-166); die Messung zu T-144 vorher und nachher macht der PO.
-- **Ablauf:** Seit dem 30.11. läuft jede Umsetzung über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #11 ohne
-  roten Lauf auf `main`. Ein CI-Lauf verbraucht 49 Minuten Kontingent. Der TL prüft nach Risiko und baut die CI nur
+- **Aufgabe:** T-144, T-055a bis d, T-148a/b, T-149a/b und T-147a/b sind auf main (Migrationen 069 bis 074, lokales
+  Schema 11 in der App), zuletzt `7c92580`. Jetzt T-154 (Brief in TASK), danach T-156 und T-146, dann der gemeinsame
+  Deploy, sobald der PO am Mac ist (D-175); die Messung zu T-144 vorher und nachher macht der PO.
+- **Ablauf:** Seit dem 30.11. läuft jede Umsetzung über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #12 mit
+  grüner CI auf `main`. Ein CI-Lauf verbraucht 49 Minuten Kontingent. Der TL prüft nach Risiko und baut die CI nur
   noch vor einem Deploy ganz nach (D-171). Der technische Schutz von `main` folgt mit T-155.
 - **CI:** läuft seit dem 29.11. fest auf `ubuntu-24.04`, wie der Server. `ubuntu-latest` ist jetzt Ubuntu 26.04; dessen
   `timeout` bricht die Frist der Retention (T-153, BEKANNTE).
@@ -28,8 +28,8 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Weg zum Pilot
 
-T-147b (eigene Zeiten in der App, D-163, D-172) → voller CI-Nachbau, dann ein Deploy mit T-144, T-055,
-T-148, T-149 und T-147, danach die App-Builds (Reihenfolge in DEPLOY.md) → T-150 (strenge Zuordnung) → T-151
+T-154, T-156 und T-146 (D-175) → voller CI-Nachbau, dann ein Deploy mit T-144, T-055, T-148, T-149, T-147,
+T-154 und T-156, danach die App-Builds (Reihenfolge in DEPLOY.md) → T-150 (strenge Zuordnung) → T-151
 (Gruppenstunden, Entwurf zuerst) → T-152 (Monatsabschluss) → T-123b (Lohnformat) → T-146 und restliche Geräteabnahme →
 Pilot (D-152). Ziel des TL: 1. März 2027, Start an einem Monatsersten.
 
@@ -68,7 +68,8 @@ Einzelheiten zu früheren Abnahmen in der früheren Fassung (Link oben).
 
 ## Beobachten
 
-- GHCR-Aufräumen brach am 14.10. einmal mit `unexpected end of JSON input` ab. Kein manuelles Löschen, kein Neustart.
+- GHCR-Aufräumen brach am 14.10. ab (`unexpected end of JSON input`) und am 01.12. (HTTP 502; Image-Lauf zu
+  `7c92580` rot, Images veröffentlicht und geprüft). Kein manuelles Löschen, kein Neustart; der nächste Lauf räumt nach.
 - Fehlt zu einem laufenden Eintrag die Zusatzprojektion (043), scheitert das Lesen der eigenen Zeiten (T-103). Bei
   wiederhergestellten Einträgen prüfen.
 - Android 16 hebt laufende Benachrichtigungen als „Live Update“ hervor. Android 17 meldet Tags mit Web-Adresse (D-037).

@@ -4,6 +4,9 @@ Hierher gehören die nicht blockierenden Befunde aus Reviews und Tests (AGENTS 5
 Klammern, Einzelheiten in Git. Erledigte Zeilen werden entfernt, nicht durchgestrichen. Keine Seitengrenze, aber nichts
 als diese Liste. Einordnung in die Analyse-Pakete mit B16. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
 
+- **T-147b, TL-Review (P3):** Tippt der Administrator in der Personenansicht das Datum einer eigenen Zeit, kann das Grundfeld kurz erscheinen und wieder verschwinden (Vergleich des halb getippten Monats). Nur Anzeige.
+- **T-147b, TL-Review (P3):** Ein beim Ändern gewähltes Ziel lässt sich im Formular der App nicht wieder abwählen; man wählt das alte Ziel oder bricht ab.
+- **T-147b, TL-Review (P3):** Antwortet der Server beim Löschen mit `reason_required`, nennt die App „1 bis 500 Zeichen“, obwohl ein Grund aus der Auswahl fehlt. Im normalen Ablauf verhindert die Pflichtauswahl den Fall.
 - **T-147a, PO und TL-Review (P2):** „Selbst geändert“ zeigt nicht, was eine Leitung über einen Prüffall oder eine Wiederaufnahme an eigenen Zeiten ändert (D-174). Der Ausschluss der Wiederaufnahmen in `read_self_time_changes_v1` hat keinen Test. Mit T-152 entscheiden.
 - **T-147a, TL-Review (P3):** Das Audit-Ereignis einer Korrektur enthält nur die Zeiten, nicht Ziel und Arbeitsmodus. Revision und Liste enthalten beides.
 - **T-147a, TL-Review (P3):** `time_edit_now_v1()` ist eine Test-Naht im Produktionsschema. Nur der Eigentümer darf sie ausführen, keine Laufzeitrolle kann sie ersetzen; mit dem nächsten Rückbau prüfen, ob sie in die Tests wandern kann.

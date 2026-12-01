@@ -2254,3 +2254,11 @@ T-147a; der TL hat den Schnitt im Review angenommen und hier am 01.12. festgehal
 entscheidet der PO, am ehesten mit dem Monatsabschluss (T-152).
 **Warum:** Die Liste zeigt, was ohne Grund und ohne Freigabe geändert wird. Eine Prüfentscheidung hat einen Grund und
 einen eigenen Ablauf. Der Weg steht nur der Leitung offen, und die Zeitbox von T-147a war erreicht.
+
+## D-175 · T-154, T-156 und T-146 kommen vor den gemeinsamen Deploy · 01.12.2026 · Tim (PO)
+Ändert D-166: Der gemeinsame Deploy wandert hinter T-154, T-156 und T-146. Er liefert dann T-144, T-055, T-148, T-149,
+T-147, T-154 und T-156 aus, mit einem App-Build für alles; T-146 ändert nur Tests. Die Reihenfolge Server, Apps,
+Mindest-Builds aus DEPLOY.md bleibt. Den vollen CI-Nachbau (D-171) macht der TL unmittelbar vor dem Deploy.
+**Warum:** Der PO ist weiter nicht am Mac. T-154 hat einen App-Teil; im selben Build spart das einen Build und eine
+Geräteabnahme. Preis: Das Paket wird größer, eine Ursache beim Deploy ist schwerer einzugrenzen, und bis dahin kann der
+harmlose WAL-Fehlalarm aus T-144 erneut auftreten.

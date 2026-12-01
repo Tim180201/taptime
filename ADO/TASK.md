@@ -1,73 +1,67 @@
 # Aktuelle Aufgabe
 
-> **Stand 01.12.2026:** T-147a ist auf main (`13f5772`, Pull Request #11). Jetzt T-147b. Danach ein Deploy und die
-> App-Builds (D-166).
+> **Stand 01.12.2026:** T-147b ist auf main (`7c92580`, Pull Request #12). Jetzt T-154, danach T-156 und T-146, dann
+> der gemeinsame Deploy (D-175).
 
-## T-147b · Eigene Zeiten ändern: App (D-163, D-172, D-173)
+## T-154 · Hinweis bis zum Prüfabschluss nach einer Wiederherstellung (D-162)
 
-**Für:** Development (Astra, Extra High) · **Risiko:** mittel. Die App zeigt und sendet nur; jede Grenze prüft der
-Server seit T-147a · **Zeitbox:** zwei Sitzungen. Reißt sie, entfällt zuerst die Zielwahl beim Ändern (AGENTS 3).
+**Für:** Development (Astra, Extra High) · **Risiko:** mittel. Ein neuer Leseweg für eigene personenbezogene Daten ·
+**Zeitbox:** zwei Sitzungen. Reißt sie, entfällt zuerst die Gesamtzahl (Punkt 2) und wird gemeldet (AGENTS 3).
 
-**Grundlage:** D-163, D-172, D-173, D-131, D-134. Vorbild ist das Web aus T-147a
-(`apps/admin-web/src/TimeEditingControls.tsx`, `TimeVoidControls.tsx`). Heute in `apps/mobile/src/timeEditing/`:
-„Ändern“ sehen nur Administrator und Standortleitung. Nachtragen und Löschen eigener Zeiten gehen in jedem geladenen
-Monat. Die Korrektur sendet v1 oder v2 und kennt die Antworten `outside_window`, `overlap` und `review_open` nicht.
+**Grundlage:** D-162 und die Zeile zu T-055d in BEKANNTE. Heute zeigt die App „Wird nach Wiederherstellung geprüft“
+nur aus ihren lokalen Belegen (`readRestoreReviews`, Tabelle `offline_restore_delivery`). Ist die Eingangsquittung
+extern archiviert und die Kopie am Handy gelöscht, verschwindet der Hinweis, obwohl der Fall im Web noch offen ist
+und der Server neue Erfassungen der Person weiter in die Prüfung legt (`has_open_restore_recovery_v1`, 071).
 
 ### Umfang
 
-1. **Laufender Monat:** „Heute“ ist in „Meine Zeiten“ der Stand des Servers (`windowEndedAt` der eigenen Zeiten), in
-   der Ansicht einer Person unter „Mitarbeiter“ die Uhr des Geräts, beides in Europe/Berlin, wie im Web. Maßgeblich
-   ist der Beginn des Eintrags. Die App blendet nur aus; es entscheidet der Server.
-2. **„Ändern“ an eigenen abgeschlossenen Zeiten des laufenden Monats, in jeder Rolle,** in „Meine Zeiten“ und an der
-   eigenen Person unter „Mitarbeiter“. Felder: Beginn, Ende, online oder vor Ort (wenn eingeschaltet), Kunde oder
-   Projekt mit der Suche des Nachtragens. Ohne neue Wahl bleibt das Ziel; das Formular zeigt das bisherige oder das
-   gewählte. Kein Feld für den Grund, auch nicht beim Wechsel von online und vor Ort. Mit Ziel sendet die App
-   `/v3/administration/time-records/correct` (`validateTimeRecordCorrectionRequestV3`), sonst wie heute v1 oder v2.
-3. **Nachtragen und Löschen eigener Zeiten nur im laufenden Monat.** An Tagen früherer Monate fehlt „Zeit hinzufügen“.
-   An eigenen älteren Zeiten steht statt „Ändern“ und „Zeiteintrag löschen“: „Zeiten aus früheren Monaten ändert die
-   Verwaltung.“ Ein Datum außerhalb des laufenden Monats meldet das Formular am Feld. Bei eigenen Zeiten zählt nur
-   der Monat, nicht der Verwaltungsbereich der Standortleitung.
-4. **Administrator, eigene ältere Zeiten:** nur an der eigenen Person unter „Mitarbeiter“. Grund ist Pflicht beim
-   Nachtragen und Ändern, beim Löschen die Auswahl eines Grunds. Die Standortleitung hat auch dort keine Knöpfe.
-5. **Fremde Zeiten bleiben wie heute (D-134, D-173):** Standortleitung mit Grund, Administrator ohne, Wechsel von
-   online und vor Ort mit Grund, keine Zielwahl beim Ändern.
-6. **Antworten des Servers:** `outside_window`, `overlap`, `review_open` und `reason_required` zeigen beim Ändern,
-   Nachtragen und Löschen ihren eigenen Text, nicht „konnte nicht bestätigt werden“. Neuer Text für `outside_window`:
-   „Das geht nur für Zeiten im laufenden Monat. Ältere Zeiten ändert die Verwaltung.“ Jeder Text der App, der den
-   Vormonat verspricht, wird angepasst; den Hinweis zu nicht übertragenen Belegen in „Meine Zeiten“ dabei prüfen.
-7. **Nachzug aus T-147a (nur ein Test):** Wechselt die Sitzung in `unauthenticated` oder `enrollment_only`, löscht
-   `MobileSessionCoordinator.setState` die Marke (`void this.branding?.signOut()`). Dafür fehlt ein Test. Der Test
-   aus T-147a deckt nur die Abmeldung durch den Anbieter.
-8. **`infrastructure/DEPLOY.md`:** den Abschnitt zu T-147a um die App ergänzen, mit den Schritten der Geräteprüfung
-   für den PO. Die App braucht den Server aus T-147a (Reihenfolge Server, dann Apps).
+1. **Lesefunktion (Migration 075):** die offenen Wiederaufnahme-Fälle der angemeldeten Person, also Belege in
+   `restore_recovery_evidence` ohne Zeile in `restore_recovery_resolutions`, gebunden an Betrieb, Person und Zugang
+   wie in `has_open_restore_recovery_v1`. Aufruf nur mit der Rolle `taptime_identity_resolver`, nur für einen nicht
+   entzogenen Zugang in einem aktiven Betrieb, nach dem Muster von `read_latest_restore_recovery_v1` (069). Keine
+   Laufzeitrolle liest die Tabellen direkt.
+2. **Antwort:** je Fall die Kennung der Erfassung (`claimed_work_event_id`) und ihr Zeitpunkt (`occurredAt` aus dem
+   Beleg), älteste zuerst, höchstens 50, dazu die Gesamtzahl. Kein Ziel, kein Name, kein Grund.
+3. **Route:** ein eigener Leseweg `GET /v1/restore-recovery/reviews` mit der Sitzung wie bei
+   `GET /v1/restore-recovery`, mit `Cache-Control: no-store`. `GET /v1/restore-recovery` und alle anderen Verträge
+   bleiben byte-gleich.
+4. **App:** Der Hinweis zeigt lokale Belege und Fälle vom Server zusammen, jede Erfassung einmal (gleiche
+   `workEventId`). Die App liest den neuen Weg nach dem Start mit Netz und nach jedem Synchronisationslauf. Der
+   Hinweis bleibt, solange der Server den Fall nennt, und verschwindet spätestens mit dem nächsten Lauf nach dem
+   Abschluss im Web. Bei mehr als 50 Fällen steht darunter, wie viele weitere offen sind.
+5. **Unabhängig vom Erfassen:** Scheitert der Leseweg (kein Netz, 404 nach einem Rollback, 5xx, unlesbare Antwort),
+   bleiben Erfassen und Übertragen unberührt. Die App zeigt dann die lokalen Belege und den letzten Stand dieser
+   Sitzung. Aus diesem Weg entsteht nie „Bitte App aktualisieren“.
+6. **Bindung an die Person:** Der Stand vom Server liegt nur im Arbeitsspeicher, gebunden an Betrieb, Person und
+   Zugang. Abmelden, Kontowechsel und erzwungene Abmeldung leeren ihn. Kein lokales Schema.
+7. **`infrastructure/DEPLOY.md`:** bei T-055d zwei Sätze ergänzen. Eine Geräteprüfung gibt es nicht, weil sie eine
+   Wiederherstellung bräuchte; der Nachweis sind die Tests.
 
 ### Tests und Nachweis
 
-- **Sichtbarkeit** für Mitarbeiter, Standortleitung (mit und ohne Bereich) und Administrator an eigenen Zeiten:
-  laufender Monat mit „Ändern“ und „Zeiteintrag löschen“, Vormonat mit dem Hinweis und ohne Knöpfe, „Zeit hinzufügen“
-  nur an Tagen des laufenden Monats. Dazu der Monatswechsel: letzter Tag des Vormonats, erster Tag des laufenden.
-- **Ändern eigener Zeit:** v3 mit dem gewählten Ziel, ohne Wahl v1 oder v2, `reason: null` auch beim Wechsel von
-  online und vor Ort. Eingaben bleiben nach einer Ablehnung; die Wiederholung nutzt dasselbe Kommando.
-- **Administrator an eigener älterer Zeit** unter „Mitarbeiter“: Pflichtgrund, beim Löschen Pflichtauswahl.
-  **Fremde Zeiten:** Die bestehenden Tests bleiben unverändert grün.
-- **Antworten:** je ein Test für `outside_window`, `overlap`, `review_open` und `reason_required` am Weg des Änderns
-  (HTTP 422 mit `error.code`) und für den neuen Text.
-- **Schwächungsprobe (AGENTS 4):** Die Liste entsteht aus dem Diff: jede neue Bedingung, die einen Knopf ausblendet,
-  ein Feld zur Pflicht macht oder den Weg (v1, v2, v3) wählt. Dazu Punkt 7.
-- **Abnahme:** Die drei Tests zu LK-10 liegen in `apps/mobile/tests/time-editing/T066Controls.test.ts` und behalten
-  ihren Namen. Ändert sich ihr Inhalt, steht das im Bericht. Neue Tests nennt der Bericht mit Namen.
+- **Server:** Ein offener eigener Fall erscheint, ein geschlossener nicht. Fälle einer anderen Person und eines
+  anderen Betriebs erscheinen nicht. Eine gefälschte Kombination aus Betrieb, Person und Zugang liest nichts, ebenso
+  ein entzogener Zugang und ein pausierter Betrieb. Ohne die Rolle kein Aufruf; Laufzeitrollen lesen die Tabellen
+  nicht direkt. Grenze 50 mit Gesamtzahl, Reihenfolge.
+- **HTTP:** ohne Sitzung 401; die Antwort hat genau die vereinbarten Schlüssel; `GET /v1/restore-recovery` antwortet
+  unverändert.
+- **App:** lokale Kopie gelöscht und Fall offen: Hinweis bleibt. Fall geschlossen: Hinweis weg nach dem nächsten
+  Lauf. Dieselbe Erfassung lokal und vom Server: eine Zeile. Abmelden und Kontowechsel leeren den Stand. 404, 5xx
+  und fehlendes Netz lassen Erfassen und Übertragen unberührt.
+- **Schwächungsprobe (AGENTS 4),** Liste aus dem Diff: jede Bedingung der Lesefunktion einzeln, das Recht (`GRANT`),
+  die Bindung an die Person in der App, die Unabhängigkeit vom Erfassen.
 - **Rot zuerst.** Volle CI auf dem Pull Request, unabhängiges Review (AGENTS 4), die Ausgabe von `gh pr checks` in
-  `.t147b-review/`. **Bericht:** `.t147b-review/bericht.md` nach AGENTS 8, mit Quelle zu jeder Entscheidung.
+  `.t154-review/`. **Bericht:** `.t154-review/bericht.md` nach AGENTS 8, mit Quelle zu jeder Entscheidung.
 
 ### Ablauf (AGENTS 7)
 
-Zweig `task/t147b` vom aktuellen `main`, Commits dort, Pull Request gegen `main`. Die Meldung an den TL nennt Zweig,
+Zweig `task/t154` vom aktuellen `main`, Commits dort, Pull Request gegen `main`. Die Meldung an den TL nennt Zweig,
 Commit-SHA, Pull Request und den CI-Lauf zu genau diesem Commit. Kein Merge vor `APPROVED`.
 
 ### Grenzen
 
-- Nur `apps/mobile` und `infrastructure/DEPLOY.md`. Kein Server, keine Migration, nichts in `packages/`, kein Web,
-  kein lokales Schema, keine neue Abhängigkeit, nichts unter `ADO/`. Fehlt am Server etwas: melden statt erweitern.
+- Kein neuer Schreibweg. Keine Änderung an Erfassen, Übertragen, Sperrbildschirm, Web und Mindest-Builds. Kein
+  lokales Schema, keine neue Abhängigkeit, nichts unter `ADO/`. Fehlt etwas: melden statt erweitern.
 - Kein Deploy, kein Server, kein Supabase, kein EAS-Build, keine GHCR-Paketaktion, kein manueller Workflow-Start,
   keine Image-Pulls, nichts installieren.
 - `acceptance.yml`, `.dossier/`, `junit-*.xml` und `Claude outputs/` gehören dem PO: nicht ändern, nicht committen,
