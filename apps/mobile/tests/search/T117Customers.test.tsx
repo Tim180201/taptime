@@ -77,7 +77,7 @@ it('app: adding own time loads its own bounded target list when opened',async()=
   const {AddTimeControl,TimeEditingContext}=await import('../../src/timeEditing/TimeEditingControls');
   const querySearch=vi.fn(async(_kind:string,request:any)=>({status:'ready',value:{targets:request.assignedOnly?[]:[{targetType:'customer',targetId:id(9),displayName:'Suchkunde',assignedToMe:false}],nextCursor:request.assignedOnly?null:'more'}}));
   const context={role:'employee',membershipId:id(1),targets:[],online:true,busy:false,capability:{querySearch,save:vi.fn(),getState:()=>({online:true,busy:false}),subscribe:()=>()=>{}}};
-  render(<TimeEditingContext.Provider value={context as any}><AddTimeControl day="2026-10-13" onSaved={async()=>{}}/></TimeEditingContext.Provider>);
+  render(<TimeEditingContext.Provider value={context as any}><AddTimeControl currentMonth="2026-10" day="2026-10-13" onSaved={async()=>{}}/></TimeEditingContext.Provider>);
   expect(querySearch).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Zeit hinzufügen'}));await flush();
   expect(querySearch).toHaveBeenCalledTimes(2);expect(querySearch).toHaveBeenCalledWith('work_targets',{cursor:null,search:null});
   expect(screen.getByLabelText('Suchen')).toBeInTheDocument();expect(screen.getByText('Suchkunde')).toBeInTheDocument();
@@ -176,7 +176,7 @@ it.each(['setup_tags','setup_customers','work_targets','backfill_targets'])
  }else{
   const {AddTimeControl,TimeEditingContext}=await import('../../src/timeEditing/TimeEditingControls');
   const context={role:'administrator',membershipId:id(1),online:true,busy:false,targets:[],capability:{querySearch,save:vi.fn(),getState:()=>({online:true,busy:false}),subscribe:()=>()=>{}}};
-  render(<TimeEditingContext.Provider value={context as any}><AddTimeControl targetMembershipId={kind==='backfill_targets'?id(99):id(1)} day="2026-10-13" onSaved={async()=>{}}/></TimeEditingContext.Provider>);
+  render(<TimeEditingContext.Provider value={context as any}><AddTimeControl currentMonth="2026-10" targetMembershipId={kind==='backfill_targets'?id(99):id(1)} day="2026-10-13" onSaved={async()=>{}}/></TimeEditingContext.Provider>);
   expect(read).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Zeit hinzufügen'}));
  }
  await flush();expect(read).toHaveBeenCalledTimes(1);expect(screen.getByText('Alpha')).toBeInTheDocument();

@@ -19,7 +19,10 @@ export function PersonTimeScreen({person,value,onBack,onRefresh,busy=false,faile
   const [resending,setResending]=useState(false);
   const [resendNotice,setResendNotice]=useState<string|null>(null);
   const editing = useContext(TimeEditingContext);
-  return <TimeEditingContext.Provider value={value?.canManageTime === false ? null : editing}><Screen title={person.displayName}>
+  const personEditing = value?.canManageTime === false
+    ? editing?.membershipId === person.membershipId ? {...editing,managementScope:null} : null
+    : editing;
+  return <TimeEditingContext.Provider value={personEditing}><Screen title={person.displayName}>
     <View style={{gap:16}}><SubviewBack label="Mitarbeiter" onBack={onBack} />
       <Card><View style={{flexDirection:'row',gap:8,alignItems:'center'}}><LineIcon name="person" /><Text accessibilityRole="header" style={{fontSize:22,lineHeight:28,fontWeight:'800',flex:1}}>{person.displayName}</Text></View>
         <Text>{roleName(person.role)}{person.location ? ` · ${person.location.name}` : ''}</Text>

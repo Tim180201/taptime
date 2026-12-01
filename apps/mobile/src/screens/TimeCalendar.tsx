@@ -23,6 +23,7 @@ export function TimeCalendar({value: ownTime,onRefresh,onMonthChange,targetMembe
   const [selected,setSelected]=useState(()=>businessDay(Date.parse(ownTime.windowEndedAt)-1));
   const [month,setMonth]=useState(()=>selected.slice(0,7));
   const today = businessDay(Date.parse(ownTime.windowEndedAt)-1);
+  const currentMonth = businessDay(targetMembershipId === undefined ? ownTime.windowEndedAt : Date.now()).slice(0,7);
   const thisWeek = weekStart(today);
   const summarizeRange = useMemo(() => indexCalendarDays(ownTime), [ownTime]);
   const monthSummary = monthTimeSummary(ownTime,month);
@@ -67,7 +68,7 @@ export function TimeCalendar({value: ownTime,onRefresh,onMonthChange,targetMembe
     <Text onLayout={event => { dayHeadingY.current = event.nativeEvent.layout.y; }} style={styles.monthTitle}>{new Intl.DateTimeFormat('de-DE', { timeZone: BUSINESS_TIME_ZONE,
       weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${selected}T12:00:00Z`))}</Text>
     <Text style={styles.muted}>{daily.complete ? `${formatDuration(daily.milliseconds)} Arbeitszeit · ${formatDuration(daily.breakMilliseconds)} Pause` : 'Zeitraum nicht vollständig geladen'}</Text>
-    <AddTimeControl day={selected} targetMembershipId={targetMembershipId} onSaved={onRefresh} />
+    <AddTimeControl currentMonth={currentMonth} day={selected} targetMembershipId={targetMembershipId} onSaved={onRefresh} />
     {records.map((record) => {
       const sections = recordDaySectionLabels(record, selected);
       const origin = record.details ? ({nfc:'gescannt',manual:'manuell erfasst',backfilled:'nachgetragen',recovered:'wiederhergestellt'} as const)[record.details.origin] : provenance(record);
@@ -82,7 +83,7 @@ export function TimeCalendar({value: ownTime,onRefresh,onMonthChange,targetMembe
       <Text style={styles.duration}>{formatDuration(recordDaySummary(record,selected).milliseconds)}</Text>
       </>}
       <WorkModeText record={record}/>
-      <TimeRecordControls record={record} targetMembershipId={targetMembershipId} onSaved={onRefresh} />
+      <TimeRecordControls currentMonth={currentMonth} record={record} targetMembershipId={targetMembershipId} onSaved={onRefresh} />
     </Card>; })}
     <VoidedTimeRows day={selected} value={ownTime} targetMembershipId={targetMembershipId}/>
     {records.length === 0 ? <Card><Text>{daily.complete ? 'Für diesen Tag zählt keine Arbeitszeit.'

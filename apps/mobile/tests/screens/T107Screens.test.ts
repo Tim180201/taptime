@@ -92,3 +92,19 @@ it('does not start a manual action while the NFC operation is in progress',()=>{
  fireEvent.click(screen.getByRole('button',{name:'Zeit beenden'}));
  expect(work.stopActiveTime).not.toHaveBeenCalled();
 });
+
+it.each([['owner',false],['owner',true],['other',true]] as const)('T147b person access with no management authority uses ownership for %s (scope %s)',async (who,scoped)=>{
+ const {PersonTimeScreen}=await import('../../src/screens/PersonTimeScreen');
+ const {TimeEditingContext}=await import('../../src/timeEditing/TimeEditingControls');
+ const clock=vi.spyOn(Date,'now').mockReturnValue(Date.parse('2026-10-04T14:00:00Z'));
+ const entry={...active,status:'stopped' as const,stoppedAt:'2026-10-04T07:00:00.000Z',
+   details:{origin:'manual' as const,baseRowVersion:1,effectiveRevisionNumber:0,comment:null,changed:false,change:null,overlapsAnotherRecord:false}};
+ const context={membershipId:'owner',role:'standortleitung' as const,managementScope:scoped?{kind:'location' as const,locationId:'location',locationName:'Nord'}:null,targets:[],online:true,busy:false,
+   capability:{save:vi.fn(),subscribe:()=>()=>{},getState:()=>({online:true,busy:false})}};
+ try {
+   render(h(TimeEditingContext.Provider,{value:context},h(PersonTimeScreen,{person:{membershipId:who,displayName:'Testperson',role:'standortleitung',location:null,isRunning:true,runningSince:entry.stoppedAt,runningTargetDisplayName:active.targetDisplayName},
+     value:{...ownTime,windowEndedAt:'2026-10-04T12:00:00.000Z',records:[entry],activeRecord:{...active,timeRecordId:'running',startedAt:entry.stoppedAt,details:entry.details},canManageTime:false},onBack:()=>{},onRefresh:async()=>{}})));
+   for(const name of ['Ändern','Zeit hinzufügen','Zeiteintrag löschen']) expect(!!screen.queryByRole('button',{name})).toBe(who==='owner');
+   expect(screen.queryByRole('button',{name:'Beenden'})).toBeNull();
+ } finally {clock.mockRestore();}
+});

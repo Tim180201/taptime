@@ -1,6 +1,6 @@
 import {DestructiveDialog} from '../design/DestructiveDialog';
 import {useSubviewBack} from '../navigation/SubviewBack';
-import { useRequiredForm, RequiredTextField } from '../design/RequiredField';
+import { useRequiredForm, RequiredField, RequiredTextField } from '../design/RequiredField';
 import {useContext,useEffect,useRef,useState} from 'react';
 import {View} from 'react-native';
 import {dayStart,shiftDay,formatZonedDateTime,hasVisibleText} from '@taptime/core';
@@ -9,7 +9,7 @@ import {TimeEditingContext,timeEditMessages} from './TimeEditingControls';
 import {ActionButton,AppText as Text,Card} from '../design/primitives';
 import { useMobileTokens } from '../design/useMobileTheme';
 
-export function VoidTimeForm({record,onSaved,onClose,triggerY}:{triggerY?:number;record:SafeOwnTimeRecord;onSaved:()=>Promise<void>;onClose:()=>void}) {
+export function VoidTimeForm({record,onSaved,onClose,triggerY,reasonRequired}:{reasonRequired:boolean;triggerY?:number;record:SafeOwnTimeRecord;onSaved:()=>Promise<void>;onClose:()=>void}) {
   const form = useRequiredForm();
   const context=useContext(TimeEditingContext)!;
   const [code,setCode]=useState<VoidReasonCode|null>(null),[text,setText]=useState(''),[error,setError]=useState(''),[saving,setSaving]=useState(false);
@@ -31,9 +31,9 @@ export function VoidTimeForm({record,onSaved,onClose,triggerY}:{triggerY?:number
   };
   return <DestructiveDialog title="Zeiteintrag löschen?" triggerY={triggerY} confirmLabel={saving?'Wird gelöscht …':'Löschen bestätigen'} busy={saving} onConfirm={()=>void save()} onCancel={onClose}>
     <Text>Der Eintrag zählt danach nicht mehr. Er bleibt in der Historie sichtbar. Du kannst das Löschen nicht rückgängig machen.</Text>
-    <View><Text>Grund (freiwillig)</Text>
+    <RequiredField form={form} error={reasonRequired && !code ? 'Bitte wähle einen Grund.' : null}><Text>{reasonRequired?'Grund (Pflicht)':'Grund (freiwillig)'}</Text>
     {Object.entries(VOID_REASONS).map(([value,label])=><ActionButton key={value} title={`${code===value?'✓ ':''}${label}`} tone="quiet" disabled={saving}
-      onPress={()=>setCode(code===value?null:value as VoidReasonCode)}/>)}</View>
+      onPress={()=>setCode(code===value?null:value as VoidReasonCode)}/>)}</RequiredField>
     {code==='other'?<><Text>Kurze Begründung (1 bis 500 Zeichen)</Text><RequiredTextField form={form} error={!hasVisibleText(text) || Array.from(text).length>500 ? "Bitte gib eine Begründung mit 1 bis 500 Zeichen ein." : null} accessibilityLabel="Kurze Begründung" value={text} onChangeText={setText} editable={!saving} multiline/></>:null}
     {error?<Text accessibilityRole="alert">{error}</Text>:null}
     {!context.online?<Text>Löschen geht nur online. Deine Eingaben bleiben erhalten.</Text>:null}

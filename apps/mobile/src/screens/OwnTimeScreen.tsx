@@ -26,7 +26,7 @@ export function OwnTimeScreen({ work, scan,offlineManual,offlineActive }: { read
   }, [state, work]);
   const untransferred=scanState?.untransferred?.length ? <Card>
     {scanState.untransferred.map(entry => <Text key={entry.workEventId}>{entry.displayName} · {new Date(entry.occurredAt).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})} · {entry.reported ? 'Wird von der Verwaltung geprüft' : 'nicht übertragen'}</Text>)}
-    <Text>Prüfe die gespeicherten Zeiten. Fehlende Zeit kannst du über „Zeit hinzufügen“ ergänzen. Der Originalbeleg bleibt erhalten. Nicht gemeldete Belege sperren den Kontowechsel.</Text>
+    <Text>Prüfe die gespeicherten Zeiten. Fehlende Zeit im laufenden Monat kannst du über „Zeit hinzufügen“ ergänzen. Für frühere Monate wende dich an die Verwaltung. Der Originalbeleg bleibt erhalten. Nicht gemeldete Belege sperren den Kontowechsel.</Text>
   </Card> : null;
   if (state.status !== 'ready') return <Screen title="Meine Zeiten"><RestoreReviewNotice reviews={scanState?.restoreReviews}/>{provisional}{untransferred}<Card>
     <Text accessibilityRole={state.status === 'unavailable' ? 'alert' : undefined}>
