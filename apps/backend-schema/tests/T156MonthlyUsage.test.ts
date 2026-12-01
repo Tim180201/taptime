@@ -150,3 +150,30 @@ it('refuses customer reads without the membership role and operator reads withou
   await db.query('SET LOCAL ROLE taptime_platform_operator');
   await expect(db.query('SELECT taptime_server.read_operator_overview_v5()')).rejects.toMatchObject({code:'42501'});
 });
+
+it('counts the new Berlin month during its first hour, including both ends of the four-month window', async () => {
+  await revision(ids.adminA, '2026-02-28T22:59:59Z');
+  await revision(ids.employeeA, '2026-02-28T23:00:00Z');
+  await revision(ids.adminA, '2026-05-31T21:59:59Z');
+  await revision(ids.employeeA2, '2026-05-31T22:00:00Z');
+  await revision(ids.adminA, '2026-06-30T21:59:59Z');
+  await revision(ids.employeeA, '2026-06-30T22:00:00Z');
+  expect(await usage('2026-05-31T22:30:00Z')).toEqual(
+    monthly(['2026-06', '2026-05', '2026-04', '2026-03'], [2, 1, 0, 1], 0.7),
+  );
+});
+
+it('uses each organization’s own founding date for the average in the operator overview', async () => {
+  const old = randomUUID(), young = randomUUID();
+  await db.query(`INSERT INTO taptime_server.organizations(id,name,created_at)
+    VALUES ($1,'Older fixture',now() - interval '1 year'), ($2,'Younger fixture',now())`, [old, young]);
+  await db.query("INSERT INTO taptime_server.platform_operators(issuer,subject) VALUES ('test','t146')");
+  await db.query('SET LOCAL ROLE taptime_platform_operator');
+  await db.query("SELECT taptime_server.read_operator_session_v1('test','t146')");
+  const { rows } = await db.query(`SELECT item->>'organization_id' AS id, item->'monthly_usage' AS usage
+    FROM jsonb_array_elements(taptime_server.read_operator_overview_v5()->'organizations') item`);
+  expect(rows).toEqual(expect.arrayContaining([
+    { id: old, usage: expect.objectContaining({ average: 0 }) },
+    { id: young, usage: expect.objectContaining({ average: null }) },
+  ]));
+});
