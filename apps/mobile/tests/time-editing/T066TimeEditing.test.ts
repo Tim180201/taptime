@@ -112,3 +112,55 @@ it.each([null,'',' \t\u200b'])('T116 optional correction reason %j reaches the a
  await coordinator.save('correct',{timeRecordId:data.targetId,expectedBaseRowVersion:1,expectedRevisionNumber:0,startedAt:data.startedAt,stoppedAt:data.stoppedAt,reason});
  expect(JSON.parse(post.mock.calls[0]![1]).reason).toBe(reason);coordinator.stop();
 });
+
+const correction={timeRecordId:data.targetId,expectedBaseRowVersion:1,expectedRevisionNumber:0,startedAt:data.startedAt,stoppedAt:data.stoppedAt,reason:null};
+const newTarget={targetType:'project',targetId:data.targetMembershipId};
+function correctionClient(code:string,workModeEnabled=true) {
+  const post=vi.fn(async(_url:URL,_body:string)=>({status:'response' as const,statusCode:422,contentType:'application/json',body:JSON.stringify({error:{code}})}));
+  const owner={...snapshot,session:{...snapshot.session,workModeEnabled}};
+  let sequence=0;
+  const coordinator=new TimeEditingCoordinator(new URL('https://example.invalid'),{post},{capture:()=>owner,isCurrent:()=>true,subscribe:()=>()=>{}},
+    ()=>`50000000-0000-4000-8000-${String(++sequence).padStart(12,'0')}`,{get:async()=>true,subscribe:()=>()=>{}});
+  return {coordinator,post};
+}
+it.each([
+  ['time only',{},1], ['mode only',{workMode:'online'},2], ['target',newTarget,3], ['target and mode',{...newTarget,workMode:'online'},3],
+] as const)('T147b routes %s to its contract version and reuses the correction command after rejection',async (_name,extra,version)=>{
+  const {coordinator,post}=correctionClient('reason_required');
+  const input={...correction,...extra};
+  for(let attempt=0;attempt<2;attempt++) expect(await coordinator.save('correct',input)).toEqual({status:'reason_required'});
+  expect(post.mock.calls[0]?.[0].pathname).toBe(`/v${version}/administration/time-records/correct`);
+  expect(JSON.parse(post.mock.calls[0]![1])).toMatchObject(input);
+  expect(post.mock.calls[0]).toEqual(post.mock.calls[1]);
+});
+it('T147b validates the v3 target before posting',async()=>{
+  const {coordinator,post}=correctionClient('outside_window');
+  expect(await coordinator.save('correct',{...correction,...newTarget,targetId:'invalid'})).toEqual({status:'invalid_request'});
+  expect(post).not.toHaveBeenCalled();
+});
+it.each(['outside_window','overlap','review_open','reason_required'])('T147b preserves correction rejection %s from HTTP 422',async code=>{
+  const {coordinator}=correctionClient(code);
+  expect(await coordinator.save('correct',correction)).toEqual({status:code});
+});
+it('T147b the v3 target request respects a disabled work mode switch',async()=>{
+  const {coordinator,post}=correctionClient('reason_required',false);
+  expect(await coordinator.save('correct',{...correction,...newTarget,workMode:'online'})).toEqual({status:'invalid_request'});
+  expect(post).not.toHaveBeenCalled();
+  expect(await coordinator.save('correct',{...correction,...newTarget})).toEqual({status:'reason_required'});
+  expect(post.mock.calls[0]?.[0].pathname).toBe('/v3/administration/time-records/correct');
+});
+it('T147b a backfill with target and mode keeps its v2 route',async()=>{
+  const {coordinator,post}=correctionClient('reason_required');
+  await coordinator.save('backfill',{...data,workMode:'online'});
+  expect(post.mock.calls[0]?.[0].pathname).toBe('/v2/time-records/backfill');
+});
+it('T147b confirms a v3 correction and releases its command after the matching response',async()=>{
+  const {coordinator,post}=correctionClient('overlap');
+  post.mockResolvedValue({status:'response',statusCode:200,contentType:'application/json',body:JSON.stringify({
+    timeRecordId:correction.timeRecordId,startedAt:correction.startedAt,stoppedAt:correction.stoppedAt,
+    revisionNumber:1,idempotentRetry:false,status:'committed',
+  })});
+  const input={...correction,...newTarget};
+  for(let save=0;save<2;save++) expect(await coordinator.save('correct',input)).toMatchObject({status:'committed'});
+  expect(JSON.parse(post.mock.calls[0]![1]).commandId).not.toBe(JSON.parse(post.mock.calls[1]![1]).commandId);
+});

@@ -29,12 +29,12 @@ const record:SafeOwnTimeRecord={timeRecordId:id,source:'recovered',targetType:'c
 let root:Root,container:HTMLDivElement;
 const save=vi.fn(async()=>({status:'committed' as const,timeRecordId:id,idempotentRetry:false}));
 const refresh=vi.fn(async()=>{});
-beforeEach(()=>{vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);container=document.createElement('div');document.body.appendChild(container);root=createRoot(container);save.mockClear();refresh.mockClear();});
-afterEach(async()=>{await act(async()=>root.unmount());container.remove();vi.unstubAllGlobals();});
-async function render(role:'employee'|'administrator'|'standortleitung',online=true,entry=record,targetMembershipId=role==='employee'?id:'10000000-0000-4000-8000-000000000002', scoped=true) {
+beforeEach(()=>{vi.spyOn(Date,'now').mockReturnValue(Date.parse('2026-09-24T12:00:00Z'));vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);container=document.createElement('div');document.body.appendChild(container);root=createRoot(container);save.mockClear();refresh.mockClear();});
+afterEach(async()=>{await act(async()=>root.unmount());container.remove();vi.unstubAllGlobals();vi.restoreAllMocks();});
+async function render(role:'employee'|'administrator'|'standortleitung',online=true,entry=record,targetMembershipId:string|null=role==='employee'?null:'10000000-0000-4000-8000-000000000002', scoped=true, windowEndedAt='2026-09-21T12:00:00.000Z', workModeEnabled=false) {
   const state={online,busy:false};
-  await act(async()=>root.render(createElement(TimeEditingContext.Provider,{value:{role,membershipId:id,managementScope:scoped?{kind:'location',locationId:id,locationName:'Eins'}:null,targets:[{targetType:'customer',targetId:id,displayName:'Kunde'}],...state,capability:{querySearch:async(kind:string)=>({status:'ready' as const,value:{targets:kind==='backfill_targets'?[{targetType:'customer' as const,targetId:'20000000-0000-4000-8000-000000000002',displayName:'Zielperson C2'}]:[{targetType:'customer' as const,targetId:id,displayName:'Kunde'}],nextCursor:null}}) as any,save,getState:()=>state,subscribe:()=>()=>{}}}},
-    createElement(TimeCalendar,{value:{activeRecord:entry.status==='started'?entry:null,records:entry.status==='stopped'?[entry]:[],nextCursor:null,windowStartedAt:'2026-08-01T00:00:00.000Z',windowEndedAt:'2026-09-21T12:00:00.000Z'},onRefresh:refresh,targetMembershipId}))));
+  await act(async()=>root.render(createElement(TimeEditingContext.Provider,{value:{role,workModeEnabled,membershipId:id,managementScope:scoped?{kind:'location',locationId:id,locationName:'Eins'}:null,targets:[{targetType:'customer',targetId:id,displayName:'Kunde'}],...state,capability:{querySearch:async(kind,request)=>({status:'ready' as const,value:{targets:'search' in request && request.search==='Ohne Treffer'?[]:kind==='backfill_targets'?[{targetType:'customer' as const,targetId:'20000000-0000-4000-8000-000000000002',displayName:'Zielperson C2'}]:[{targetType:'customer' as const,targetId:id,displayName:'Kunde'}],nextCursor:null}}) as any,save,getState:()=>state,subscribe:()=>()=>{}}}},
+    createElement(TimeCalendar,{value:{activeRecord:entry.status==='started'?entry:null,records:entry.status==='stopped'?[entry]:[],nextCursor:null,windowStartedAt:'2026-08-01T00:00:00.000Z',windowEndedAt},onRefresh:refresh,targetMembershipId:targetMembershipId??undefined}))));
 }
 function button(text:string) {return [...container.querySelectorAll('button')].find(b=>b.textContent===text);}
 async function press(text:string) {expect(button(text),text).toBeDefined();await act(async()=>button(text)!.click());}
@@ -46,7 +46,7 @@ async function fill(label:string,value:string) {
 it('shows durable provenance, correction reason, current comment and overlap; employee can save own comment',async()=>{
   await render('employee');
   for(const text of ['nachgetragen','Geändert','Ende berichtigt','Kommentar: Vorhanden','überschneidet sich']) expect(container.textContent).toContain(text);
-  expect(button('Ändern')).toBeUndefined();
+  expect(button('Ändern')).toBeDefined();
   await press('Kommentar schreiben');await fill('Kommentar','Neue Fassung');await press('Speichern');
   expect(save).toHaveBeenCalledWith('comment',{timeRecordId:id,comment:'Neue Fassung'});expect(refresh).toHaveBeenCalled();
 });
@@ -265,4 +265,156 @@ it.each(['employee','administrator','standortleitung'] as const)('T116 %s confir
 it('T116 shows own administrative stop as selbst',async()=>{
  await render('employee',true,{...record,details:{...record.details!,administrationStop:{at:record.startedAt,reason:'Selbst beendet'}}});
  expect(container.textContent).toContain('· selbst');expect(container.textContent).not.toContain('Selbst beendet');
+});
+
+const outsideMonth = 'Das geht nur für Zeiten im laufenden Monat. Ältere Zeiten ändert die Verwaltung.';
+const earlierTime = 'Zeiten aus früheren Monaten ändert die Verwaltung.';
+const septemberStart = {...record, startedAt:'2026-08-31T22:00:00.000Z', stoppedAt:'2026-08-31T23:00:00.000Z'};
+const augustEnd = {...record, startedAt:'2026-08-31T21:30:00.000Z', stoppedAt:'2026-08-31T22:30:00.000Z'};
+
+it.each([
+  ['employee',false], ['standortleitung',false], ['standortleitung',true], ['administrator',true],
+] as const)('T147b own calendar uses the Berlin server month for %s (scope %s)',async (role,scope)=>{
+  vi.spyOn(Date,'now').mockReturnValue(Date.parse('2026-10-02T00:00:00Z'));
+  const check=(allowed:boolean,add:boolean)=>{
+    expect(!!button('Zeit hinzufügen')).toBe(add);
+    expect(!!button('Ändern')).toBe(allowed);
+    expect(!!button('Zeiteintrag löschen')).toBe(allowed);
+    expect(container.textContent?.includes(earlierTime)).toBe(!allowed);
+  };
+  // At Berlin midnight the calendar still displays the last loaded day of August.
+  await render(role,true,augustEnd,null,scope,'2026-08-31T22:00:00.000Z');
+  check(false,false);
+  await act(async()=>container.querySelector<HTMLButtonElement>('[aria-label="Nächster Monat"]')!.click());
+  await render(role,true,augustEnd,null,scope,'2026-08-31T23:30:00.000Z');
+  check(false,true); // This record crosses midnight, but its start belongs to August.
+  await render(role,true,septemberStart,null,scope,'2026-08-31T23:30:00.000Z');
+  check(true,true);
+});
+
+it.each(['backfill','correct'] as const)('T147b own %s rejects a previous-month start at the date field',async kind=>{
+  await render('administrator',true,record,null);
+  await press(kind==='backfill'?'Zeit hinzufügen':'Ändern');
+  if(kind==='backfill') await press('Kunde');
+  const label=kind==='backfill'?'Datum (JJJJ-MM-TT)':'Beginn am (JJJJ-MM-TT)';
+  await fill(label,'2026-08-31');
+  await press('Speichern');
+  expect(container.querySelector(`input[aria-label="${label}"]`)?.parentElement?.textContent).toContain(outsideMonth);
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('T147b own correction keeps the displayed target or sends the selection and retries without a reason',async()=>{
+  await render('employee',true,{...record,targetDisplayName:'Bisheriges Projekt'},null,false,undefined,true);
+  await press('Ändern');
+  expect(button('Speichern')!.parentElement?.textContent).toContain('Bisheriges Projekt');
+  await press('Online');
+  expect(container.querySelector('input[aria-label^="Grund"]')).toBeNull();
+  save.mockResolvedValueOnce({status:'outside_window'} as never);
+  await press('Speichern');
+  expect(save).toHaveBeenLastCalledWith('correct',expect.objectContaining({reason:null,workMode:'online'}));
+  expect(save).toHaveBeenLastCalledWith('correct',expect.not.objectContaining({targetId:expect.anything()}));
+  expect(container.textContent).toContain(outsideMonth);
+  await press('Kunde');
+  await fill('Suchen','Ohne Treffer');
+  await act(async()=>{ await new Promise(resolve=>setTimeout(resolve,350)); });
+  expect(button('Kunde')).toBeUndefined();
+  save.mockResolvedValueOnce({status:'overlap'} as never);
+  await press('Speichern');
+  expect(save).toHaveBeenLastCalledWith('correct',expect.objectContaining({reason:null,targetId:id,targetType:'customer',workMode:'online'}));
+  expect(button('Speichern')!.parentElement?.textContent).toContain('Kunde');
+  await press('Speichern');
+  expect(save.mock.calls.at(-1)).toEqual(save.mock.calls.at(-2));
+});
+
+it.each(['correct','backfill','void'] as const)('T147b older own %s in the person view needs the administrator’s reason',async kind=>{
+  vi.spyOn(Date,'now').mockReturnValue(Date.parse('2026-09-30T22:00:00Z'));
+  await render('administrator',true,record,id);
+  await press(kind==='backfill'?'Zeit hinzufügen':kind==='correct'?'Ändern':'Zeiteintrag löschen');
+  if(kind==='backfill') await press('Kunde');
+  const confirm=kind==='void'?'Löschen bestätigen':'Speichern';
+  await press(confirm);
+  expect(container.textContent).toContain('Pflicht');
+  expect(save).not.toHaveBeenCalled();
+  if(kind==='void') await press('Fehlscan');
+  else await fill('Grund der Änderung (Pflicht)','Berichtigt');
+  await press(confirm);
+  expect(save).toHaveBeenLastCalledWith(kind,expect.objectContaining(kind==='void'?{reasonCode:'misscan'}:{reason:'Berichtigt'}));
+});
+
+it.each(['into','out of'] as const)('T147b administrator moving a start %s the earlier month needs a reason',async direction=>{
+  const startedAt=direction==='into'?septemberStart.startedAt:augustEnd.startedAt;
+  await render('administrator',true,{...septemberStart,startedAt},id,true,'2026-09-01T04:00:00.000Z');
+  await press('Ändern');
+  await fill('Beginn am (JJJJ-MM-TT)',direction==='into'?'2026-08-31':'2026-09-01');
+  await fill('Von (HH:MM)',direction==='into'?'23:45':'00:15');
+  await press('Speichern');
+  expect(save).not.toHaveBeenCalled();
+  await fill('Grund der Änderung (Pflicht)','Beginn berichtigt');
+  await press('Speichern');
+  expect(save).toHaveBeenLastCalledWith('correct',expect.objectContaining({reason:'Beginn berichtigt'}));
+});
+
+it('T147b location manager sees the older own person entry read-only even with management scope',async()=>{
+  vi.spyOn(Date,'now').mockReturnValue(Date.parse('2026-09-30T22:00:00Z'));
+  await render('standortleitung',true,record,id);
+  expect(container.textContent).toContain(earlierTime);
+  for(const label of ['Ändern','Zeiteintrag löschen','Zeit hinzufügen']) expect(button(label)).toBeUndefined();
+});
+
+it('T147b foreign correction keeps its target and requires a reason for a mode change',async()=>{
+  await render('administrator',true,record,undefined,true,undefined,true);
+  await press('Ändern');
+  expect(container.querySelector('input[aria-label="Suchen"]')).toBeNull();
+  await press('Online');
+  await press('Speichern');
+  expect(save).not.toHaveBeenCalled();
+  await fill('Grund der Änderung (Pflicht)','Modus berichtigt');
+  await press('Speichern');
+  expect(save).toHaveBeenCalledWith('correct',expect.objectContaining({reason:'Modus berichtigt',workMode:'online'}));
+});
+
+it.each(['correct','void'] as const)('T147b an open %s form closes when the refreshed server month makes it read-only',async kind=>{
+  await render('employee',true,record,null);
+  await press(kind==='correct'?'Ändern':'Zeiteintrag löschen');
+  const confirm=kind==='correct'?'Speichern':'Löschen bestätigen';
+  expect(button(confirm)).toBeDefined();
+  await render('employee',true,record,null,true,'2026-09-30T22:00:00.000Z');
+  expect(container.textContent).toContain(earlierTime);
+  expect(button(confirm)).toBeUndefined();
+});
+it('T147b the administrator’s own person calendar hides next month’s add action',async()=>{
+  await render('administrator',true,record,id);
+  await act(async()=>container.querySelector<HTMLButtonElement>('[aria-label="Nächster Monat"]')!.click());
+  expect(button('Zeit hinzufügen')).toBeUndefined();
+});
+it.each([
+  ['outside_window',outsideMonth],['overlap','Die Zeit überschneidet sich mit einem anderen Eintrag. Prüfe die Zeiten dieses Tages.'],
+  ['review_open','Wird von der Verwaltung geprüft. Warte bitte auf das Ergebnis.'],['reason_required','Bitte gib einen Grund mit 1 bis 500 Zeichen ein.'],
+] as const)('T147b displays the specific correction message for %s',async (code,message)=>{
+  await render('employee',true,record,null);
+  await press('Ändern');
+  save.mockResolvedValueOnce({status:code} as never);
+  await press('Speichern');
+  expect([...container.querySelectorAll('[role="alert"]')].map(e=>e.textContent)).toContain(message);
+});
+
+it('T147b a completed entry without revision details offers deletion only',async()=>{
+  await render('employee',true,{...record,details:undefined});
+  expect(button('Ändern')).toBeUndefined();
+  expect(button('Zeiteintrag löschen')).toBeDefined();
+});
+it('T147b a backfill still marks a missing target at the picker',async()=>{
+  await render('employee');
+  await press('Zeit hinzufügen');
+  await press('Speichern');
+  expect(container.textContent).toContain('Bitte einen Kunden oder ein Projekt wählen.');
+  expect(save).not.toHaveBeenCalled();
+});
+it('T147b older own running time keeps its stop hint and comment without a target picker',async()=>{
+  await render('employee',true,{...record,status:'started',stoppedAt:null},null,true,'2026-09-30T22:00:00.000Z');
+  expect(container.textContent).toContain('Läuft noch — erst beenden, dann ändern');
+  expect(container.textContent).not.toContain(earlierTime);
+  await press('Kommentar schreiben');
+  expect(container.querySelector('input[aria-label="Suchen"]')).toBeNull();
+  expect(container.querySelector('input[aria-label^="Grund"]')).toBeNull();
 });

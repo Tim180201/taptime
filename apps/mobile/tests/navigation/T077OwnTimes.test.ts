@@ -42,7 +42,7 @@ const { AppNavigator } = await import('../../src/navigation/AppNavigator');
 const membershipId = '10000000-0000-4000-8000-000000000001';
 const target = { targetType: 'customer' as const, targetId: '20000000-0000-4000-8000-000000000001', displayName: 'Testkunde' };
 const value: MobileOwnTimeQueryResponse = { activeRecord: null, nextCursor: null,
-  windowStartedAt: '2026-08-31T22:00:00.000Z', windowEndedAt: '2026-09-30T22:00:00.000Z', records: [{
+  windowStartedAt: '2026-08-31T22:00:00.000Z', windowEndedAt: '2026-09-30T18:00:00.000Z', records: [{
     timeRecordId: '30000000-0000-4000-8000-000000000001', source: 'canonical', targetType: 'customer', targetDisplayName: target.displayName,
     status: 'stopped', startedAt: '2026-09-30T08:00:00.000Z', stoppedAt: '2026-09-30T09:00:00.000Z', startedVia: 'nfc', stoppedVia: 'nfc',
     details: { origin: 'nfc', baseRowVersion: 2, effectiveRevisionNumber: 1, changed: true, comment: 'Eigene Notiz',
@@ -91,10 +91,11 @@ function harness(role: ProductMembershipRole | 'offline', tags = false) {
 }
 let root: Root, container: HTMLDivElement;
 beforeEach(() => {
+  vi.spyOn(Date,'now').mockReturnValue(Date.parse(value.windowEndedAt));
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
 });
-afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const visible = (node: Element) => !node.closest('[style*="display: none"]');
 const buttons = () => [...container.querySelectorAll('button')].filter(visible);
 const button = (label: string) => buttons().find(node => (node.getAttribute('aria-label') ?? node.textContent) === label);
@@ -273,7 +274,7 @@ describe('T-077 own times through the product navigation', () => {
     expect(selected()).toBe('Meine Zeiten'); expect(writeActions()).toEqual(['Zeit hinzufügen', 'Kommentar schreiben', 'Ändern']);
     await act(async () => h.sessionStore.publish({ status: 'authenticated', session: { ...sessionContext('standortleitung', true), managementScope: null } }));
     expect(selected()).toBe('Meine Zeiten'); expect(tabs()).toEqual(['Erfassen', 'Meine Zeiten', 'Kunden', 'Karten']);
-    expect(writeActions()).toEqual(['Kommentar schreiben']);
+    expect(writeActions()).toEqual(['Zeit hinzufügen', 'Kommentar schreiben', 'Ändern']);
     await press('Karten');
     await act(async () => h.sessionStore.publish({ status: 'authenticated', session: sessionContext('standortleitung') }));
     expect(selected()).toBe('Erfassen');

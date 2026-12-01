@@ -3,11 +3,16 @@ import type {ClientSearchCapability,ClientSearchRequest,PageResult} from '../sea
 import type {SearchKind,SearchRequests,SearchResponses} from '@taptime/mobile-work-contract';
 import {isVoidTimeRequest,isVoidTimeResult,isVoidedTimeResponse,loadVoidedTimePages,type VoidTimeResult,type VoidedTimeSelection} from '@taptime/mobile-work-contract';
 import { isAdministrationStopRequest, isAdministrationStopResult, type AdministrationStopResult, isBackfillTimeRequestV2, isBackfillTimeRequest, isCommentTimeRequest, isTimeSupplementResult, type TimeSupplementResult } from '@taptime/mobile-work-contract';
-import { validateTimeRecordCorrectionRequestV2, validateTimeRecordCorrectionRequest } from '@taptime/time-review-contract';
+import { validateTimeRecordCorrectionRequestV3, validateTimeRecordCorrectionRequestV2, validateTimeRecordCorrectionRequest } from '@taptime/time-review-contract';
 import type { AuthenticatedJsonPostPort } from '../transport/AuthenticatedHttpRequestExecutor';
 import type { MobileWorkSessionReader } from '../work/contracts';
 export type TimeEditKind = 'backfill'|'comment'|'correct'|'stop'|'void';
 export type TimeEditResult = TimeSupplementResult | AdministrationStopResult | VoidTimeResult | {readonly status:'offline'|'busy'|'conflict'|'not_adjustable'};
+const correctionValidators = {
+  1: validateTimeRecordCorrectionRequest,
+  2: validateTimeRecordCorrectionRequestV2,
+  3: validateTimeRecordCorrectionRequestV3,
+};
 export interface TimeEditingState { readonly online: boolean; readonly busy: boolean }
 export interface TimeEditingCapability extends ClientSearchCapability {
   getState(): TimeEditingState;
@@ -82,11 +87,13 @@ export class TimeEditingCoordinator implements TimeEditingCapability {
       }
       const request={...input,expectedMembershipId:snapshot.session.membershipId,commandId};
       const withMode = snapshot.session.workModeEnabled === true && input.workMode !== undefined;
+      if (input.workMode !== undefined && !withMode) return {status:'invalid_request'};
       if (kind === 'backfill' && snapshot.session.workModeEnabled && !withMode) return {status:'invalid_request'};
       const backfill = withMode ? isBackfillTimeRequestV2 : isBackfillTimeRequest;
-      const correction = withMode ? validateTimeRecordCorrectionRequestV2 : validateTimeRecordCorrectionRequest;
+      const withTarget = kind === 'correct' && input.targetId !== undefined;
+      const version = withTarget ? 3 : withMode ? 2 : 1;
+      const correction = correctionValidators[version];
       if(!(kind==='backfill'?backfill(request):kind==='comment'?isCommentTimeRequest(request):kind==='stop'?isAdministrationStopRequest(request):kind==='void'?isVoidTimeRequest(request):correction(request).status==='valid')) return {status:'invalid_request'};
-      const version = withMode ? 2 : 1;
       const path = kind === 'correct' ? `/v${version}/administration/time-records/correct` : `/v${version}/time-records/${kind}`;
       const result=await this.requests.post(new URL(path,this.base),JSON.stringify(request));
       if(generation!==this.generation || !this.session.isCurrent(snapshot)) return {status:'authority_rejected'};
@@ -111,7 +118,7 @@ export class TimeEditingCoordinator implements TimeEditingCapability {
           return {status:'committed',timeRecordId:v.timeRecordId as string,idempotentRetry:v.idempotentRetry};
         }
         const code=(v.error as {code?:string}|undefined)?.code;
-        if(code==='reason_required' || code==='invalid_interval' || code==='after_departure' || code==='conflict' || code==='not_adjustable' || code==='command_id_conflict') return {status:code};
+        if(code==='outside_window' || code==='overlap' || code==='review_open' || code==='reason_required' || code==='invalid_interval' || code==='after_departure' || code==='conflict' || code==='not_adjustable' || code==='command_id_conflict') return {status:code};
       }
       return {status:result.statusCode===403?'authority_rejected':'unavailable'};
     } catch { return {status:'unavailable'}; }

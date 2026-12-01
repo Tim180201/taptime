@@ -30,7 +30,7 @@ it.each(['app','web'])('T121 %s backfill keeps the target query error and retry 
  const state:any={status:'ready',membershipId:id(9),role:'administrator',availableSections:['time_records'],calendar:{status:'ready',targetMembershipId:null,value:ownTime}};
  const cap:any={querySearch,saveTimeEdit:vi.fn()};
  if(mode==='web')render(<TimeEditingProvider state={state} administration={cap}><WebAdd day="2026-10-13"/></TimeEditingProvider>);
- else render(<TimeEditingContext.Provider value={{membershipId:id(9),role:'administrator',capability:cap,online:true,busy:false,timeRecordsAvailable:true} as any}><AppAdd day="2026-10-13" onSaved={async()=>{}}/></TimeEditingContext.Provider>);
+ else render(<TimeEditingContext.Provider value={{membershipId:id(9),role:'administrator',capability:cap,online:true,busy:false,timeRecordsAvailable:true} as any}><AppAdd currentMonth="2026-10" day="2026-10-13" onSaved={async()=>{}}/></TimeEditingContext.Provider>);
  fireEvent.click(screen.getByRole('button',{name:'Zeit hinzufügen'}));
  fireEvent.click(await screen.findByRole('button',{name:'Mein Kunde'}));
  expect(await screen.findByText('Die Daten konnten nicht geladen werden.')).toBeVisible();
@@ -50,7 +50,7 @@ it.each(['app-manual','web-manual','app-own','web-own','app-person','web-person'
  const listeners=new Set<()=>void>();
  const searchTargets=async(search:string|null)=>{const result=await querySearch('work_targets',{search});state={...state,targets:result.value,workTargets:{status:'ready',value:result.value.targets,nextCursor:null}};listeners.forEach(listener=>listener());};
  const cap:any={querySearch,getState:()=>state,subscribe:(listener:()=>void)=>{listeners.add(listener);return()=>listeners.delete(listener);},refresh:async()=>{},searchTargets,loadWorkTargets:searchTargets,loadOwnTime:async()=>{},saveTimeEdit:vi.fn(),triggerManual:vi.fn(),captureManual:vi.fn()};
- function Surface(){const current=useSyncExternalStore(cap.subscribe,cap.getState);return mode==='app-manual'?<ManualCaptureScreen work={cap}/>:mode==='web-manual'?<ManualView state={current as any} administration={cap}/>:mode.startsWith('web')?<TimeEditingProvider state={current as any} administration={cap} targetMembershipId={other?id(8):id(9)}><WebAdd day="2026-10-13"/></TimeEditingProvider>:<TimeEditingContext.Provider value={{membershipId:id(9),role:'administrator',capability:cap,online:true,busy:false,timeRecordsAvailable:true} as any}><AppAdd day="2026-10-13" targetMembershipId={other?id(8):id(9)} onSaved={async()=>{}}/></TimeEditingContext.Provider>;}
+ function Surface(){const current=useSyncExternalStore(cap.subscribe,cap.getState);return mode==='app-manual'?<ManualCaptureScreen work={cap}/>:mode==='web-manual'?<ManualView state={current as any} administration={cap}/>:mode.startsWith('web')?<TimeEditingProvider state={current as any} administration={cap} targetMembershipId={other?id(8):id(9)}><WebAdd day="2026-10-13"/></TimeEditingProvider>:<TimeEditingContext.Provider value={{membershipId:id(9),role:'administrator',capability:cap,online:true,busy:false,timeRecordsAvailable:true} as any}><AppAdd currentMonth="2026-10" day="2026-10-13" targetMembershipId={other?id(8):id(9)} onSaved={async()=>{}}/></TimeEditingContext.Provider>;}
  render(<Surface/>);
  if(!mode.endsWith('manual'))fireEvent.click(screen.getByRole('button',{name:'Zeit hinzufügen'}));
  const heading=other?'Zugeordnete Kunden und Projekte':'Meine Kunden und Projekte';
@@ -96,7 +96,7 @@ it.each([
  const cap:any={getState:()=>state,subscribe:()=>()=>{},refresh:async()=>{},searchTargets:async()=>{},
   querySearch:vi.fn(async(_kind:string,request:any)=>({status:'ready',value:{targets:request.assignedOnly?[target(2,'Mein Kunde')]:[item],nextCursor:null}}))};
  if(mode==='manual')render(<ManualCaptureScreen work={cap}/>);
- else {render(<TimeEditingContext.Provider value={{membershipId:id(9),role:'administrator',capability:cap,online:true,busy:false} as any}><AppAdd day="2026-10-13" onSaved={async()=>{}}/></TimeEditingContext.Provider>);fireEvent.click(screen.getByRole('button',{name:'Zeit hinzufügen'}));}
+ else {render(<TimeEditingContext.Provider value={{membershipId:id(9),role:'administrator',capability:cap,online:true,busy:false} as any}><AppAdd currentMonth="2026-10" day="2026-10-13" onSaved={async()=>{}}/></TimeEditingContext.Provider>);fireEvent.click(screen.getByRole('button',{name:'Zeit hinzufügen'}));}
  await screen.findByText('Meine Kunden und Projekte');
  const field=screen.getByLabelText('Suchen');fireEvent.focus(field);
  if(search){fireEvent.change(field,{target:{value:'Such'}});await act(async()=>{await new Promise(resolve=>setTimeout(resolve,300));});}

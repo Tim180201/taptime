@@ -1578,3 +1578,19 @@ it('T147a removes the persisted and visible brand when the provider forces sign-
     await vi.waitFor(async () => expect(await db.readBranding(productSession)).toBeNull());
   } finally {session.stop(); await db.close();}
 });
+
+it.each(['unauthenticated','enrollment_only'] as const)('T147b clears branding when the session enters %s',async status=>{
+  const {provider,store,backend,enrollment}=setup();
+  const branding={refresh:vi.fn(async()=>{}),signOut:vi.fn(async()=>{})};
+  const session=new MobileSessionCoordinator(provider,store,backend,enrollment,undefined,undefined,branding);
+  try {
+    await session.signIn('member@example.invalid','synthetic');
+    expect(session.getState().status).toBe('authenticated');
+    expect(branding.signOut).not.toHaveBeenCalled();
+    backend.implementation=async()=>({status:'authority_rejected'});
+    if(status==='unauthenticated') await session.refresh();
+    else await session.signInForEmployeeEnrollment('member@example.invalid','synthetic');
+    expect(session.getState().status).toBe(status);
+    expect(branding.signOut).toHaveBeenCalled();
+  } finally {session.stop();}
+});

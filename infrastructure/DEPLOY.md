@@ -995,10 +995,28 @@ Logo, „von Taptura“ und Akzent in beiden Farbschemata prüfen. Ohne Netz neu
 im ersten angemeldeten Bild sowie im Offline-Kopf kontrollieren. Nach dem Abmelden und bei Anmeldung
 mit einem anderen Testkonto muss dessen eigener Markenstand erscheinen. Die Anmeldung trägt Taptura.
 
-### T-147a · Eigene Zeiten im Web
+### T-147a/b · Eigene Zeiten in Web und App
 
 Unter „Meine Zeiten“ können alle Rollen abgeschlossene Zeiten des laufenden Monats nachtragen,
 ändern und löschen. Maßgeblich ist der Beginn in deutscher Ortszeit. Eine eigene ältere Zeit
 kann nur ein Administrator in der Personenverwaltung mit Grund bearbeiten. Beim Löschen wählt
 er einen der vorhandenen Gründe. Unter „Zeiten prüfen“ zeigt „Selbst geändert“ die Änderungen
 je Monat, für die Standortleitung im eigenen Bereich. Die Liste erfordert keine Freigabe.
+
+Zuerst den Server aus T-147a mit Migration 074 ausrollen, danach die App-Builds aus T-147b
+bereitstellen. Ein Zielwechsel in der App benötigt die Korrekturroute v3.
+
+Geräteprüfung auf iPhone und Android mit Testkonten und abgeschlossenen Testzeiten:
+
+1. Unter „Meine Zeiten“ im laufenden Monat einen Eintrag nachtragen. „Ändern“ öffnen und
+   Beginn, Ende und über die Suche den Kunden oder das Projekt ändern. Bei eingeschaltetem
+   „Online / vor Ort“ auch den Modus wechseln. Ohne Grund speichern und den neuen Stand nach
+   dem Aktualisieren prüfen. Anschließend den Testeintrag ohne Grund löschen.
+2. Den letzten Tag des Vormonats und den ersten dieses Monats öffnen. Im Vormonat den
+   Verwaltungshinweis prüfen, am Monatsersten die drei Aktionen. Beim Nachtragen und Ändern
+   einen Beginn im Vormonat eingeben und die Meldung direkt am Datumsfeld prüfen.
+3. Unter „Mitarbeiter“ die eigene Person öffnen. Die Standortleitung sieht bei älteren Zeiten
+   den Hinweis. Als Administrator einen älteren Eintrag mit Grund nachtragen und ändern.
+   Beim Löschen erst ohne Auswahl bestätigen, dann einen Grund wählen und bestätigen.
+4. Im Web unter „Zeiten prüfen“ → „Selbst geändert“ die Nachträge, Änderungen und Löschungen
+   der Testperson mit den Geräteaktionen abgleichen.
