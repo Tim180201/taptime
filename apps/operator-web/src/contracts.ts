@@ -1,4 +1,6 @@
+import { isMonthlyUsage, type MonthlyUsage } from '@taptime/core';
 import { OperatorError } from "./OperatorError";
+export const OPERATOR_USAGE_ACCEPT = 'application/vnd.taptime.operator.v6+json';
 export const OPERATOR_BRANDING_ACCEPT = 'application/vnd.taptime.operator.v5+json';
 export const OPERATOR_WORK_MODE_ACCEPT = 'application/vnd.taptime.operator.v4+json';
 export const OPERATOR_PACKAGE_ACCEPT = 'application/vnd.taptime.operator.v2+json';
@@ -12,6 +14,7 @@ export interface PackageUsage {
   previous_month_peak: number;
 }
 export interface Organization {
+  monthly_usage?: MonthlyUsage;
   branding_set?: boolean;
   work_mode_enabled?: boolean;
   package_usage?: PackageUsage;
@@ -241,6 +244,17 @@ export function overviewResultV4(v: Record<string,unknown>): Overview {
   overviewResultV3({...v,organizations});
   return v as unknown as Overview;
 }
+export function overviewResultV5(v: Record<string,unknown>): Overview {
+  if (!Array.isArray(v.organizations)) invalid();
+  const organizations = v.organizations.map(value => {
+    const {monthly_usage, ...row} = object(value);
+    if (!isMonthlyUsage(monthly_usage)) invalid();
+    return row;
+  });
+  overviewResultV4({...v,organizations});
+  return v as unknown as Overview;
+}
+
 export function auditResultV3(v: Record<string,unknown>): Audit {
   if (!Array.isArray(v.events)) invalid();
   const events = v.events.map(value => {

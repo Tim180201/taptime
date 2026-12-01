@@ -8,7 +8,7 @@ import { RECOVERY_REVIEW_MAXIMUM_RESPONSE_BYTES, RECOVERY_LIFECYCLE_ACCEPT, pars
 import { isLockScreenCapability, isLockScreenCapabilityRequest, isLockScreenActionRequest, isLockScreenCapabilityResult, isLockScreenActionResult,
   LOCK_SCREEN_V2_ACCEPT, isLockScreenCapabilityResultV2, isLockScreenActionResultV2 } from '@taptime/mobile-work-contract';
 import { parseArchiveRequest, type ArchiveKind } from '@taptime/mobile-work-contract';
-import { MANAGED_PEOPLE_ACCEPT_V6, parseSearchRequest, type SearchKind, type SearchReader } from '@taptime/mobile-work-contract';
+import { MANAGED_PEOPLE_ACCEPT_V7, MANAGED_PEOPLE_ACCEPT_V6, parseSearchRequest, type SearchKind, type SearchReader } from '@taptime/mobile-work-contract';
 import { isTargetAssignmentChangeRequest, parseTargetAssignmentQuery, parseQuotaAlertsQuery } from '@taptime/mobile-work-contract';
 import { isIsoTimestamp } from '@taptime/core';
 import {isInspectTagRequest,isRemoveNfcTagRequest} from '@taptime/mobile-work-contract';
@@ -20,7 +20,7 @@ import {isVoidTimeRequest,isVoidedTimeQuery} from '@taptime/mobile-work-contract
 import { isCustomerHoursRequest, isSetCustomerQuotaRequest } from '@taptime/mobile-work-contract';
 import { isOrganizationPausedError } from '@taptime/backend-identity';
 import { isBackfillTargetQueryRequest, isAdministrationStopRequest, TIME_CALENDAR_ACCEPT_V2, TIME_CALENDAR_ACCEPT, TIME_DETAILS_ACCEPT, TIME_DETAILS_ACCEPT_V3, isBackfillTimeRequest, isCommentTimeRequest } from '@taptime/mobile-work-contract';
-import { OPERATOR_BRANDING_ACCEPT, OPERATOR_WORK_MODE_ACCEPT, OPERATOR_PACKAGE_ACCEPT, OPERATOR_NAMED_ADMIN_ACCEPT } from './OperatorCoordinator.js';
+import { OPERATOR_USAGE_ACCEPT, OPERATOR_BRANDING_ACCEPT, OPERATOR_WORK_MODE_ACCEPT, OPERATOR_PACKAGE_ACCEPT, OPERATOR_NAMED_ADMIN_ACCEPT } from './OperatorCoordinator.js';
 import { MANAGED_PEOPLE_ACCEPT_V5, isManagedActiveSummaryRequestV5, MANAGED_PEOPLE_ACCEPT_V4, MANAGED_PEOPLE_ACCEPT_V3, MANAGED_PEOPLE_ACCEPT_V2, isManagedPersonTimeRequest, isManagedActiveSummaryRequest } from '@taptime/administration-contract/managed-people';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -616,11 +616,12 @@ async function handleRequest(
   if (route.startsWith('operator_')) {
     response.setHeader('Vary','Accept');
     const accept = request.headers.accept ?? '';
-    const branding = accept === OPERATOR_BRANDING_ACCEPT;
+    const monthlyUsage = route === 'operator_overview' && accept === OPERATOR_USAGE_ACCEPT;
+    const branding = monthlyUsage || accept === OPERATOR_BRANDING_ACCEPT;
     const workMode = branding || accept === OPERATOR_WORK_MODE_ACCEPT;
     const namedAdmin = workMode || accept === OPERATOR_NAMED_ADMIN_ACCEPT;
     const result = await dependencies.operator!.execute(accessToken,route.slice(9) as import('./OperatorCoordinator.js').OperatorAction,
-      body,namedAdmin || accept === OPERATOR_PACKAGE_ACCEPT,namedAdmin,...(branding ? [true,true] as const : workMode ? [true] as const : []));
+      body,namedAdmin || accept === OPERATOR_PACKAGE_ACCEPT,namedAdmin,...(monthlyUsage ? [true,true,true] as const : branding ? [true,true] as const : workMode ? [true] as const : []));
     const largeProjection = branding && (route === 'operator_audit' || route === 'operator_overview');
     respondOperatorResult(response,result,largeProjection ? BRANDING_MAX_BYTES : undefined); return;
   }
@@ -750,7 +751,9 @@ async function handleRequest(
     const reader = dependencies.employeeEnrollment;
     if (!reader.queryArchive) { respondError(response, 503, 'service_unavailable'); return; }
     response.setHeader('Vary','Accept');
-    const result = await withTimeout(reader.queryArchive(archiveKind, { accessToken, request: parsed, ...(archiveKind === 'person_time' && request.headers.accept === WORK_MODE_ACCEPT ? {includeWorkMode:true} : {}) }), timeoutMilliseconds);
+    const result = await withTimeout(reader.queryArchive(archiveKind, { accessToken, request: parsed,
+      ...(archiveKind === 'managed_people' && request.headers.accept === MANAGED_PEOPLE_ACCEPT_V7 ? {includeMonthlyUsage:true} : {}),
+      ...(archiveKind === 'person_time' && request.headers.accept === WORK_MODE_ACCEPT ? {includeWorkMode:true} : {}) }), timeoutMilliseconds);
     if (result.status === 'succeeded') respondJson(response, 200, result.response, archiveKind === 'status' ? 32 * 1024 : archiveKind === 'person_time' ? TIME_REVIEW_READ_RESPONSE_MAXIMUM_BYTES : undefined);
     else respondError(response, result.status === 'invalid_request' ? 400 : result.status === 'unauthorized' ? 401 : 403, result.status);
     return;

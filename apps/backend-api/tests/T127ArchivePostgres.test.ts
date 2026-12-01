@@ -319,3 +319,27 @@ current('T127 connects all five real HTTP routes through actor resolution to Pos
     }
   } finally { await closeServer(server); }
 });
+
+current('T156 negotiates monthly usage for the resolved whole-organization administrator only',async()=>{
+  const server = createBackendHttpServer({employeeEnrollment:coordinator} as unknown as BackendApiDependencies);
+  await listen(server);
+  try {
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v2/administration/managed-active-summary`;
+    const read = (who: keyof typeof actors, accept: string, membership = actors[who].id) =>
+      fetch(url,{method:'POST',headers:{authorization:`Bearer ${who}.payload.signature`,'content-type':'application/json',accept},
+        body:JSON.stringify({expectedMembershipId:membership,cursor:null,limit:20,locationId:null,search:null,
+          fromInclusive:from,toExclusive:to,isRunning:null})});
+    const v7 = 'application/vnd.taptime.managed-people.v7+json';
+    const old = await (await read('admin','application/json')).json() as {packageUsage:Record<string,unknown>};
+    expect(Object.keys(old.packageUsage).sort()).toEqual(['activeAccessCount','packageSize']);
+    const result = await (await read('admin',v7)).json() as {packageUsage:{monthlyUsage:{months:{people:number}[]}}};
+    const {monthlyUsage,...previous} = result.packageUsage;
+    expect(previous).toEqual(old.packageUsage);
+    expect(monthlyUsage.months[3]!.people).toBeGreaterThan(0);
+    expect(await (await read('manager',v7)).json()).toMatchObject({packageUsage:null});
+    expect((await read('employee',v7)).status).toBe(403);
+    expect((await read('foreign',v7,admin.id)).status).toBe(403);
+    const other = await (await read('foreign',v7)).json();
+    expect(other).toMatchObject({packageUsage:{monthlyUsage:{months:Array(4).fill({people:0})}}});
+  } finally { await closeServer(server); }
+});

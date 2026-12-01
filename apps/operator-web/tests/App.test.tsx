@@ -27,7 +27,7 @@ const organization = {
   name: "Werkstatt",
   status: "active",
   created_at: "2026-09-01T10:00:00Z",
-  row_version: 3, work_mode_enabled: false, branding_set: false,
+  row_version: 3, work_mode_enabled: false, branding_set: false, monthly_usage: {months:[{month:'2026-10',people:8},{month:'2026-09',people:3},{month:'2026-08',people:2},{month:'2026-07',people:2}],average:2.3},
   administrators: 1,
   location_managers: 0,
   employees: 8,
@@ -130,6 +130,10 @@ beforeEach(() => {
     sessionStorage,
     async (input, init) => {
       const path = String(input).replace("/v1/operator/", "");
+      if (path === 'overview' && new Headers(init?.headers).get('accept') !== 'application/vnd.taptime.operator.v6+json') {
+        const {monthly_usage, ...legacy} = organization;
+        return response({...overview,organizations:[legacy]});
+      }
       calls.push({ path, body: JSON.parse(String(init?.body ?? "{}")) });
       if (path === "session")
         return response({
@@ -449,6 +453,8 @@ it('T075 shows usage and both month peaks, changes or clears the package with a 
   replies['organizations/package']=()=>({status:'succeeded',organization_id:organization.organization_id,row_version:4});
   await ready();expect(screen.getByText('12 Zugänge, Paket 10')).toBeVisible();expect(screen.getByText('Paket überschritten')).toBeVisible();
   expect(screen.getByText('Höchstwert 2026-10: 14')).toBeVisible();expect(screen.getByText('Höchstwert 2026-09: 9')).toBeVisible();
+  expect(screen.getByText('Dreimonatsdurchschnitt: 2,3')).toBeVisible();
+  expect(screen.getByText('2026-10: 8')).toBeVisible();
   fireEvent.click(within(screen.queryByRole('dialog') ?? document.body).getByRole('button',{name:'Paket ändern'}));
   fireEvent.change(screen.getByLabelText('Paketgröße: Anzahl Zugänge (optional)'),{target:{value:''}});
   fireEvent.click(within(screen.queryByRole('dialog') ?? document.body).getByRole('button',{name:'Paket ändern'}));
@@ -511,4 +517,11 @@ it('T122b puts navigation and theme in the sidebar, with the page action in its 
   expect(within(container.querySelector('.workspace-header') as HTMLElement).getByRole('button',{name:'Betrieb anlegen'})).toBeVisible();
   expect(screen.getByRole('button',{name:'Alle Bereiche aktualisieren'})).toHaveAttribute('title','Alle Bereiche aktualisieren');
   expect(screen.getByRole('contentinfo')).toHaveTextContent('Deutsche Ortszeit');
+});
+
+it('T156 rejects an invalid usage projection and still checks the previous overview fields',async()=>{
+  const {overviewResultV5} = await import('../src/contracts');
+  for (const patch of [{monthly_usage:null},{branding_set:'true'},{extra:1}]) {
+    expect(()=>overviewResultV5({...overview,organizations:[{...organization,...patch}]})).toThrow();
+  }
 });

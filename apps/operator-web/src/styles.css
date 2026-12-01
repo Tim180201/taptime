@@ -575,3 +575,5 @@ th, td { min-height: 44px; }
 .branding-preview img { max-width: 7rem; max-height: 2.25rem; object-fit: contain; }
 .branding-preview span { padding: .4rem .75rem; border-radius: .5rem; }
 .branding-audit { overflow-wrap: anywhere; }
+
+.monthly-usage { display: grid; gap: .15rem; margin-top: .4rem; }

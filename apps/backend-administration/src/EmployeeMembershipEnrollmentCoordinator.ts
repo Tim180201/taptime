@@ -132,12 +132,12 @@ export class EmployeeMembershipEnrollmentCoordinator {
   ) {}
 
   async queryArchive<K extends ArchiveKind>(kind: K,
-    command: { readonly accessToken: string; readonly includeWorkMode?: boolean; readonly request: ArchiveRequests[K] },
+    command: { readonly accessToken: string; readonly includeWorkMode?: boolean; readonly includeMonthlyUsage?: boolean; readonly request: ArchiveRequests[K] },
   ): Promise<ArchiveReadResult<K>> {
     const request = parseArchiveRequest(kind, command.request);
     if (!request) return { status: 'invalid_request' };
     return this.withMembershipManagementAuthority<ArchiveReadResult<K>>(command.accessToken,
-      MembershipId(request.expectedMembershipId), randomUUID(), {}, client => readArchive(client, kind, request, command.includeWorkMode));
+      MembershipId(request.expectedMembershipId), randomUUID(), {}, client => readArchive(client, kind, request, command.includeWorkMode, command.includeMonthlyUsage));
   }
 
   async readManagedPersonTime(command: ManagedPersonTimeCommand, controls: EmployeeEnrollmentCoordinatorControls = {}): Promise<ManagedPersonTimeResult> {

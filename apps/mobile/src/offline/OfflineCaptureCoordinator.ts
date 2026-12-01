@@ -67,6 +67,7 @@ import {
 import {
   OfflineSyncScheduler,
   type OfflineSyncSchedulerState,
+  type SyncCompletion,
 } from './OfflineSyncScheduler';
 import { decodeBase64Url32, encodeBase64Url } from './encoding';
 
@@ -709,6 +710,11 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     }
   }
 
+  private readonly onSyncCompleted = (completion: SyncCompletion): void => {
+    if (completion === 'archive' && this.serverReviews?.totalCount === 0) return;
+    void this.refreshServerReviews();
+  };
+
   private async refreshServerReviews(): Promise<void> {
     const snapshot = this.session.capture();
     if (!snapshot || !this.readServerReviews) return;
@@ -864,7 +870,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       });
       this.scheduler.stop();
       this.unsubscribeScheduler = this.scheduler.subscribe(() => this.onSchedulerState(), changed => this.onRestoreEvidenceChanged(changed),
-        () => { void this.refreshServerReviews(); });
+        this.onSyncCompleted);
       this.backgroundBinding.bind(this.scheduler);
     } catch {
       this.unsubscribeScheduler?.();
@@ -1018,7 +1024,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
           this.scheduler = this.schedulerFactory(switched.database, { rejectOfflineCapture: () => this.rejectOfflineCapture() });
           this.scheduler.stop();
           this.unsubscribeScheduler = this.scheduler.subscribe(() => this.onSchedulerState(), changed => this.onRestoreEvidenceChanged(changed),
-            () => { void this.refreshServerReviews(); });
+            this.onSyncCompleted);
           this.backgroundBinding.bind(this.scheduler);
           if (this.isCurrent(generation) && this.session.isCurrent(snapshot)) await this.prepareAuthenticatedCapture(snapshot, generation);
           return;

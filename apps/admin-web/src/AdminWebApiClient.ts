@@ -6,7 +6,7 @@ import type {SafeWorkTarget} from '@taptime/mobile-work-contract';
 import {isSelfTimeChangesPage,type SelfTimeChangesRequest,type SelfTimeChangesPage} from '@taptime/time-review-contract';
 import { parseReviewDaysRequest, parseReviewDaysResponse, REVIEW_DAYS_MAXIMUM_BYTES, type ReviewDaysRequest, type ReviewDaysResponse } from '@taptime/time-review-contract';
 import { TIME_ENTRY_EXPORT_MAXIMUM_BYTES } from '@taptime/time-entry-export-contract';
-import { parseArchiveRequest, isArchiveResponse, type ArchiveKind, type ArchiveRequests, type ArchiveResponses } from '@taptime/mobile-work-contract';
+import { parseArchiveRequest, isArchiveResponse, MANAGED_PEOPLE_ACCEPT_V7, type ArchiveKind, type ArchiveRequests, type ArchiveResponses } from '@taptime/mobile-work-contract';
 import {parseQuotaAlertsResponse,parseTargetAssignmentsResponse} from '../../mobile/src/search/search';
 import {parseQuotaAlertsQuery,parseTargetAssignmentQuery,isTargetAssignmentChangeRequest,type QuotaAlertsQueryRequest,type QuotaAlertsQueryResponse,type TargetAssignmentQueryRequest,type TargetAssignmentQueryResponse,type TargetAssignmentChangeRequest,type TargetAssignmentChangeResult} from '@taptime/mobile-work-contract';
 import { parseMembershipSearchResponse, parseSearchRequest, MANAGED_PEOPLE_ACCEPT_V6, type SearchKind, type SearchRequests, type SearchResponses } from '@taptime/mobile-work-contract';
@@ -16,7 +16,7 @@ import {isManageCustomerRequest,isManageCustomerResult,type ManageCustomerReques
 import { RECOVERY_REVIEW_MAXIMUM_RESPONSE_BYTES, RECOVERY_LIFECYCLE_ACCEPT, parseRestoreReviewReceipt, type RestoreReviewRequest, parseReviewItemQueryResponseV5 } from '@taptime/time-review-contract';
 import {isVoidTimeRequest,isVoidTimeResult,isVoidedTimeQuery,isVoidedTimeResponse,type VoidTimeResult,type VoidedTimeResponse,type VoidedTimeQuery} from '@taptime/mobile-work-contract';
 import { isCustomerHoursRequest, isCustomerHoursResponse, type CustomerHoursRequest, type CustomerHoursResponse } from '@taptime/mobile-work-contract';
-import { validateManualLifecycleRequestV2, isBackfillTimeRequestV2, WEB_SESSION_V3, isBackfillTargetQueryRequest, isBackfillTargetQueryResponse, type BackfillTargetQueryRequest, isAdministrationStopRequest, isAdministrationStopResult, type AdministrationStopResult, TIME_CALENDAR_ACCEPT_V2, TIME_CALENDAR_ACCEPT, TIME_DETAILS_ACCEPT_V3 as TIME_DETAILS_ACCEPT, isTimeRecordDetails, isCaptureTimeResponse, isCalendarTimeResponse, isDetailedTimeResponse, isBackfillTimeRequest, isCommentTimeRequest, isTimeSupplementResult, type TimeSupplementResult } from '@taptime/mobile-work-contract';
+import { validateManualLifecycleRequestV2, isBackfillTimeRequestV2, WEB_SESSION_V3, isBackfillTargetQueryRequest, isBackfillTargetQueryResponse, type BackfillTargetQueryRequest, isAdministrationStopRequest, isAdministrationStopResult, type AdministrationStopResult, TIME_CALENDAR_ACCEPT, isTimeRecordDetails, isCaptureTimeResponse, isCalendarTimeResponse, isDetailedTimeResponse, isBackfillTimeRequest, isCommentTimeRequest, isTimeSupplementResult, type TimeSupplementResult } from '@taptime/mobile-work-contract';
 import { MANAGED_PEOPLE_ACCEPT_V5,isManagedActiveSummaryRequestV5,isManagedActiveSummaryV5,type ManagedActiveSummaryRequestV5, MANAGED_PEOPLE_ACCEPT_V4,isManagedActiveSummaryV4,isManagedActiveSummaryV3,isManagedActiveSummaryV2,isManagedActiveSummary,isManagedActiveSummaryRequest,isManagedPersonTimeRequest,type ManagedActiveSummary,type ManagedActiveSummaryRequest,type ManagedPersonTimeRequest } from '@taptime/administration-contract/managed-people';
 import { parseAdministrationSetupProjectionV2 } from '@taptime/administration-contract/setup-projection';
 import {
@@ -372,7 +372,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
       status: '/v1/administration/archive/status', managed_people: '/v2/administration/managed-active-summary',
       person_time: '/v2/administration/managed-person-time' };
     return this.request(paths[kind], token, 'POST', parsed, value => {
-      if (!isArchiveResponse(kind, value, true)) return null;
+      if (!isArchiveResponse(kind, value, true, true)) return null;
       if (kind === 'people' || kind === 'targets') {
         const input = parsed as ArchiveRequests['people'];
         const rows = kind === 'people' ? (value as ArchiveResponses['people']).people : (value as ArchiveResponses['targets']).targets;
@@ -384,7 +384,10 @@ export class AdminWebApiClient implements AdminWebApiPort {
         if (status.people.some(row => !input.membershipIds.includes(row.membershipId))
           || status.targets.some(row => !input.targets.some(target => target.targetId === row.targetId && target.targetType === row.targetType))) return null;
       }
-      if (kind === 'managed_people' && !parseSearchResponse('managed_people', value, parsed as ArchiveRequests['managed_people'])) return null;
+      if (kind === 'managed_people') {
+        const page = value as ArchiveResponses['managed_people'];
+        if (page.nextCursor !== null && page.people.length === 0) return null;
+      }
       if (kind === 'person_time') {
         const input = parsed as ArchiveRequests['person_time'], page = value as ArchiveResponses['person_time'];
         const { canManageTime, ...time } = page;
@@ -881,7 +884,18 @@ export class AdminWebApiClient implements AdminWebApiPort {
       // The browser revalidates this private response for the same Authorization header.
       // A 304 supplies the previously validated representation to fetch.
       const cache = path === '/v1/branding' ? 'no-cache' : 'no-store';
-      const response = await this.fetchRequest(path, { method, headers: { Accept: ['/v1/mobile/own-time/query','/v2/administration/time-records/query','/v2/administration/managed-person-time','/v2/administration/review-days/query','/v1/customers/hours/person-days','/v2/customers/hours/detail'].includes(path) ? WORK_MODE_ACCEPT : path === '/v2/session' ? WEB_SESSION_V3 : path === '/v1/administration/managed-active-summary' ? (body && 'search' in body ? MANAGED_PEOPLE_ACCEPT_V6 : body && 'fromInclusive' in body ? MANAGED_PEOPLE_ACCEPT_V5 : MANAGED_PEOPLE_ACCEPT_V4) : path === '/v1/mobile/own-time/query' ? TIME_CALENDAR_ACCEPT_V2 : path === '/v1/administration/managed-person-time' ? TIME_CALENDAR_ACCEPT : path === '/v2/lifecycle-events/manual' || path === '/v1/lifecycle-events/manual' || path === '/v1/lifecycle-events/manual-break' ? RECOVERY_LIFECYCLE_ACCEPT : path === '/v2/administration/time-records/query' ? TIME_DETAILS_ACCEPT : 'application/json', Authorization: `Bearer ${token}`, 'Cache-Control': cache, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, cache, credentials: 'omit', redirect: 'manual', signal: controller.signal });
+      const accept = path === '/v2/administration/managed-active-summary' ? MANAGED_PEOPLE_ACCEPT_V7
+        : ['/v1/mobile/own-time/query','/v2/administration/time-records/query','/v2/administration/managed-person-time',
+          '/v2/administration/review-days/query','/v1/customers/hours/person-days','/v2/customers/hours/detail'].includes(path) ? WORK_MODE_ACCEPT
+        : path === '/v2/session' ? WEB_SESSION_V3
+        : path === '/v1/administration/managed-active-summary'
+          ? (body && 'search' in body ? MANAGED_PEOPLE_ACCEPT_V6 : body && 'fromInclusive' in body ? MANAGED_PEOPLE_ACCEPT_V5 : MANAGED_PEOPLE_ACCEPT_V4)
+        : path === '/v1/administration/managed-person-time' ? TIME_CALENDAR_ACCEPT
+        : ['/v2/lifecycle-events/manual','/v1/lifecycle-events/manual','/v1/lifecycle-events/manual-break'].includes(path) ? RECOVERY_LIFECYCLE_ACCEPT
+        : 'application/json';
+      const response = await this.fetchRequest(path, { method,
+        headers: { Accept: accept, Authorization: `Bearer ${token}`, 'Cache-Control': cache, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        body: body ? JSON.stringify(body) : undefined, cache, credentials: 'omit', redirect: 'manual', signal: controller.signal });
       if (exposeLocationScopeError && response.status === 403) {
         if (
           response.redirected
