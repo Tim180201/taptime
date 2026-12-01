@@ -1,67 +1,73 @@
 # Aktuelle Aufgabe
 
-> **Stand 01.12.2026:** T-147b ist auf main (`7c92580`, Pull Request #12). Jetzt T-154, danach T-156 und T-146, dann
-> der gemeinsame Deploy (D-175).
+> **Stand 01.12.2026:** T-154 ist auf main (`fe88f24`, Pull Request #13). Jetzt T-156, danach T-146, dann der
+> gemeinsame Deploy (D-175).
 
-## T-154 · Hinweis bis zum Prüfabschluss nach einer Wiederherstellung (D-162)
+## T-156 · Nutzungszahlen je Monat (D-170, D-176)
 
-**Für:** Development (Astra, Extra High) · **Risiko:** mittel. Ein neuer Leseweg für eigene personenbezogene Daten ·
-**Zeitbox:** zwei Sitzungen. Reißt sie, entfällt zuerst die Gesamtzahl (Punkt 2) und wird gemeldet (AGENTS 3).
+**Für:** Development (Astra, Extra High) · **Risiko:** hoch. Die Zahl ist die Grundlage der Rechnung, und der
+Betreiber liest über Betriebe hinweg · **Zeitbox:** zwei Sitzungen. Reißt sie, entfällt zuerst die Anzeige im Web des
+Kunden (Punkt 4) und wird gemeldet (AGENTS 3).
 
-**Grundlage:** D-162 und die Zeile zu T-055d in BEKANNTE. Heute zeigt die App „Wird nach Wiederherstellung geprüft“
-nur aus ihren lokalen Belegen (`readRestoreReviews`, Tabelle `offline_restore_delivery`). Ist die Eingangsquittung
-extern archiviert und die Kopie am Handy gelöscht, verschwindet der Hinweis, obwohl der Fall im Web noch offen ist
-und der Server neue Erfassungen der Person weiter in die Prüfung legt (`has_open_restore_recovery_v1`, 071).
+**Grundlage:** D-170, D-176, D-087. Heute gibt es nur die Zugänge: `organization_access_usage_v1` (048) liefert dem
+Betreiber Paket, aktive Zugänge und den Höchstwert des laufenden und des vorigen Monats (`read_operator_overview_v4`,
+Spalte „Paket und Zugänge“). Der Administrator des Kunden sieht unter „Mitarbeiter“ die Zahl der Zugänge und das
+Paket (`read_organization_package_v1`). Wer wirklich Zeiten erfasst hat, zählt nirgends.
 
 ### Umfang
 
-1. **Lesefunktion (Migration 075):** die offenen Wiederaufnahme-Fälle der angemeldeten Person, also Belege in
-   `restore_recovery_evidence` ohne Zeile in `restore_recovery_resolutions`, gebunden an Betrieb, Person und Zugang
-   wie in `has_open_restore_recovery_v1`. Aufruf nur mit der Rolle `taptime_identity_resolver`, nur für einen nicht
-   entzogenen Zugang in einem aktiven Betrieb, nach dem Muster von `read_latest_restore_recovery_v1` (069). Keine
-   Laufzeitrolle liest die Tabellen direkt.
-2. **Antwort:** je Fall die Kennung der Erfassung (`claimed_work_event_id`) und ihr Zeitpunkt (`occurredAt` aus dem
-   Beleg), älteste zuerst, höchstens 50, dazu die Gesamtzahl. Kein Ziel, kein Name, kein Grund.
-3. **Route:** ein eigener Leseweg `GET /v1/restore-recovery/reviews` mit der Sitzung wie bei
-   `GET /v1/restore-recovery`, mit `Cache-Control: no-store`. `GET /v1/restore-recovery` und alle anderen Verträge
-   bleiben byte-gleich.
-4. **App:** Der Hinweis zeigt lokale Belege und Fälle vom Server zusammen, jede Erfassung einmal (gleiche
-   `workEventId`). Die App liest den neuen Weg nach dem Start mit Netz und nach jedem Synchronisationslauf. Der
-   Hinweis bleibt, solange der Server den Fall nennt, und verschwindet spätestens mit dem nächsten Lauf nach dem
-   Abschluss im Web. Bei mehr als 50 Fällen steht darunter, wie viele weitere offen sind.
-5. **Unabhängig vom Erfassen:** Scheitert der Leseweg (kein Netz, 404 nach einem Rollback, 5xx, unlesbare Antwort),
-   bleiben Erfassen und Übertragen unberührt. Die App zeigt dann die lokalen Belege und den letzten Stand dieser
-   Sitzung. Aus diesem Weg entsteht nie „Bitte App aktualisieren“.
-6. **Bindung an die Person:** Der Stand vom Server liegt nur im Arbeitsspeicher, gebunden an Betrieb, Person und
-   Zugang. Abmelden, Kontowechsel und erzwungene Abmeldung leeren ihn. Kein lokales Schema.
-7. **`infrastructure/DEPLOY.md`:** bei T-055d zwei Sätze ergänzen. Eine Geräteprüfung gibt es nicht, weil sie eine
-   Wiederherstellung bräuchte; der Nachweis sind die Tests.
+1. **Zählregel (D-170):** Je Kalendermonat in Europe/Berlin die Zahl der verschiedenen Personen eines Betriebs mit
+   mindestens einer wirksamen, nicht gelöschten Zeit, deren wirksamer Beginn im Monat liegt. Quelle ist dieselbe wie
+   bei den Monatsstunden (`effective_time_records_v2`, 047). Nachgetragene und laufende Zeiten zählen, jede Rolle
+   zählt, ein später entzogener Zugang zählt in seinem Monat weiter. Nichts wird gespeichert (D-176).
+2. **Umfang der Zahlen:** der laufende Monat und die drei Monate davor, dazu der Durchschnitt der drei abgeschlossenen
+   Monate mit einer Nachkommastelle. Er fehlt, solange der Betrieb nicht alle drei Monate vollständig bestand.
+3. **Betreiber-Bereich:** neue Fassung der Übersicht mit den Zahlen je Betrieb, in der Spalte „Paket und Zugänge“
+   unter den Höchstwerten. Neue Vertragsfassung nach dem Muster von T-148a und T-149a (eigener `Accept`-Wert); die
+   Fassungen v1 bis v4 antworten byte-gleich. Zweite Stufe und Protokoll wie heute.
+4. **Web des Kunden:** Der Administrator mit Sicht auf den ganzen Betrieb sieht dieselben Zahlen unter „Mitarbeiter“
+   bei den Zugängen. Standortleitung und Mitarbeiter bekommen sie nicht, auch nicht vom Server. Neue Vertragsfassung;
+   die bestehenden antworten byte-gleich.
+5. **Rechte:** Keine Laufzeitrolle bekommt ein neues Tabellenrecht. Jedes neue Recht eines Funktionseigentümers
+   steht im Bericht.
+6. **Tempo:** Die Übersicht des Betreibers läuft mit acht Sekunden Zeitgrenze über alle Betriebe. Der Bericht belegt
+   die Dauer bei frogs-Größe (200 Personen, vier Monate, etwa 20.000 Zeiten in einem Betrieb).
+7. **Nachzug aus T-154 (App):** Der Archivabgleich im `OfflineSyncScheduler` meldet alle 60 Sekunden seinen Abschluss
+   (`completedListeners` in `reconcileArchives`), auch wenn nichts wartet, und der `OfflineCaptureCoordinator` liest
+   dann jedes Mal `GET /v1/restore-recovery/reviews`. Künftig liest die App nach einem Archivabgleich nur, wenn
+   lokale Wiederaufnahme-Belege da sind, der Abgleich gerade einen gelöscht hat, der letzte Serverstand offene Fälle
+   nennt oder in dieser Sitzung noch kein Serverstand gelesen wurde. Nach Sitzungsbeginn und nach jedem
+   Übertragungslauf liest sie weiter immer.
+8. **`infrastructure/DEPLOY.md`:** wo die Zahlen stehen, wie gezählt wird, und dass eine spätere Änderung an Zeiten
+   die Zahl eines Monats ändert, bis der Monatsabschluss (T-152) sie festhält.
 
 ### Tests und Nachweis
 
-- **Server:** Ein offener eigener Fall erscheint, ein geschlossener nicht. Fälle einer anderen Person und eines
-  anderen Betriebs erscheinen nicht. Eine gefälschte Kombination aus Betrieb, Person und Zugang liest nichts, ebenso
-  ein entzogener Zugang und ein pausierter Betrieb. Ohne die Rolle kein Aufruf; Laufzeitrollen lesen die Tabellen
-  nicht direkt. Grenze 50 mit Gesamtzahl, Reihenfolge.
-- **HTTP:** ohne Sitzung 401; die Antwort hat genau die vereinbarten Schlüssel; `GET /v1/restore-recovery` antwortet
-  unverändert.
-- **App:** lokale Kopie gelöscht und Fall offen: Hinweis bleibt. Fall geschlossen: Hinweis weg nach dem nächsten
-  Lauf. Dieselbe Erfassung lokal und vom Server: eine Zeile. Abmelden und Kontowechsel leeren den Stand. 404, 5xx
-  und fehlendes Netz lassen Erfassen und Übertragen unberührt.
-- **Schwächungsprobe (AGENTS 4),** Liste aus dem Diff: jede Bedingung der Lesefunktion einzeln, das Recht (`GRANT`),
-  die Bindung an die Person in der App, die Unabhängigkeit vom Erfassen.
+- **Zählung:** eine Person mit vielen Zeiten zählt einmal; eine gelöschte Zeit zählt nicht; eine Person mit nur
+  gelöschten Zeiten zählt nicht; eine geänderte Zeit zählt im Monat ihres wirksamen Beginns, auch über die
+  Monatsgrenze; laufend, nachgetragen und entzogen zählen. Monatsgrenze auf die Sekunde, auch in den Monaten der
+  Zeitumstellung.
+- **Durchschnitt:** drei volle Monate mit Rundung auf eine Stelle; weniger als drei volle Monate ohne Wert.
+- **Trennung:** Zeiten eines anderen Betriebs zählen nie. Der Administrator liest nur den eigenen Betrieb;
+  Standortleitung, Mitarbeiter und ein Administrator eines anderen Betriebs lesen nichts. Der Betreiber nur mit
+  zweiter Stufe.
+- **Verträge:** alte Fassungen byte-gleich; die neue mit genau den vereinbarten Schlüsseln.
+- **App (Punkt 7):** eine Stunde Leerlauf ohne Fälle löst aus dem Archivabgleich keinen Lesevorgang aus; mit offenem
+  Fall liest die App weiter, bis der Server ihn nicht mehr nennt; die vier Ausnahmen je einzeln.
+- **Schwächungsprobe (AGENTS 4),** Liste aus dem Diff: jede Bedingung der Zählung und der Lesefunktionen, jedes
+  Recht, die Bedingungen aus Punkt 7.
 - **Rot zuerst.** Volle CI auf dem Pull Request, unabhängiges Review (AGENTS 4), die Ausgabe von `gh pr checks` in
-  `.t154-review/`. **Bericht:** `.t154-review/bericht.md` nach AGENTS 8, mit Quelle zu jeder Entscheidung.
+  `.t156-review/`. **Bericht:** `.t156-review/bericht.md` nach AGENTS 8, mit Quelle zu jeder Entscheidung.
 
 ### Ablauf (AGENTS 7)
 
-Zweig `task/t154` vom aktuellen `main`, Commits dort, Pull Request gegen `main`. Die Meldung an den TL nennt Zweig,
+Zweig `task/t156` vom aktuellen `main`, Commits dort, Pull Request gegen `main`. Die Meldung an den TL nennt Zweig,
 Commit-SHA, Pull Request und den CI-Lauf zu genau diesem Commit. Kein Merge vor `APPROVED`.
 
 ### Grenzen
 
-- Kein neuer Schreibweg. Keine Änderung an Erfassen, Übertragen, Sperrbildschirm, Web und Mindest-Builds. Kein
-  lokales Schema, keine neue Abhängigkeit, nichts unter `ADO/`. Fehlt etwas: melden statt erweitern.
+- Keine gespeicherte Zahl, keine Rechnung, kein Preis, kein Export. An der App nur Punkt 7. Keine neue
+  Abhängigkeit, kein lokales Schema, nichts unter `ADO/`. Fehlt etwas: melden statt erweitern.
 - Kein Deploy, kein Server, kein Supabase, kein EAS-Build, keine GHCR-Paketaktion, kein manueller Workflow-Start,
   keine Image-Pulls, nichts installieren.
 - `acceptance.yml`, `.dossier/`, `junit-*.xml` und `Claude outputs/` gehören dem PO: nicht ändern, nicht committen,

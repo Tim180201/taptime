@@ -2262,3 +2262,14 @@ Mindest-Builds aus DEPLOY.md bleibt. Den vollen CI-Nachbau (D-171) macht der TL 
 **Warum:** Der PO ist weiter nicht am Mac. T-154 hat einen App-Teil; im selben Build spart das einen Build und eine
 Geräteabnahme. Preis: Das Paket wird größer, eine Ursache beim Deploy ist schwerer einzugrenzen, und bis dahin kann der
 harmlose WAL-Fehlalarm aus T-144 erneut auftreten.
+
+## D-176 · Nutzungszahl je Monat: Anzeige, Durchschnitt, kein gespeicherter Wert · 01.12.2026 · Claude (TL)
+Ergänzt die Zählregel aus D-170 für T-156. Gezeigt werden der laufende Monat und die drei Monate davor, je Betrieb im
+Betreiber-Bereich und für den Administrator des Kunden im Web. Der Durchschnitt ist das Mittel der drei abgeschlossenen
+Monate vor dem laufenden, mit einer Nachkommastelle; er erscheint erst, wenn der Betrieb alle drei Monate vollständig
+bestand. Die Zahl wird bei jedem Aufruf aus den wirksamen Zeiten berechnet und nicht gespeichert. Wer später eine Zeit
+nachträgt, ändert oder löscht, ändert damit die Zahl des betroffenen Monats, bis der Monatsabschluss (T-152) sie
+festhält. Eine laufende Zeit zählt im Monat ihres Beginns. Empfehlung an den PO: Die Rechnung nennt den Tag, an dem
+die Zahl abgelesen wurde. Wie gerundet und ab wann berechnet wird, regelt der Vertrag mit frogs.
+**Warum:** Beide Seiten sollen dieselbe Zahl nachrechnen können (D-170). Eine gespeicherte Zahl könnte von den
+sichtbaren Zeiten abweichen, und vor dem Monatsabschluss gibt es keinen Zeitpunkt, an dem ein Monat feststeht.
