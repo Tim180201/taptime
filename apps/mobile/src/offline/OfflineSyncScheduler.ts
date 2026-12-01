@@ -71,6 +71,7 @@ const defaultTimer: OfflineSchedulerTimerPort = {
 export class OfflineSyncScheduler {
   private state: OfflineSyncSchedulerState = Object.freeze({ status: 'idle', queueCount: 0 });
   private readonly listeners = new Set<() => void>();
+  private readonly completedListeners = new Set<() => void>();
   private readonly restoreListeners = new Set<(newOperation: boolean) => void>();
   private flight: Promise<OfflineSyncSchedulerState> | null = null;
   private timerHandle: unknown | null = null;
@@ -104,10 +105,15 @@ export class OfflineSyncScheduler {
     return this.state;
   }
 
-  subscribe(listener: () => void, restoreListener?: (newOperation: boolean) => void): () => void {
+  subscribe(listener: () => void, restoreListener?: (newOperation: boolean) => void, completedListener?: () => void): () => void {
     this.listeners.add(listener);
     if (restoreListener) this.restoreListeners.add(restoreListener);
-    return () => { this.listeners.delete(listener); if (restoreListener) this.restoreListeners.delete(restoreListener); };
+    if (completedListener) this.completedListeners.add(completedListener);
+    return () => {
+      this.listeners.delete(listener);
+      if (restoreListener) this.restoreListeners.delete(restoreListener);
+      if (completedListener) this.completedListeners.delete(completedListener);
+    };
   }
 
   trigger(trigger: OfflineSyncTrigger): Promise<OfflineSyncSchedulerState> {
@@ -122,10 +128,12 @@ export class OfflineSyncScheduler {
       this.transmissionPause = null;
     }
     this.cancelTimer();
-    const operation = this.prepareDrain(trigger, this.transmissionGeneration);
+    const generation = this.transmissionGeneration;
+    const operation = this.prepareDrain(trigger, generation);
     let flight!: Promise<OfflineSyncSchedulerState>;
     flight = operation.finally(() => {
       if (this.flight === flight) this.flight = null;
+      if (this.isTransmissionCurrent(generation)) for (const listener of this.completedListeners) listener();
     });
     this.flight = flight;
     if (resuming) void this.reconcileArchives(true);
@@ -266,6 +274,7 @@ export class OfflineSyncScheduler {
     let flight!: Promise<void>;
     flight = operation().finally(() => {
       if (this.archiveFlight === flight) this.archiveFlight = null;
+      if (current()) for (const listener of this.completedListeners) listener();
       if (!this.stopped) {
         this.archiveNextAttemptAt = Math.max(this.archiveNextAttemptAt,
           this.now() + OFFLINE_ARCHIVE_POLL_MILLISECONDS);

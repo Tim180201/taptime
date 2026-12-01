@@ -1,5 +1,5 @@
 import { evidenceDigest, type RestoreCommand, type StoredOfflineCommand } from './OfflineEvidence';
-import { parseRestoreRecoveryStateV1, type RestoreRecoveryStateV1,
+import { parseRestoreReviewsV1, type RestoreReviewsV1, parseRestoreRecoveryStateV1, type RestoreRecoveryStateV1,
   type RestoreEvidenceReceiptV1 } from '@taptime/offline-sync-contract';
 import type { OfflineSequenceSkipCommand, OfflineSequenceSkipResult } from '@taptime/offline-sync-contract';
 import type { BusinessEngineEscalationReason } from '@taptime/core';
@@ -111,6 +111,12 @@ export class OfflineLifecycleClient implements OfflineLifecycleApiPort {
     this.eventV4Endpoint = new URL(OFFLINE_EVENT_V4_PATH, apiBaseUrl);
     this.reconciliationEndpoint = new URL(RECONCILIATION_V2_PATH, apiBaseUrl);
     this.reviewStateEndpoint = new URL(REVIEW_STATE_PATH, apiBaseUrl);
+  }
+
+  async readRestoreReviews(): Promise<RestoreReviewsV1 | null> {
+    const response = await this.requests.get?.(new URL('/v1/restore-recovery/reviews', this.eventV4Endpoint));
+    if (response?.status !== 'response' || response.statusCode !== 200 || !isJsonContentType(response.contentType)) return null;
+    return parseRestoreReviewsV1(parseJsonObject(response.body));
   }
 
   async discoverRecovery(): Promise<RecoveryDiscovery> {

@@ -283,6 +283,7 @@ export interface BackendApiDependencies {
   readonly healthCheck?: () => Promise<void>;
   readonly sessionAuthority: SessionAuthorityResolver;
   readonly brandingReader?: (session: { organizationId:string; userId:string; membershipId:string }) => Promise<import('@taptime/core').BrandingResponse|null>;
+  readonly restoreReviewsReader?: (session: { readonly organizationId: string; readonly userId: string; readonly membershipId: string }) => Promise<import('@taptime/offline-sync-contract').RestoreReviewsV1>;
   readonly restoreRecoveryReader?: (session: { readonly organizationId: string; readonly userId: string; readonly membershipId: string }) => Promise<import('@taptime/offline-sync-contract').RestoreRecoveryStateV1>;
   readonly recordMembershipSignIn?: (session: { readonly organizationId: string; readonly userId: string; readonly membershipId: string }) => Promise<void>;
   readonly administrationSessionAuthority?: AdministrationSessionAuthorityResolver;
@@ -401,7 +402,7 @@ export type BackendApiRoute =
   | 'scan_context_v2'
   | 'session'
   | 'session_v2'
-  | 'restore_recovery' | 'restore_evidence' | 'restore_evidence_v2';
+  | 'restore_recovery' | 'restore_reviews' | 'restore_evidence' | 'restore_evidence_v2';
 
 export interface BackendApiDiagnostic {
   readonly code:

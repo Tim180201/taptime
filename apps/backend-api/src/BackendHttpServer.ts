@@ -209,6 +209,7 @@ export const BACKEND_HTTP_ROUTES = Object.freeze({
   '/v1/administration/nfc-tags/reassign': 'admin_reassign_nfc_tag',
   '/v1/administration/setup-projection': 'admin_setup_projection',
   '/v2/administration/setup-projection': 'admin_setup_projection_v2',
+  '/v1/restore-recovery/reviews': 'restore_reviews',
   '/v1/restore-recovery': 'restore_recovery',
   '/v2/restore-recovery/evidence': 'restore_evidence_v2',
   '/v1/restore-recovery/evidence': 'restore_evidence',
@@ -439,7 +440,7 @@ async function handleRequest(
   }
   options = optionsWithDiagnosticRoute(options, route);
 
-  const expectedMethod = route === 'health' || route === 'operator_session' || route === 'session' || route === 'session_v2' || route === 'branding' || route === 'restore_recovery'
+  const expectedMethod = route === 'health' || route === 'operator_session' || route === 'session' || route === 'session_v2' || route === 'branding' || route === 'restore_recovery' || route === 'restore_reviews'
     ? 'GET'
     : 'POST';
   if (request.method !== expectedMethod) {
@@ -531,11 +532,12 @@ async function handleRequest(
     respondJson(response,200,brand,BRANDING_MAX_BYTES);
     return;
   }
-  if (route === 'restore_recovery') {
+  if (route === 'restore_recovery' || route === 'restore_reviews') {
     const resolution = await withTimeout(dependencies.sessionAuthority.resolve(accessToken), timeoutMilliseconds);
     if (resolution.status === 'rejected') { respondError(response, 401, 'unauthorized'); return; }
-    if (!dependencies.restoreRecoveryReader) { respondError(response, 503, 'service_unavailable'); return; }
-    const state = await withTimeout(dependencies.restoreRecoveryReader(resolution.session), timeoutMilliseconds);
+    const reader = route === 'restore_reviews' ? dependencies.restoreReviewsReader : dependencies.restoreRecoveryReader;
+    if (!reader) { respondError(response, 503, 'service_unavailable'); return; }
+    const state = await withTimeout<unknown>(reader(resolution.session), timeoutMilliseconds);
     respondJson(response, 200, state);
     return;
   }
@@ -3355,7 +3357,7 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
       return 'employee_enrollment_failed';
     case 'session':
     case 'session_v2':
-    case 'branding': case 'restore_recovery':
+    case 'branding': case 'restore_recovery': case 'restore_reviews':
       return 'session_resolution_failed';
     case 'scan_context':
     case 'scan_context_v2':

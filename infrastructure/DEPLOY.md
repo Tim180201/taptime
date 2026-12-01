@@ -47,6 +47,7 @@ Auch das Ausschalten des Schalters lässt wartende Belege unverändert. Auf Ger�
 4. **Rollback.** Nach einem Rollback auf einen Serverstand vor T-055a erfassen die neuen Apps weiter lokal und warten mit der Übertragung. Nach dem erneuten Deploy übertragen sie die gesammelten Belege automatisch.
 
 Nach einer Wiederherstellung bearbeitet die Verwaltung die Belege in „Zeiten prüfen“ gemäß `infrastructure/RESTORE.md`.
+Mit T-154 zeigt die App eigene offene Fälle auch nach der Archivierung des Gerätebelegs bis zum nächsten Abgleich nach dem Prüfabschluss an. SQL-, HTTP- und App-Tests belegen diesen Ablauf, weil eine Geräteprüfung eine Wiederherstellung voraussetzen würde.
 
 ## PO-Schritte für Deploy 10: T-135 und T-136b
 

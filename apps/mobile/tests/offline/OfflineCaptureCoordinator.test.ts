@@ -2340,7 +2340,8 @@ function activeContext() {
   };
 }
 
-async function accountHarness(newBusiness=false,withBreak=false,decide?:(command:OfflineLifecycleEventCommandV3)=>OfflineCanonicalDecision,branding?:MobileBranding) {
+async function accountHarness(newBusiness=false,withBreak=false,decide?:(command:OfflineLifecycleEventCommandV3)=>OfflineCanonicalDecision,branding?:MobileBranding,
+  reviewsGet?: (url: URL) => Promise<import('../../src/transport/AuthenticatedHttpRequestExecutor').AuthenticatedHttpResult>) {
   const root = mkdtempSync(join(tmpdir(), 't076-coordinator-'));
   const values = new Map<string, string>();
   const listeners = new Set<() => void>();
@@ -2446,7 +2447,10 @@ async function accountHarness(newBusiness=false,withBreak=false,decide?:(command
     }, { ...emptyOutbox(), async read() {
       return h.legacyBlocked ? { kind: 'protected_v1', binding: {organizationId: ids.organization, userId: ids.user}, command: {} } as unknown as import('../../src/scan/LifecycleEvidenceOutbox').StoredLifecycleEvidence : null;
     } }, (() => { let id = 0; return () => `f0000000-0000-4000-8000-${String(++id).padStart(12, '0')}`; })(),
-    { bind() {} }, () => new Date(time+clockSkew), storage,undefined,branding);
+    { bind() {} }, () => new Date(time+clockSkew), storage,undefined,branding, reviewsGet && (() =>
+      new OfflineLifecycleClient(new URL('https://api.example.invalid'), {
+        get: reviewsGet, post: async () => { throw Error('Expected GET'); },
+      }).readRestoreReviews()));
   await coordinator.start(); await scheduler.whenIdle();
   return { ...h, get mode() { return h.mode; }, set mode(value: string) { h.mode = value; },
     get legacyBlocked() { return h.legacyBlocked; }, set legacyBlocked(value: boolean) { h.legacyBlocked = value; },
@@ -2524,4 +2528,150 @@ it('T149b opens the cached brand before the first restored offline view and revo
       expect(h.coordinator.getBranding()).toBeNull();
     } finally {unsubscribe();}
   } finally {await h.close();}
+});
+
+describe('T154 restore notices', () => {
+  const row = {workEventId:ids.event,occurredAt:'2026-07-18T10:00:00.000Z'};
+  const response = (reviews: {workEventId:string;occurredAt:string}[], totalCount = reviews.length) => ({
+    status:'response' as const,statusCode:200,contentType:'application/json',body:JSON.stringify({reviews,totalCount}),
+  });
+  it('merges local and server rows, keeps an archived open case and clears it on the next completed run',async()=>{
+    const get = vi.fn(async (_url:URL)=>response([row]));
+    const h = await accountHarness(false,false,undefined,undefined,get);
+    try {
+      await vi.waitFor(()=>expect(h.coordinator.getState().restoreReviews).toEqual([row]));
+      expect(get.mock.calls.every(([url])=>url.pathname==='/v1/restore-recovery/reviews')).toBe(true);
+      const local = vi.spyOn(h.database(),'readRestoreReviews').mockResolvedValue([row]);
+      await h.coordinator.refreshOfflineGrant();
+      await vi.waitFor(()=>expect(local).toHaveBeenCalled());
+      expect(h.coordinator.getState().restoreReviews).toEqual([row]);
+      local.mockResolvedValue([]);
+      await h.coordinator.refreshOfflineGrant();
+      await h.scheduler().whenIdle();
+      expect(h.coordinator.getState().restoreReviews).toEqual([row]);
+      get.mockResolvedValue(response([]));
+      await h.scheduler().trigger('manual');
+      await vi.waitFor(()=>expect(h.coordinator.getState().restoreReviews).toBeUndefined());
+    } finally { await h.close(); }
+  });
+  it('refreshes after archive polling even if no new capture triggered a transmission',async()=>{
+    const get = vi.fn(async (_url:URL)=>response([row]));
+    const h = await accountHarness(false,false,undefined,undefined,get);
+    try {
+      expect(h.coordinator.getState().restoreReviews).toEqual([row]);
+      get.mockResolvedValue(response([]));
+      await h.scheduler().reconcileArchives(true);
+      await vi.waitFor(()=>expect(h.coordinator.getState().restoreReviews).toBeUndefined());
+    } finally { await h.close(); }
+  });
+  it('keeps only local receipts on first read failure and the last confirmed rows on loss of session context',async()=>{
+    const get = vi.fn(async (_url:URL)=>response([]));
+    get.mockRejectedValue(Error('Offline'));
+    const h = await accountHarness(false,false,undefined,undefined,get);
+    try {
+      vi.spyOn(h.database(),'readRestoreReviews').mockResolvedValue([row]);
+      await h.coordinator.refreshOfflineGrant();
+      expect(h.coordinator.getState().restoreReviews).toEqual([row]);
+      const remote = {...row,workEventId:ids.receipt};
+      get.mockResolvedValue(response([remote]));
+      await h.scheduler().trigger('manual');
+      await vi.waitFor(()=>expect(h.coordinator.getState().restoreReviews).toEqual([row,remote]));
+      const late = Promise.withResolvers<ReturnType<typeof response>>();
+      get.mockImplementation(()=>late.promise);
+      await h.scheduler().trigger('manual');
+      h.suspend();
+      late.resolve(response([]));
+      await vi.waitFor(()=>expect(h.coordinator.getState().status).toBe('offline_ready'));
+      expect(h.coordinator.getState().restoreReviews).toEqual([row,remote]);
+    } finally { await h.close(); }
+  });
+  it('hides another signed-in membership’s server page when restoring the old device owner offline',async()=>{
+    const remote = {...row,workEventId:ids.receipt};
+    const get = vi.fn(async (_url:URL)=>response([row]));
+    const h = await accountHarness(false,false,undefined,undefined,get);
+    try {
+      h.mode = 'unconfirmed';
+      expect((await h.coordinator.captureManual({targetType:'customer',targetId:ids.customer})).status).toBe('saved');
+      await h.scheduler().whenIdle();
+      get.mockResolvedValue(response([remote]));
+      h.change({...session,organizationId:ids.item,userId:ids.command,membershipId:ids.identity});
+      await vi.waitFor(()=>expect(h.coordinator.getState()).toMatchObject({
+        status:'protected_pending',restoreReviews:[remote],
+      }));
+      h.suspend();
+      await vi.waitFor(()=>expect(h.coordinator.getState().status).toBe('saved_locally'));
+      expect(h.coordinator.getState().restoreReviews).toBeUndefined();
+    } finally { await h.close(); }
+  });
+  it('passes the count beyond the first fifty to both notices and replaces it on refresh',async()=>{
+    const reviews = Array.from({length:50},(_,i)=>({...row,workEventId:`10000000-0000-4000-8000-${String(i).padStart(12,'0')}`}));
+    const get = vi.fn(async (_url:URL)=>response(reviews,53));
+    const h = await accountHarness(false,false,undefined,undefined,get);
+    try {
+      expect(h.coordinator.getState()).toMatchObject({restoreReviews:reviews,additionalRestoreReviews:3});
+      get.mockResolvedValue(response([row]));
+      await h.scheduler().trigger('manual');
+      await vi.waitFor(()=>expect(h.coordinator.getState().additionalRestoreReviews).toBeUndefined());
+    } finally { await h.close(); }
+  });
+  it('ignores a delayed older page after a newer run reports closure',async()=>{
+    const get = vi.fn(async (_url:URL)=>response([row]));
+    const h = await accountHarness(false,false,undefined,undefined,get);
+    try {
+      const late = Promise.withResolvers<ReturnType<typeof response>>();
+      get.mockImplementationOnce(()=>late.promise).mockResolvedValue(response([]));
+      await h.scheduler().trigger('manual');
+      await h.scheduler().trigger('manual');
+      await vi.waitFor(()=>expect(h.coordinator.getState().restoreReviews).toBeUndefined());
+      late.resolve(response([row]));
+      await new Promise(resolve=>setImmediate(resolve));
+      expect(h.coordinator.getState().restoreReviews).toBeUndefined();
+    } finally { await h.close(); }
+  });
+  it.each(['404','503','426','unreadable','non-JSON','offline','pending'])('retains the last good session state and captures and submits during %s',async failure=>{
+    const get = vi.fn(async (_url:URL)=>response([row]));
+    const h = await accountHarness(false,false,undefined,undefined,get);
+    try {
+      await vi.waitFor(()=>expect(h.coordinator.getState().restoreReviews).toEqual([row]));
+      get.mockClear().mockImplementation(async()=>{
+        if (failure === 'pending') return new Promise(()=>{});
+        if (failure === 'offline') throw Error('No network');
+        if (failure === 'non-JSON') return {...response([]),contentType:'text/html'};
+        if (failure === 'unreadable') return {...response([]),body:'{'};
+        return {...response([]),statusCode:Number(failure)};
+      });
+      await h.scheduler().trigger('manual');
+      expect(get).toHaveBeenCalled();
+      expect((await h.coordinator.captureManual({targetType:'customer',targetId:ids.customer})).status).toBe('saved');
+      await h.scheduler().whenIdle();
+      expect(h.sent).toHaveLength(1);
+      expect(h.coordinator.getState().restoreReviews).toEqual([row]);
+      expect(h.coordinator.getState().updateRequired).toBeUndefined();
+      h.suspend();
+      await vi.waitFor(()=>expect(h.coordinator.getState().status).toBe('offline_ready'));
+      expect(h.coordinator.getState().restoreReviews).toEqual([row]);
+    } finally { await h.close(); }
+  });
+  it.each(['organizationId','userId','membershipId','logout','rejected'] as const)(
+    'clears the notice on %s and ignores a late response',async change=>{
+      const get = vi.fn(async (_url:URL)=>response([row]));
+      const h = await accountHarness(false,false,undefined,undefined,get);
+      try {
+        await vi.waitFor(()=>expect(h.coordinator.getState().restoreReviews).toEqual([row]));
+        const late = Promise.withResolvers<ReturnType<typeof response>>();
+        get.mockImplementationOnce(()=>late.promise).mockRejectedValue(Error('Offline'));
+        await h.scheduler().trigger('manual');
+        if (change === 'logout') h.logout();
+        else if (change === 'rejected') h.setSessionState({status:'unauthenticated',reason:'authority_rejected'});
+        else h.change({...session,[change]:ids.item});
+        expect(h.coordinator.getState().restoreReviews).toBeUndefined();
+        late.resolve(response([row]));
+        await new Promise(resolve=>setImmediate(resolve));
+        expect(h.coordinator.getState().restoreReviews).toBeUndefined();
+        if (change !== 'logout' && change !== 'rejected') {
+          h.change(session);
+          expect(h.coordinator.getState().restoreReviews).toBeUndefined();
+        }
+      } finally { await h.close(); }
+    });
 });
