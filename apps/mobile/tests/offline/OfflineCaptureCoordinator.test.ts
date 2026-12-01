@@ -2554,6 +2554,21 @@ describe('T154 restore notices', () => {
       await vi.waitFor(()=>expect(h.coordinator.getState().restoreReviews).toBeUndefined());
     } finally { await h.close(); }
   });
+  it('keeps a closed case with a local receipt visible until archival removes that receipt',async()=>{
+    const get = vi.fn(async (_url:URL)=>response([row]));
+    const h = await accountHarness(false,false,undefined,undefined,get);
+    try {
+      const local = vi.spyOn(h.database(),'readRestoreReviews').mockResolvedValue([row]);
+      await h.coordinator.refreshOfflineGrant();
+      await h.scheduler().whenIdle();
+      get.mockResolvedValue(response([]));
+      await h.scheduler().trigger('manual');
+      expect(h.coordinator.getState().restoreReviews).toEqual([row]);
+      local.mockResolvedValue([]);
+      await h.coordinator.refreshOfflineGrant();
+      await vi.waitFor(()=>expect(h.coordinator.getState().restoreReviews).toBeUndefined());
+    } finally { await h.close(); }
+  });
   it('refreshes after archive polling even if no new capture triggered a transmission',async()=>{
     const get = vi.fn(async (_url:URL)=>response([row]));
     const h = await accountHarness(false,false,undefined,undefined,get);

@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { Pool, type PoolClient } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
-import { migrate } from '../src/index.js';
+import { applyMigrationSet, loadMigrations, migrate } from '../src/index.js';
+import { closePoolAndDropTestDatabase } from './support/postgresTestDatabaseCleanup.mjs';
 
-const pool = new Pool({ connectionString: process.env.B3_DATABASE_URL });
+const connectionString = process.env.B3_DATABASE_URL ?? 'postgresql://timbartz@127.0.0.1:5432/taptime_b3';
+const pool = new Pool({connectionString});
 const signature = 'taptime_server.read_own_restore_reviews_v1(uuid,uuid,uuid)';
 const read = 'SELECT * FROM taptime_server.read_own_restore_reviews_v1($1,$2,$3)';
 let db: PoolClient;
@@ -87,15 +89,42 @@ it('grants EXECUTE only to the resolver role',async()=>{
   await db.query('SET LOCAL ROLE taptime_server_lifecycle');
   await deny(own);
 });
-it.each(['restore_recovery_evidence','restore_recovery_resolutions'])(
-  'grants no runtime role direct reads of %s',async table=>{
-    const rights = await db.query(`SELECT rolname FROM pg_roles WHERE ${runtimeRoles}
-      AND has_any_column_privilege(oid,$1,'SELECT')`,[`taptime_server.${table}`]);
-    expect(rights.rows).toEqual([]);
-  });
+const reviewTables = ['restore_recovery_evidence','restore_recovery_resolutions'];
+async function tableAccess(database: Pool) {
+  const snapshot = await database.query(`SELECT c.relname,c.relowner::regrole::text AS owner,
+      c.relacl::text AS table_acl,c.relrowsecurity,c.relforcerowsecurity,
+      (SELECT jsonb_object_agg(a.attname,a.attacl::text) FROM pg_attribute a
+        WHERE a.attrelid=c.oid AND a.attacl IS NOT NULL AND NOT a.attisdropped) AS column_acls,
+      (SELECT jsonb_agg(to_jsonb(p) ORDER BY p.policyname) FROM pg_policies p
+        WHERE p.schemaname='taptime_server' AND p.tablename=c.relname) AS policies
+    FROM pg_class c WHERE c.relnamespace='taptime_server'::regnamespace
+      AND c.relname=ANY($1) ORDER BY c.relname`,[reviewTables]);
+  expect(snapshot.rows.map(row=>row.relname)).toEqual(reviewTables);
+  return snapshot.rows;
+}
+it('preserves both tables’ grants, column grants, RLS and policies when upgrading to 075',async()=>{
+  const name = `t154_upgrade_${randomUUID().replaceAll('-','')}`;
+  const url = new URL(connectionString);
+  url.pathname = '/' + name;
+  await pool.query(`CREATE DATABASE "${name}" TEMPLATE template0`);
+  const upgrade = new Pool({connectionString:url.href});
+  try {
+    const migrations = await loadMigrations();
+    const index = migrations.findIndex(m=>m.version==='075');
+    expect(index).toBeGreaterThan(0);
+    await applyMigrationSet(upgrade,migrations.slice(0,index));
+    const before = await tableAccess(upgrade);
+    await applyMigrationSet(upgrade,[migrations[index]!]);
+    expect(await tableAccess(upgrade)).toEqual(before);
+  } finally {
+    await closePoolAndDropTestDatabase({targetPool:upgrade,installerPool:pool,databaseName:name});
+  }
+});
 it('denies the session resolver direct reads of both review tables',async()=>{
   await db.query('SET LOCAL ROLE taptime_identity_resolver');
-  for (const table of ['restore_recovery_evidence','restore_recovery_resolutions']) {
+  for (const table of reviewTables) {
+    const rights = await db.query("SELECT has_any_column_privilege(current_user,$1,'SELECT') AS direct",[`taptime_server.${table}`]);
+    expect(rights.rows).toEqual([{direct:false}]);
     await db.query('SAVEPOINT denial');
     await expect(db.query(`SELECT * FROM taptime_server.${table}`)).rejects.toMatchObject({code:'42501'});
     await db.query('ROLLBACK TO denial');
