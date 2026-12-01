@@ -2614,6 +2614,16 @@ describe('T154 restore notices', () => {
       await vi.waitFor(()=>expect(h.coordinator.getState().additionalRestoreReviews).toBeUndefined());
     } finally { await h.close(); }
   });
+  it('shows a local event beyond the server page even when it is included in the server total',async()=>{
+    const page = Array.from({length:50},(_,i)=>({...row,workEventId:`10000000-0000-4000-8000-${String(i).padStart(12,'0')}`}));
+    const local = {...row,occurredAt:'2026-07-18T10:01:00.000Z'};
+    const h = await accountHarness(false,false,undefined,undefined,async()=>response(page,51));
+    try {
+      vi.spyOn(h.database(),'readRestoreReviews').mockResolvedValue([local]);
+      await h.coordinator.refreshOfflineGrant();
+      expect(h.coordinator.getState()).toMatchObject({restoreReviews:[...page,local],additionalRestoreReviews:1});
+    } finally { await h.close(); }
+  });
   it('ignores a delayed older page after a newer run reports closure',async()=>{
     const get = vi.fn(async (_url:URL)=>response([row]));
     const h = await accountHarness(false,false,undefined,undefined,get);
