@@ -2235,3 +2235,22 @@ nachgetragen oder gelöscht hat, steht im Web unter „Zeiten prüfen“ in eine
 und ohne Freigabe; die Standortleitung sieht ihren Bereich.
 **Warum:** Eine Grenze für alle drei Wege, sonst umgehen Löschen und Nachtragen die Regel. Über Löschen und Nachtragen
 ging „alles ändern“ schon; beim Ändern bleiben vorher und nachher sichtbar.
+
+## D-173 · Fremde Zeiten: D-134 bleibt; das Ziel ändert man nur an eigenen Zeiten · 01.12.2026 · Claude (TL)
+Berichtigt D-163 und D-172. Dort steht für Zeiten anderer Personen „wie heute mit Grund“. Richtig ist D-134: Die
+Standortleitung ändert, trägt nach und beendet fremde Zeiten mit Grund, der Administrator ohne; Löschen braucht in
+keiner Rolle einen Grund. Den Wechsel von online und vor Ort an einer fremden Zeit begründet jede Rolle (T-148). Neu
+aus D-172 bleibt: Eigene ältere Zeiten ändert, trägt nach und löscht nur ein Administrator, mit Grund; beim Löschen
+wählt er einen der vorhandenen Gründe. Kunde, Schüler oder Projekt lassen sich nur an eigenen Zeiten ändern; bei
+fremden Zeiten bleibt es bei Beginn, Ende und online oder vor Ort (D-092). So ist T-147a gebaut (Migration 074).
+**Warum:** Der TL hatte D-134 beim Schreiben von D-163, D-172 und des Briefs nicht gelesen. Development hat
+nachgefragt. Seither sucht der TL vor jedem Brief alle Entscheidungen zum Thema, nicht nur die letzten.
+
+## D-174 · „Selbst geändert“ zeigt keine Prüfentscheidungen · 30.11.2026 · Tim (PO)
+Ändert eine Standortleitung oder ein Administrator eigene Zeiten über einen Prüffall oder eine Wiederaufnahme, steht
+das nicht in der Liste „Selbst geändert“ (D-172). Die Monatsgrenze der Standortleitung gilt auch auf diesem Weg,
+und die Entscheidung bleibt mit Grund in der Historie der Zeit. Gewählt vom PO im Chat mit Development während
+T-147a; der TL hat den Schnitt im Review angenommen und hier am 01.12. festgehalten. Ob die Liste das später zeigt,
+entscheidet der PO, am ehesten mit dem Monatsabschluss (T-152).
+**Warum:** Die Liste zeigt, was ohne Grund und ohne Freigabe geändert wird. Eine Prüfentscheidung hat einen Grund und
+einen eigenen Ablauf. Der Weg steht nur der Leitung offen, und die Zeitbox von T-147a war erreicht.

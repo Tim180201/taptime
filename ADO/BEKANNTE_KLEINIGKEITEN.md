@@ -4,7 +4,10 @@ Hierher gehören die nicht blockierenden Befunde aus Reviews und Tests (AGENTS 5
 Klammern, Einzelheiten in Git. Erledigte Zeilen werden entfernt, nicht durchgestrichen. Keine Seitengrenze, aber nichts
 als diese Liste. Einordnung in die Analyse-Pakete mit B16. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
 
-- **T-149b, TL-Review (P2/P3):** Zwei Tests fehlen: dass eine von Schema 8, 9 oder 10 gehobene Datenbank die Tabelle `offline_branding` hat (ohne den Aufstiegsschritt bleiben alle App-Tests grün), und dass eine erzwungene Abmeldung die Marke löscht. Der Code ist richtig; die Tests kommen mit T-147a.
+- **T-147a, PO und TL-Review (P2):** „Selbst geändert“ zeigt nicht, was eine Leitung über einen Prüffall oder eine Wiederaufnahme an eigenen Zeiten ändert (D-174). Der Ausschluss der Wiederaufnahmen in `read_self_time_changes_v1` hat keinen Test. Mit T-152 entscheiden.
+- **T-147a, TL-Review (P3):** Das Audit-Ereignis einer Korrektur enthält nur die Zeiten, nicht Ziel und Arbeitsmodus. Revision und Liste enthalten beides.
+- **T-147a, TL-Review (P3):** `time_edit_now_v1()` ist eine Test-Naht im Produktionsschema. Nur der Eigentümer darf sie ausführen, keine Laufzeitrolle kann sie ersetzen; mit dem nächsten Rückbau prüfen, ob sie in die Tests wandern kann.
+- **T-147a, Bericht (P2):** Ein früher lokaler API-Lauf meldete ein Timeout im Test zur verlorenen Kundenantwort; nach dem Neubau des Verwaltungs-Workspaces grün. Zwei parallel gestartete lokale Läufe teilten sich eine Testdatenbank. In der CI nicht aufgetreten.
 - **T-149b, TL-Review (P3):** Ein fast quadratisches Logo sitzt im Kopf der App eingerückt (festes Feld 96 × 32, mittig eingepasst). Besser: Breite des Felds aus dem Seitenverhältnis des PNG.
 - **T-149b, TL-Review (P3):** Sehr breite Logos werden im Kopf der App sehr flach (760 × 40 ergibt 96 × 5). In DEPLOY.md ein Seitenverhältnis bis etwa 4 : 1 empfehlen.
 - **T-149b, Bericht (P3):** Bei geschütztem oder noch nicht gebundenem lokalem Speicher liegt die online geladene Marke nur im Arbeitsspeicher; ohne Netz erscheint sie dann erst nach der nächsten Anmeldung mit Netz.

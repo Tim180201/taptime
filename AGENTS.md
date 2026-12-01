@@ -95,6 +95,8 @@ Annahmen ersetzt.
 - **Schwächungsprobe für Sperren.** Jede neue Sperre (Mandantenbindung, Rolle, Größen- oder Mengengrenze) wird für den
   Bericht einmal probeweise entfernt: Mindestens ein Test muss dann rot werden. Bleibt alles grün, fehlt der Test.
   In T-149a waren vier von fünf Bedingungen einer Lesefunktion ohne Test; das kostete eine Review-Runde.
+  Die Liste der Sperren entsteht aus dem Diff, nicht aus dem Brief: jede neue Bedingung, die ablehnt oder filtert,
+  auch ein Recht (`GRANT`, Prüfung der Datenbankrolle). In T-147a fehlten so zwei Sperren; das kostete eine Runde.
 
 ---
 
@@ -223,3 +225,8 @@ Vier Punkte, mehr nicht:
 2. Ausgeführte Verifikation (und was ausgelassen wurde, mit Grund)
 3. Verbleibende Risiken oder offene Fragen
 4. Empfohlener nächster Schritt
+
+Nennt der Bericht eine Entscheidung des Product Owners oder des Technical Lead, steht die Quelle dabei: Brief,
+D-Nummer, Review-Datei oder die Antwort im Chat mit Datum und Person. Fragt Development den Product Owner im Chat etwas
+zum Umfang, stehen Frage und Antwort unter Punkt 3. In T-147a schrieb der Bericht eine Antwort des Product Owners dem
+Technical Lead zu.

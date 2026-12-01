@@ -1,71 +1,73 @@
 # Aktuelle Aufgabe
 
-> **Stand 30.11.2026:** T-149b ist auf main (`1e77e90`, Pull Request #10). Jetzt T-147a. Danach T-147b (App), dann
-> ein Deploy und die App-Builds (D-166).
+> **Stand 01.12.2026:** T-147a ist auf main (`13f5772`, Pull Request #11). Jetzt T-147b. Danach ein Deploy und die
+> App-Builds (D-166).
 
-## T-147a · Eigene Zeiten ändern: Server und Web (D-163, D-172)
+## T-147b · Eigene Zeiten ändern: App (D-163, D-172, D-173)
 
-**Für:** Development (Astra, Extra High) · **Risiko:** hoch. Berechtigungen, Personendaten und Zeiten, aus denen Lohn
-wird · **Zeitbox:** drei Sitzungen. Reißt sie, wird die Liste „Selbst geändert“ (Punkt 6) zuerst auf Person, Tag
-und Art gekürzt und gemeldet (AGENTS 3).
+**Für:** Development (Astra, Extra High) · **Risiko:** mittel. Die App zeigt und sendet nur; jede Grenze prüft der
+Server seit T-147a · **Zeitbox:** zwei Sitzungen. Reißt sie, entfällt zuerst die Zielwahl beim Ändern (AGENTS 3).
 
-**Grundlage:** D-163, D-172, D-131. Heute: `backfill_time_record_v2` (Mitarbeiter: laufender und voriger Monat),
-`correct_time_record_v2` (nur Administrator und Standortleitung), `void_time_record_v1` (ohne Monatsgrenze).
+**Grundlage:** D-163, D-172, D-173, D-131, D-134. Vorbild ist das Web aus T-147a
+(`apps/admin-web/src/TimeEditingControls.tsx`, `TimeVoidControls.tsx`). Heute in `apps/mobile/src/timeEditing/`:
+„Ändern“ sehen nur Administrator und Standortleitung. Nachtragen und Löschen eigener Zeiten gehen in jedem geladenen
+Monat. Die Korrektur sendet v1 oder v2 und kennt die Antworten `outside_window`, `overlap` und `review_open` nicht.
 
 ### Umfang
 
-1. **Laufender Monat:** Maßgeblich ist der Beginn des Eintrags in Europe/Berlin. Die Grenze prüft der Server.
-2. **Eigene Zeiten im laufenden Monat, jede Rolle, ohne Grund:** nachtragen, eine abgeschlossene Zeit ändern (Beginn,
-   Ende, Kunde oder Schüler, online oder vor Ort) und löschen. Neu ist das Ändern für Mitarbeiter. Auch nach der
-   Änderung liegt der Beginn im laufenden Monat. Laufende Zeiten werden wie bisher beendet, nicht geändert.
-3. **Ältere Monate:** Bei eigenen Zeiten lehnt der Server Nachtragen, Ändern und Löschen ab, auch für die
-   Standortleitung. Nur ein Administrator darf es für eigene Zeiten, mit Grund. Zeiten anderer Personen ändern
-   Administrator und Standortleitung wie heute mit Grund, ohne Zeitgrenze.
-4. **Bestehende Sperren bleiben:** Überschneidung, höchstens 24 Stunden, nichts in der Zukunft, nichts nach dem
-   Austritt, offene Prüfung, offener Wiederaufnahme-Fall, erlaubtes Ziel der Person, Kommando-Quittung, Revision mit
-   unverändertem Original. Die Historie zeigt „selbst“.
-5. **Alle Vertragsversionen:** Die Grenzen gelten auch für die alten Routen. Eine ausgelieferte App bekommt für den
-   Vormonat `outside_window`. Development prüft, wie sie eine Ablehnung beim Löschen anzeigt, und meldet es.
-6. **Liste „Selbst geändert“ (Web, „Zeiten prüfen“):** je Monat alles, was Personen an eigenen Zeiten selbst
-   nachgetragen, geändert oder gelöscht haben: Person, Tag, Art, vorher und nachher, Zeitpunkt. Nur lesen, keine
-   Freigabe. Der Administrator sieht den Betrieb, die Standortleitung ihren Bereich, ein Mitarbeiter nichts. Eigener
-   Leseweg auf dem Server mit der Berechtigung der Zeiten verwalteter Personen; Seiten wie bei den anderen Listen.
-7. **Web „Meine Zeiten“:** „Ändern“ an eigenen abgeschlossenen Zeiten des laufenden Monats, mit den Feldern des
-   Nachtragens. Nachtragen und Löschen bieten nur noch den laufenden Monat an. Bei älteren Zeiten steht statt der
-   Knöpfe: „Zeiten aus früheren Monaten ändert die Verwaltung.“ Der Administrator ändert eigene ältere Zeiten
-   weiter dort, wo er heute Zeiten ändert, mit Grund.
-8. **Nachzug aus T-149b (nur Tests in der App):** Eine von Schema 8, 9 und 10 gehobene Datenbank speichert, liest und
-   löscht eine Marke. Eine erzwungene Abmeldung löscht die Marke.
-9. **`infrastructure/DEPLOY.md`:** was sich für Mitarbeiter und Leitung ändert, in wenigen Sätzen für die Einführung.
+1. **Laufender Monat:** „Heute“ ist in „Meine Zeiten“ der Stand des Servers (`windowEndedAt` der eigenen Zeiten), in
+   der Ansicht einer Person unter „Mitarbeiter“ die Uhr des Geräts, beides in Europe/Berlin, wie im Web. Maßgeblich
+   ist der Beginn des Eintrags. Die App blendet nur aus; es entscheidet der Server.
+2. **„Ändern“ an eigenen abgeschlossenen Zeiten des laufenden Monats, in jeder Rolle,** in „Meine Zeiten“ und an der
+   eigenen Person unter „Mitarbeiter“. Felder: Beginn, Ende, online oder vor Ort (wenn eingeschaltet), Kunde oder
+   Projekt mit der Suche des Nachtragens. Ohne neue Wahl bleibt das Ziel; das Formular zeigt das bisherige oder das
+   gewählte. Kein Feld für den Grund, auch nicht beim Wechsel von online und vor Ort. Mit Ziel sendet die App
+   `/v3/administration/time-records/correct` (`validateTimeRecordCorrectionRequestV3`), sonst wie heute v1 oder v2.
+3. **Nachtragen und Löschen eigener Zeiten nur im laufenden Monat.** An Tagen früherer Monate fehlt „Zeit hinzufügen“.
+   An eigenen älteren Zeiten steht statt „Ändern“ und „Zeiteintrag löschen“: „Zeiten aus früheren Monaten ändert die
+   Verwaltung.“ Ein Datum außerhalb des laufenden Monats meldet das Formular am Feld. Bei eigenen Zeiten zählt nur
+   der Monat, nicht der Verwaltungsbereich der Standortleitung.
+4. **Administrator, eigene ältere Zeiten:** nur an der eigenen Person unter „Mitarbeiter“. Grund ist Pflicht beim
+   Nachtragen und Ändern, beim Löschen die Auswahl eines Grunds. Die Standortleitung hat auch dort keine Knöpfe.
+5. **Fremde Zeiten bleiben wie heute (D-134, D-173):** Standortleitung mit Grund, Administrator ohne, Wechsel von
+   online und vor Ort mit Grund, keine Zielwahl beim Ändern.
+6. **Antworten des Servers:** `outside_window`, `overlap`, `review_open` und `reason_required` zeigen beim Ändern,
+   Nachtragen und Löschen ihren eigenen Text, nicht „konnte nicht bestätigt werden“. Neuer Text für `outside_window`:
+   „Das geht nur für Zeiten im laufenden Monat. Ältere Zeiten ändert die Verwaltung.“ Jeder Text der App, der den
+   Vormonat verspricht, wird angepasst; den Hinweis zu nicht übertragenen Belegen in „Meine Zeiten“ dabei prüfen.
+7. **Nachzug aus T-147a (nur ein Test):** Wechselt die Sitzung in `unauthenticated` oder `enrollment_only`, löscht
+   `MobileSessionCoordinator.setState` die Marke (`void this.branding?.signOut()`). Dafür fehlt ein Test. Der Test
+   aus T-147a deckt nur die Abmeldung durch den Anbieter.
+8. **`infrastructure/DEPLOY.md`:** den Abschnitt zu T-147a um die App ergänzen, mit den Schritten der Geräteprüfung
+   für den PO. Die App braucht den Server aus T-147a (Reihenfolge Server, dann Apps).
 
 ### Tests und Nachweis
 
-- **Berechtigung:** Ein Mitarbeiter ändert, löscht und trägt nach nur für sich: nie für andere, nie in einem anderen
-  Betrieb. Die Standortleitung ändert eigene ältere Zeiten nicht, der Administrator nur mit Grund.
-- **Monatsgrenze** für Nachtragen, Ändern und Löschen je einzeln: letzter Tag des Vormonats abgelehnt, erster Tag des
-  laufenden Monats angenommen; eine Änderung, die den Beginn in den Vormonat legt, abgelehnt. Mit fester Uhr rund um
-  den Monatswechsel und um die Zeitumstellung.
-- **Ohne Grund** bei eigenen Zeiten, auch wenn sich online oder vor Ort ändert; mit Grund bei fremden.
-- **Revision:** Das Original bleibt, vorher und nachher sind lesbar, die Wiederholung desselben Kommandos ändert
-  nichts.
-- **Liste:** zeigt alle drei Arten. Die Standortleitung sieht nur ihren Bereich, ein fremder Betrieb nichts. Eine
-  Änderung der Leitung an fremden Zeiten erscheint nicht.
-- **Alte Routen:** dieselben Grenzen.
-- **Schwächungsprobe (AGENTS 4)** für jede Sperre aus den Punkten 2, 3 und 6.
-- **Abnahme:** Die drei unter LK-10 in `acceptance.yml` genannten Tests behalten ihren Namen. Ändert sich ihr Inhalt
-  wegen der Monatsgrenze, steht das im Bericht. Neue Tests für das Ändern nennt der Bericht mit Namen.
+- **Sichtbarkeit** für Mitarbeiter, Standortleitung (mit und ohne Bereich) und Administrator an eigenen Zeiten:
+  laufender Monat mit „Ändern“ und „Zeiteintrag löschen“, Vormonat mit dem Hinweis und ohne Knöpfe, „Zeit hinzufügen“
+  nur an Tagen des laufenden Monats. Dazu der Monatswechsel: letzter Tag des Vormonats, erster Tag des laufenden.
+- **Ändern eigener Zeit:** v3 mit dem gewählten Ziel, ohne Wahl v1 oder v2, `reason: null` auch beim Wechsel von
+  online und vor Ort. Eingaben bleiben nach einer Ablehnung; die Wiederholung nutzt dasselbe Kommando.
+- **Administrator an eigener älterer Zeit** unter „Mitarbeiter“: Pflichtgrund, beim Löschen Pflichtauswahl.
+  **Fremde Zeiten:** Die bestehenden Tests bleiben unverändert grün.
+- **Antworten:** je ein Test für `outside_window`, `overlap`, `review_open` und `reason_required` am Weg des Änderns
+  (HTTP 422 mit `error.code`) und für den neuen Text.
+- **Schwächungsprobe (AGENTS 4):** Die Liste entsteht aus dem Diff: jede neue Bedingung, die einen Knopf ausblendet,
+  ein Feld zur Pflicht macht oder den Weg (v1, v2, v3) wählt. Dazu Punkt 7.
+- **Abnahme:** Die drei Tests zu LK-10 liegen in `apps/mobile/tests/time-editing/T066Controls.test.ts` und behalten
+  ihren Namen. Ändert sich ihr Inhalt, steht das im Bericht. Neue Tests nennt der Bericht mit Namen.
 - **Rot zuerst.** Volle CI auf dem Pull Request, unabhängiges Review (AGENTS 4), die Ausgabe von `gh pr checks` in
-  `.t147a-review/`. **Bericht:** `.t147a-review/bericht.md`; die vier Punkte daraus sind der Text des Pull Requests.
+  `.t147b-review/`. **Bericht:** `.t147b-review/bericht.md` nach AGENTS 8, mit Quelle zu jeder Entscheidung.
 
 ### Ablauf (AGENTS 7)
 
-Zweig `task/t147a` vom aktuellen `main`, Commits dort, Pull Request gegen `main`. Die Meldung an den TL nennt Zweig,
+Zweig `task/t147b` vom aktuellen `main`, Commits dort, Pull Request gegen `main`. Die Meldung an den TL nennt Zweig,
 Commit-SHA, Pull Request und den CI-Lauf zu genau diesem Commit. Kein Merge vor `APPROVED`.
 
 ### Grenzen
 
-- An der App nur die zwei Tests aus Punkt 8. Kein Monatsabschluss (T-152), keine neue Abhängigkeit, nichts unter
-  `ADO/`. Fehlt etwas, melden statt erweitern.
+- Nur `apps/mobile` und `infrastructure/DEPLOY.md`. Kein Server, keine Migration, nichts in `packages/`, kein Web,
+  kein lokales Schema, keine neue Abhängigkeit, nichts unter `ADO/`. Fehlt am Server etwas: melden statt erweitern.
 - Kein Deploy, kein Server, kein Supabase, kein EAS-Build, keine GHCR-Paketaktion, kein manueller Workflow-Start,
   keine Image-Pulls, nichts installieren.
 - `acceptance.yml`, `.dossier/`, `junit-*.xml` und `Claude outputs/` gehören dem PO: nicht ändern, nicht committen,
