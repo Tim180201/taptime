@@ -43,7 +43,7 @@ const installationBindingEncoded =
 const bindingDigest = '1'.repeat(64);
 
 describe('OfflineCaptureDatabase state machine', () => {
-  it('applies SQLCipher key first, verifies integrity, migrates exclusively, and restores in-flight',
+  it('Abnahme DS-5: applies SQLCipher key first, verifies integrity, migrates exclusively, and restores in-flight',
     async () => {
       const native = new MemoryOfflineDatabase();
       const store = new OfflineCaptureDatabase(async () => native, installationBinding);
@@ -107,7 +107,7 @@ describe('OfflineCaptureDatabase state machine', () => {
     expect(native.closed).toBe(true);
   });
 
-  it('binds one exact owner and protects the database from cross-identity reuse', async () => {
+  it('Abnahme DS-5: binds one exact owner and protects the database from cross-identity reuse', async () => {
     const { store } = await readyStore();
     await expect(store.bindOwner(owner())).resolves.toEqual({ status: 'ready' });
     await expect(store.bindOwner({

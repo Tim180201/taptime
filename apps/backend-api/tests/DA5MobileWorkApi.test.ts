@@ -102,7 +102,7 @@ describe('DA5 Mobile work HTTP boundaries', () => {
       await runtime.close();
     });
 
-  it('forwards only the exact self-only own-time request and returns no-store', async () => {
+  it('Abnahme DS-2: forwards only the exact self-only own-time request and returns no-store', async () => {
     const queryOwnTime = vi.fn(async () => ({
       status: 'succeeded' as const,
       response: {

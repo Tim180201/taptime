@@ -111,7 +111,7 @@ const selected = () => container.querySelector('[role="tablist"] [aria-selected=
 const writeActions = () => buttons().map(node => node.textContent).filter(text => ['Zeit hinzufügen', 'Ändern', 'Kommentar schreiben', 'Beenden'].includes(text!));
 
 describe('T-077 own times through the product navigation', () => {
-  it.each(['offline','employee'] as const)('T141: capture shows only the current offline state while own times retains the history and full names (%s)', async role => {
+  it.each(['offline','employee'] as const)('Abnahme DS-6: T141: capture shows only the current offline state while own times retains the history and full names (%s)', async role => {
     const h = harness(role);
     const workState=h.workStore.getState();
     if(workState.status==='ready') h.workStore.publish({...workState,capturePending:true});

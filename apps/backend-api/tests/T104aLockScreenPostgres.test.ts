@@ -85,7 +85,7 @@ async function administrativeStop(p: Person) {
   expect(result.status).toBe('committed');
 }
 
-it('issues only for the authenticated own running entry and its installation; stores only 32-byte SHA-256', async () => {
+it('Abnahme DS-7: issues only for the authenticated own running entry and its installation; stores only 32-byte SHA-256', async () => {
   const p = await person(), other = await person(), foreign = await person(ids.organizationB);
   const issued = await issue(p);
   expect(Buffer.from(issued.capability, 'base64url')).toHaveLength(32);
@@ -99,7 +99,7 @@ it('issues only for the authenticated own running entry and its installation; st
   expect(await lockScreen.issue('invalid', request(p))).toEqual({ status: 'unauthorized' });
 });
 
-it('checks every action in running, paused and stopped state; supports immediate repeated pause/resume and stop from pause', async () => {
+it('Abnahme DS-7: checks every action in running, paused and stopped state; supports immediate repeated pause/resume and stop from pause', async () => {
   const p = await person(), { capability } = await issue(p);
   const transitions = [
     ['resume', 'state_changed', 'running', 0], ['pause', 'applied', 'paused', 1], ['pause', 'state_changed', 'paused', 0],
@@ -147,7 +147,7 @@ it('deduplicates concurrent commands and retries an earlier pause after resume w
   expect(await eventCount(p)).toBe(before + 2);
 });
 
-it('rejects unknown, expired, replaced and revoked keys uniformly, including command replays', async () => {
+it('Abnahme DS-7: rejects unknown, expired, replaced and revoked keys uniformly, including command replays', async () => {
   const p = await person(), first = await issue(p), second = await issue(p), command = randomUUID();
   expect(await action(first.capability, 'pause')).toEqual({ status: 'unauthorized' });
   expect(await action(randomBytes(32).toString('base64url'), 'pause')).toEqual({ status: 'unauthorized' });

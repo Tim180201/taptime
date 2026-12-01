@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {createElement as h} from 'react';
-import {render,screen,fireEvent,cleanup,act,waitFor} from '@testing-library/react';
+import {render,screen,fireEvent,cleanup,act,waitFor,within} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {dayStart,shiftMonth} from '../../src/screens/ownTimeCalendar';
 import type {MobileOwnTimeQueryResponse} from '@taptime/mobile-work-contract';
@@ -38,6 +38,25 @@ it.each(['2026-02','2026-06','2026-10'])('renders fixed rows of seven slots in %
  expect(first.children[firstDay]?.textContent).toContain('1');
  for(const row of screen.getAllByTestId('calendar-week'))expect(row.children).toHaveLength(7);
  expect(screen.getByText(/Zeiten vom/)).toBeDefined();expect(screen.queryByText(/Abfragezeitraum/)).toBeNull();
+});
+it('Abnahme LK-9: the calendar shows the selected day, week and month totals from individual bookings', () => {
+  const booking = (date: string, startHour: number, minutes: number) => {
+    const startedAt = `${date}T${startHour}:00:00Z`;
+    const stoppedAt = new Date(Date.parse(startedAt) + minutes * 60_000).toISOString();
+    return { ...active, timeRecordId: startedAt, status: 'stopped' as const, startedAt, stoppedAt,
+      stoppedVia: 'manual' as const, calendar: { asOf: stoppedAt, workDurationSeconds: minutes * 60,
+        breakDurationSeconds: 0, breakIntervals: [] } };
+  };
+  const records = [booking('2026-10-10', 10, 120), booking('2026-10-28', 10, 60),
+    booking('2026-10-31', 10, 30), booking('2026-10-31', 12, 15)];
+  render(h(TimeCalendar, { value: { ...ownTime, activeRecord: null, records }, onRefresh: async () => {} }));
+  expect(screen.getByText('0:45 h Arbeitszeit · 0:00 h Pause')).toBeDefined();
+  const day = screen.getByRole('button', { name: '31.10.2026, 0:45 Stunden' });
+  expect(within(day).getByText('0:45')).toBeDefined();
+  const week = screen.getByText('Woche vom 26.10.2026').parentElement!;
+  expect(within(week).getByText('1:45 h')).toBeDefined();
+  const month = screen.getByText('3:45 h').parentElement!;
+  expect(within(month).getByText('Oktober 2026')).toBeDefined();
 });
 it('keeps reported evidence separate from outstanding transfers',()=>{
  const entry={workEventId:'failed',displayName:'Kunde X',occurredAt:'2026-10-04T08:00:00Z',reason:'rejected',reported:true};

@@ -5,7 +5,7 @@ import { beforeAll,afterAll,expect,it } from 'vitest';
 import { loadMigrations,applyMigrationSet } from '@taptime/backend-schema';
 import { ManualLifecycleIngestionCoordinator } from '../../backend-lifecycle/src/ManualLifecycleIngestionCoordinator.js';
 import { MobileWorkReadCoordinator } from '../../backend-mobile-work/src/MobileWorkReadCoordinator.js';
-import { MembershipId,WorkEventId,CustomerId,customerAssignmentTarget } from '@taptime/core';
+import { MembershipId, WorkEventId, CustomerId, customerAssignmentTarget, monthTimeSummary, rangeSummary, shiftDay, weekStart } from '@taptime/core';
 import { isCaptureTimeResponse,isCalendarTimeResponse } from '@taptime/mobile-work-contract';
 import { ids,resetMigratePrepareAndSeed } from '../../backend-time-review/tests/fixtures.js';
 const url=process.env.C2_DATABASE_URL??'postgresql://timbartz@127.0.0.1:5432/taptime_da3';
@@ -58,7 +58,7 @@ it('043 preserves every legacy own-time SQL reply byte-for-byte and all existing
  }finally{await c.query('ROLLBACK');c.release();}
  await applyMigrationSet(pool,(await loadMigrations()).filter(m=>m.version==='043'));
 });
-it('real mobile sequence starts, pauses, stops the pause and time, with matching calendar/export durations',async()=>{
+it('Abnahme LK-5: real mobile sequence starts, pauses, stops the pause and time, with matching calendar/export durations',async()=>{
  // The byte-compatibility test above intentionally stops at043. Current lifecycle code requires the current schema.
  await applyMigrationSet(pool,(await loadMigrations()).filter(m=>m.version>'043'));
  const readOwn=async()=>{
@@ -97,4 +97,60 @@ it('real mobile sequence starts, pauses, stops the pause and time, with matching
   const exported=(await e.query('SELECT * FROM taptime_server.read_effective_time_entry_export_v3($1,$2,$3,10001)',[ids.organizationA,new Date(Date.parse(record.startedAt)-1).toISOString(),new Date(Date.parse(record.stoppedAt!)+1).toISOString()])).rows.find(r=>r.time_entry_id===record.timeRecordId);
   expect(exported).toBeDefined();expect(Number(exported.effective_work_duration_seconds)).toBe(record.calendar?.workDurationSeconds);expect(Number(exported.break_duration_seconds)).toBe(record.calendar?.breakDurationSeconds);
  }finally{await e.query('ROLLBACK');e.release();}
+});
+
+it('Abnahme LK-9: reads 200 bookings through all calendar pages in under two seconds and totals the days, weeks and month', async () => {
+  await applyMigrationSet(pool, await loadMigrations());
+  const person = randomUUID(), membership = randomUUID();
+  await pool.query('INSERT INTO taptime_server.users(id) VALUES ($1)', [person]);
+  await pool.query(`INSERT INTO taptime_server.memberships(id,organization_id,user_id,role)
+    VALUES ($1,$2,$3,'employee')`, [membership, ids.organizationA, person]);
+  await pool.query(`INSERT INTO taptime_server.identity_bindings(id,user_id,issuer,subject)
+    VALUES ($1,$2,$3,$4)`, [randomUUID(), person, issuer, person]);
+  const reader = new MobileWorkReadCoordinator(runtime, runtime, {
+    verify: async () => ({ status: 'verified', identity: { issuer, subject: person } }),
+  }, Buffer.alloc(32, 7).toString('base64url'));
+  // Use the previous complete month on the server clock. Vary durations within and between days.
+  const entries = await pool.query<{id: string; day: string; seconds: number}>(`
+    INSERT INTO taptime_server.time_record_revisions(organization_id,time_record_id,revision_number,
+      user_id,target_type,target_customer_id,effective_started_at,effective_stopped_at,base_row_version,
+      actor_user_id,actor_membership_id,reason,command_id,request_hash)
+    SELECT $1,gen_random_uuid(),1,$2,'customer',$3,start_at,start_at + (day+slot+1)*interval '1 minute',0,
+      $2,$4,'Test',gen_random_uuid(),repeat('a',64)
+    FROM generate_series(0,24) day CROSS JOIN generate_series(0,7) slot
+    CROSS JOIN LATERAL (SELECT (date_trunc('month',now() AT TIME ZONE 'Europe/Berlin')-interval '1 month'
+      + day*interval '1 day'+ (8+slot)*interval '1 hour') AT TIME ZONE 'Europe/Berlin' AS start_at) stamp
+    RETURNING time_record_id AS id,to_char(effective_started_at AT TIME ZONE 'Europe/Berlin','YYYY-MM-DD') AS day,
+      extract(epoch FROM effective_stopped_at-effective_started_at)::integer AS seconds`,
+    [ids.organizationA, person, ids.customerA, membership]);
+  expect(entries.rows).toHaveLength(200);
+  const readPage = async (cursor: string | null) => {
+    const result = await reader.queryOwnTime({ accessToken: 'self', includeTimeDetails: true,
+      includeCalendarBreaks: true, includeWorkMode: true, includeActiveCapture: true,
+      request: { expectedMembershipId: membership, cursor, limit: 20 } });
+    if (result.status !== 'succeeded') throw new Error('Calendar read failed: ' + result.status);
+    return result.response;
+  };
+  const started = performance.now();
+  let page = await readPage(null);
+  const records = [...page.records];
+  while (page.nextCursor !== null) {
+    expect(records.length).toBeLessThan(entries.rows.length);
+    page = await readPage(page.nextCursor);
+    records.push(...page.records);
+  }
+  const elapsed = performance.now() - started;
+  expect(elapsed).toBeLessThan(2_000);
+  expect(records.map(r => r.timeRecordId).sort()).toEqual(entries.rows.map(r => r.id).sort());
+  const calendar = { ...page, records };
+  const total = (rows: typeof entries.rows) => 1000 * rows.reduce((sum, r) => sum + r.seconds, 0);
+  for (const day of new Set(entries.rows.map(r => r.day))) {
+    expect(rangeSummary(calendar, day, shiftDay(day, 1)).milliseconds).toBe(total(entries.rows.filter(r => r.day === day)));
+  }
+  for (const monday of new Set(entries.rows.map(r => weekStart(r.day)))) {
+    const end = shiftDay(monday, 7);
+    expect(rangeSummary(calendar, monday, end).milliseconds).toBe(total(entries.rows.filter(r => r.day >= monday && r.day < end)));
+  }
+  expect(monthTimeSummary(calendar, entries.rows[0]!.day.slice(0, 7)).milliseconds).toBe(total(entries.rows));
+  console.info(`LK-9: ${elapsed.toFixed(1)} ms for ${records.length} calendar bookings`);
 });

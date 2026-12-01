@@ -66,7 +66,7 @@ async function set(c: PoolClient, actor: Actor, customer:string=ids.customerA, m
   await context(c, actor, 'taptime_admin_setup');
   return (await c.query('SELECT taptime_server.set_customer_quota_v1($1,$2,$3) AS result',[customer,minutes,command])).rows[0]!.result;
 }
-it('administrator sets, changes and removes with immutable history and real actor',()=>transaction(async c=>{
+it('Abnahme DS-10: administrator sets, changes and removes with immutable history and real actor',()=>transaction(async c=>{
   for(const minutes of [2400,3000,null]) expect(await set(c,admin,ids.customerA,minutes)).toBe('succeeded');
   await c.query('RESET ROLE');
   const rows=(await c.query('SELECT minutes,actor_membership_id,actor_role FROM taptime_server.customer_quota_settings ORDER BY sequence')).rows;

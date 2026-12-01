@@ -69,12 +69,12 @@ it('administrator sees all customers and people in the tenant, including B hours
   expect(result.customers.map((r: any) => r.customerId)).not.toEqual(expect.arrayContaining([ids.customerB]));
   expect(result.customers.find((r: any) => r.customerId === ids.customerA)).toMatchObject({ workDurationSeconds: 10800, people: expect.arrayContaining([{ membershipId: other.member, displayName: 'Person B', workDurationSeconds: 7200, running: false }]) });
 }));
-it('manager sees customer A including person B, never customer B', () => transaction(async c => {
+it('Abnahme SL-1: manager sees customer A including person B, never customer B', () => transaction(async c => {
   const result = await read(c, manager);
   expect(result.customers.map((r: any) => r.customerId)).not.toContain(customerB);
   expect(result.customers.find((r: any) => r.customerId === ids.customerA)).toMatchObject({ workDurationSeconds: 10800, people: expect.arrayContaining([expect.objectContaining({ membershipId: other.member, workDurationSeconds: 7200 })]) });
 }));
-it('employee sees only own seconds, daily details and zero, even with a forged role hint', () => transaction(async c => {
+it('Abnahme DS-2: employee sees only own seconds, daily details and zero, even with a forged role hint', () => transaction(async c => {
   const result = await read(c, { ...employee, role: 'administrator' });
   expect(result.scope).toBe('self');
   expect(result.customers.find((r: any) => r.customerId === ids.customerA)).toMatchObject({ workDurationSeconds: 3600, days: [{ date: '2026-10-10', workDurationSeconds: 3600, running: false }] });

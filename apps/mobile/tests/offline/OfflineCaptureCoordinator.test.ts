@@ -175,7 +175,7 @@ describe('T140 confirmed baseline and RAM projection with the real queue',()=>{
       }
     } finally {await h.close();}
   });
-  it('replays start, pause, resume and stop in capture order, retaining only the confirmed idle baseline',async()=>{
+  it('Abnahme LK-6: replays start, pause, resume and stop in capture order, retaining only the confirmed idle baseline',async()=>{
     const h=await accountHarness(false,true);
     try{
       await confirm(h);h.suspend();await vi.waitFor(()=>expect(h.coordinator.getState().status).toBe('offline_ready'));
@@ -191,6 +191,31 @@ describe('T140 confirmed baseline and RAM projection with the real queue',()=>{
       expect(await h.database().queueCount()).toBe(4);expect(h.sent).toEqual([]);
     }finally{await h.close();}
   });
+  it('Abnahme LK-6: after an offline restart the returning session automatically sends each saved tap once in order', async () => {
+    const h = await accountHarness();
+    try {
+      await confirm(h);
+      h.suspend();
+      await vi.waitFor(() => expect(h.coordinator.getState().status).toBe('offline_ready'));
+      const start = await h.coordinator.captureManual(target);
+      h.tick();
+      h.elapseMonotonic(10_000);
+      const stop = await h.coordinator.captureManual(target);
+      if (start.status !== 'saved' || stop.status !== 'saved') throw new Error('Both taps must be saved offline');
+      const originalIds = [start.workEventId, stop.workEventId];
+      expect(h.sent).toEqual([]);
+      await h.coordinator.stop();
+      await h.coordinator.start();
+      await vi.waitFor(async () => expect(await h.database().queueCount()).toBe(originalIds.length));
+      h.change(session);
+      await vi.waitFor(async () => expect(await h.database().queueCount()).toBe(0));
+      h.coordinator.triggerNetworkHint();
+      await h.scheduler().whenIdle();
+      expect(h.sent.map(command => command.workEvent.id)).toEqual(originalIds);
+      expect(h.sent.map(command => command.deviceSequence)).toEqual([1, 2]);
+    } finally { await h.close(); }
+  });
+
   it.each([true,false])('offline restart with a persisted baseline=%s never guesses idle',async(persisted)=>{
     const h=await accountHarness();
     try{
@@ -201,7 +226,7 @@ describe('T140 confirmed baseline and RAM projection with the real queue',()=>{
       else expect(h.coordinator.getOwnTimeDisplay().activeRecord).toBeNull();
     }finally{await h.close();}
   });
-  it('TL: process restart offline in production order (session still initializing) keeps the persisted baseline',async()=>{
+  it('Abnahme LK-6: TL: process restart offline in production order (session still initializing) keeps the persisted baseline',async()=>{
     const h=await accountHarness();
     try{
       await confirm(h);h.suspend();await vi.waitFor(()=>expect(h.coordinator.getState().status).toBe('offline_ready'));
@@ -321,7 +346,7 @@ describe('T140 confirmed baseline and RAM projection with the real queue',()=>{
       expect(h.coordinator.getOwnTimeDisplay().activeRecord).toBeNull();
     }finally{await h.close();}
   });
-  it('logout removes the baseline, while stopping the process alone retains it',async()=>{
+  it('Abnahme DS-5: logout removes the baseline, while stopping the process alone retains it',async()=>{
     const h=await accountHarness();
     try{
       await confirm(h);expect(await h.database().readConfirmedOwnTime(session)).not.toBeNull();
@@ -906,7 +931,7 @@ describe('OfflineCaptureCoordinator', () => {
       } finally { await coordinator.stop(); await database.close(); rmSync(root, {recursive: true, force: true}); }
     });
 
-  it.each(['other_account', 'new_membership'] as const)('T-076 gives %s a fresh lease and no old evidence', async kind => {
+  it.each(['other_account', 'new_membership'] as const)('Abnahme DS-5: T-076 gives %s a fresh lease and no old evidence', async kind => {
     const h = await accountHarness();
     try {
       const oldBinding = h.bindings[0];
@@ -922,7 +947,7 @@ describe('OfflineCaptureCoordinator', () => {
     } finally { await h.close(); }
   });
 
-  it.each(['unconfirmed', 'unarchived', 'review_pending'] as const)('T-076 blocks %s and lets the original account return', async kind => {
+  it.each(['unconfirmed', 'unarchived', 'review_pending'] as const)('Abnahme DS-5: T-076 blocks %s and lets the original account return', async kind => {
     const h = await accountHarness();
     try {
       h.mode = kind;
@@ -1747,7 +1772,7 @@ describe('OfflineCaptureCoordinator', () => {
     },
   );
 
-  it('retries a suspended session before scheduling work on a network hint', async () => {
+  it('Abnahme LK-6: retries a suspended session before scheduling work on a network hint', async () => {
     const database = databaseFake({
       initialize: vi.fn(async () => ({ status: 'ready' })),
       hasProtectedLegacy: vi.fn(async () => false),

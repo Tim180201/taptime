@@ -99,7 +99,7 @@ async function history(c:PoolClient,actor:Actor,after?:{changed_at:string;id:str
   return (await c.query('SELECT * FROM taptime_server.read_self_time_changes_v1($1,$2,$3,$4)',
     [month,after?.changed_at??null,after?.id??null,limit])).rows;
 }
-it('shows all three self actions with historical values and stable pages, excluding management edits',async()=>scenario(async c=>{
+it('Abnahme DS-10: shows all three self actions with historical values and stable pages, excluding management edits',async()=>scenario(async c=>{
   const made=await backfill(c,employee,employee,today,null);
   expect(made.status).toBe('committed');
   expect((await correct(c,employee,made.timeRecordId,today,null)).result_status).toBe('committed');
@@ -418,3 +418,44 @@ it('limits employee correction through the authenticated coordinator and keeps m
       .toMatchObject({status:'ready',value:{changes:[{kind:'correct',person:'Employee A'}]}});
   } finally {await Promise.all([read.end(),write.end()]);}
 });
+
+it.each(actors)('Abnahme LK-10: $role can backfill, correct and void their own completed time in the current Berlin month', async actor => scenario(async c => {
+  const made = await backfill(c, actor, actor, today, null);
+  expect(made.status).toBe('committed');
+  expect((await correct(c, actor, made.timeRecordId, today, null)).result_status).toBe('committed');
+  expect((await cancel(c, actor, made.timeRecordId)).status).toBe('committed');
+}));
+
+it('Abnahme GR-3: correction history records both values, actor, time and reason alongside the original revision', async () => scenario(async c => {
+  const made = await backfill(c, employee, employee, today, null);
+  expect(made.status).toBe('committed');
+  const command = randomUUID(), reason = 'Endzeit berichtigt';
+  expect((await correct(c, admin, made.timeRecordId, today, reason, 1, command)).result_status).toBe('committed');
+  await c.query('RESET ROLE');
+  const audit = await c.query(`SELECT actor_user_id, occurred_at=transaction_timestamp() AS at_transaction_time,
+      payload->>'reason' AS reason, (payload->'from'->>'stoppedAt')::timestamptz AS original,
+      (payload->'to'->>'stoppedAt')::timestamptz AS corrected
+    FROM taptime_server.audit_events WHERE entity_id=$1 AND correlation_id=$2 AND event_type='TimeRecordCorrected'`,
+    [made.timeRecordId, command]);
+  expect(audit.rows).toEqual([{ actor_user_id: admin.user, at_transaction_time: true, reason,
+    original: new Date(addMinutes(today, 1)), corrected: new Date(addMinutes(today, 2)) }]);
+  const revisions = await c.query(`SELECT effective_stopped_at FROM taptime_server.time_record_revisions
+    WHERE organization_id=$1 AND time_record_id=$2 ORDER BY revision_number`, [org, made.timeRecordId]);
+  expect(revisions.rows.map(r => r.effective_stopped_at)).toEqual([audit.rows[0]!.original, audit.rows[0]!.corrected]);
+}));
+
+it('Abnahme DS-10: the history identifies the person, time and operation for every own backfill, correction and deletion', async () => scenario(async c => {
+  const start = (await c.query('SELECT transaction_timestamp() AS instant')).rows[0]!.instant as Date;
+  const made = await backfill(c, employee, employee, today, null);
+  expect(made.status).toBe('committed');
+  expect((await correct(c, employee, made.timeRecordId, today, null)).result_status).toBe('committed');
+  expect((await cancel(c, employee, made.timeRecordId)).status).toBe('committed');
+  const changes = await history(c, admin);
+  const end = (await c.query('SELECT clock_timestamp() AS instant')).rows[0]!.instant as Date;
+  expect(changes.map(r => r.kind).sort()).toEqual(['backfill', 'correct', 'void']);
+  for (const change of changes) {
+    expect(change.person).toBe(employee.role);
+    expect(Date.parse(change.changed_at)).toBeGreaterThanOrEqual(start.getTime());
+    expect(Date.parse(change.changed_at)).toBeLessThanOrEqual(end.getTime());
+  }
+}));

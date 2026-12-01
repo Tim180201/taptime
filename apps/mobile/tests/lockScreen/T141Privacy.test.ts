@@ -13,7 +13,7 @@ const compiler=jars.find(path=>path.includes('/kotlin-compiler-embeddable/2.1.20
 const stdlib=jars.find(path=>path.includes('/kotlin-stdlib/2.1.20/'));
 const dependencies=jars.filter(path=>/\/(kotlin-compiler-embeddable|kotlin-daemon-embeddable|kotlin-stdlib|kotlin-script-runtime|kotlin-reflect|kotlinx-coroutines-core-jvm|trove4j|annotations)\//.test(path));
 
-it.skipIf(!compiler||!stdlib)('T141 builds the production Android notification through a recording system boundary',()=>{
+it.skipIf(!compiler||!stdlib)('Abnahme DS-6: T141 builds the production Android notification through a recording system boundary',()=>{
   const out=mkdtempSync(join(tmpdir(),'t141-kotlin-'));
   try {
     const files=['LockScreenLogic.kt','LockScreenState.kt','LockScreenNotification.kt'].map(file=>join(native,'android/src/main/java/com/taptime/lockscreen',file));
@@ -26,7 +26,7 @@ it.skipIf(!compiler||!stdlib)('T141 builds the production Android notification t
   } finally {rmSync(out,{recursive:true,force:true});}
 },75_000);
 
-it.skipIf(process.platform!=='darwin')('T141 serializes the production Live Activity ContentState with the same name table',()=>{
+it.skipIf(process.platform!=='darwin')('Abnahme DS-6: T141 serializes the production Live Activity ContentState with the same name table',()=>{
   const out=mkdtempSync(join(tmpdir(),'t141-swift-'));
   try {
     // macOS has no ActivityKit. Only its protocol shape is supplied here; the real

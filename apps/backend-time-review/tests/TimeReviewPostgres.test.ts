@@ -89,7 +89,7 @@ describe('DA3 PostgreSQL correction and review boundary', () => {
     expect(result).toMatchObject({ status: 'ready', value: { records: [] } });
   });
 
-  it('projects, tenant-isolates and adjudicates a canonical Engine escalation', async () => {
+  it('Abnahme DS-10: projects, tenant-isolates and adjudicates a canonical Engine escalation', async () => {
     const escalationEventId = '50000000-0000-4000-8000-000000000321';
     await insertCanonicalEscalation(
       escalationEventId,
@@ -230,7 +230,7 @@ describe('DA3 PostgreSQL correction and review boundary', () => {
     });
   });
 
-  it('queries bounded effective records and appends an idempotent correction overlay', async () => {
+  it('Abnahme GR-3: queries bounded effective records and appends an idempotent correction overlay', async () => {
     const before = await queryRecords(tokens.adminA, ids.membershipAdminA);
     expect(before.status).toBe('ready');
     if (before.status !== 'ready') return;
