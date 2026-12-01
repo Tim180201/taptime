@@ -5,6 +5,7 @@ import {isVoidTimeRequest,isVoidTimeResult,isVoidedTimeResponse,loadVoidedTimePa
 import { isAdministrationStopRequest, isAdministrationStopResult, type AdministrationStopResult, isBackfillTimeRequestV2, isBackfillTimeRequest, isCommentTimeRequest, isTimeSupplementResult, type TimeSupplementResult } from '@taptime/mobile-work-contract';
 import { validateTimeRecordCorrectionRequestV3, validateTimeRecordCorrectionRequestV2, validateTimeRecordCorrectionRequest } from '@taptime/time-review-contract';
 import type { AuthenticatedJsonPostPort } from '../transport/AuthenticatedHttpRequestExecutor';
+import type { InternalAuthenticatedSessionSnapshot } from '../auth/contracts';
 import type { MobileWorkSessionReader } from '../work/contracts';
 export type TimeEditKind = 'backfill'|'comment'|'correct'|'stop'|'void';
 export type TimeEditResult = TimeSupplementResult | AdministrationStopResult | VoidTimeResult | {readonly status:'offline'|'busy'|'conflict'|'not_adjustable'};
@@ -25,7 +26,8 @@ export class TimeEditingCoordinator implements TimeEditingCapability {
   private listeners=new Set<()=>void>();
   private unsubscribe:(()=>void)|undefined;
   private generation=0;
-  private readonly pendingStops=new Map<string,string>();
+  private readonly pendingCommands=new Map<string,string>();
+  private commandOwner:InternalAuthenticatedSessionSnapshot|null=null;
   private last:{key:string;commandId:string}|undefined;
   constructor(private readonly base:URL,private readonly requests:AuthenticatedJsonPostPort,
     private readonly session:MobileWorkSessionReader,private readonly createUuid:()=>string,
@@ -35,11 +37,13 @@ export class TimeEditingCoordinator implements TimeEditingCapability {
   async start() {
     const generation=++this.generation;
     this.unsubscribe?.();
-    this.unsubscribe=this.network.subscribe(online=>this.publish({...this.state,online}));
+    const offNetwork=this.network.subscribe(online=>this.publish({...this.state,online}));
+    const offSession=this.session.subscribe(()=>this.discardStaleCommands());
+    this.unsubscribe=()=>{offNetwork();offSession();};
     try { const online=await this.network.get(); if(generation===this.generation) this.publish({...this.state,online}); }
     catch { if(generation===this.generation) this.publish({...this.state,online:false}); }
   }
-  stop() { ++this.generation; this.unsubscribe?.();this.unsubscribe=undefined;this.last=undefined;this.pendingStops.clear();this.publish({online:false,busy:false}); }
+  stop() { ++this.generation; this.unsubscribe?.();this.unsubscribe=undefined;this.last=undefined;this.pendingCommands.clear();this.commandOwner=null;this.publish({online:false,busy:false}); }
   async querySearch<K extends SearchKind>(kind:K,request:ClientSearchRequest<K>):Promise<PageResult<SearchResponses[K]>> {
     const snapshot=this.session.capture(),generation=this.generation;
     if(!snapshot||!this.session.isCurrent(snapshot))return {status:'authority_rejected'};
@@ -77,10 +81,13 @@ export class TimeEditingCoordinator implements TimeEditingCapability {
       if(generation!==this.generation || !this.session.isCurrent(snapshot)) return {status:'authority_rejected'};
       this.publish({online,busy:true});
       if(!online) return {status:'offline'};
+      this.discardStaleCommands();
+      this.commandOwner=snapshot;
       const key=JSON.stringify([snapshot.generation,snapshot.session.membershipId,kind,input]);
       let commandId:string;
-      if(kind==='stop') {
-        commandId=this.pendingStops.get(key)??this.createUuid();this.pendingStops.set(key,commandId);
+      const keepCommand=kind==='stop' || kind==='correct';
+      if(keepCommand) {
+        commandId=this.pendingCommands.get(key)??this.createUuid();
       } else {
         if(this.last?.key!==key) this.last={key,commandId:this.createUuid()};
         commandId=this.last.commandId;
@@ -95,6 +102,7 @@ export class TimeEditingCoordinator implements TimeEditingCapability {
       const correction = correctionValidators[version];
       if(!(kind==='backfill'?backfill(request):kind==='comment'?isCommentTimeRequest(request):kind==='stop'?isAdministrationStopRequest(request):kind==='void'?isVoidTimeRequest(request):correction(request).status==='valid')) return {status:'invalid_request'};
       const path = kind === 'correct' ? `/v${version}/administration/time-records/correct` : `/v${version}/time-records/${kind}`;
+      if(keepCommand) this.pendingCommands.set(key,commandId);
       const result=await this.requests.post(new URL(path,this.base),JSON.stringify(request));
       if(generation!==this.generation || !this.session.isCurrent(snapshot)) return {status:'authority_rejected'};
       if(result.status==='authority_rejected') return result;
@@ -102,7 +110,7 @@ export class TimeEditingCoordinator implements TimeEditingCapability {
       const value:unknown=JSON.parse(result.body);
       if(kind==='void' && isVoidTimeResult(value)) {if(value.status==='committed')this.last=undefined;return value;}
       if(kind==='stop' && isAdministrationStopResult(value)) {
-        if(value.status==='committed' && value.offsiteArchived) this.pendingStops.delete(key);
+        if(value.status==='committed' && value.offsiteArchived) this.pendingCommands.delete(key);
         return value;
       }
       if(kind!=='correct' && kind!=='stop' && isTimeSupplementResult(value)) {
@@ -114,7 +122,7 @@ export class TimeEditingCoordinator implements TimeEditingCapability {
         if(result.statusCode===200 && v.status==='committed' && v.timeRecordId===input.timeRecordId
           && Number.isSafeInteger(v.revisionNumber) && v.startedAt===input.startedAt && v.stoppedAt===input.stoppedAt
           && typeof v.idempotentRetry==='boolean' && Object.keys(v).length===6) {
-          this.last=undefined;
+          this.pendingCommands.delete(key);
           return {status:'committed',timeRecordId:v.timeRecordId as string,idempotentRetry:v.idempotentRetry};
         }
         const code=(v.error as {code?:string}|undefined)?.code;
@@ -123,6 +131,13 @@ export class TimeEditingCoordinator implements TimeEditingCapability {
       return {status:result.statusCode===403?'authority_rejected':'unavailable'};
     } catch { return {status:'unavailable'}; }
     finally { if(generation===this.generation) this.publish({...this.state,busy:false}); }
+  }
+  private discardStaleCommands() {
+    if(this.commandOwner && !this.session.isCurrent(this.commandOwner)) {
+      this.last=undefined;
+      this.pendingCommands.clear();
+      this.commandOwner=null;
+    }
   }
   private publish(value:TimeEditingState) {this.state=Object.freeze(value);this.listeners.forEach(l=>l());}
 }

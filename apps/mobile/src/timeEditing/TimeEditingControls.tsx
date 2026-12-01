@@ -102,7 +102,9 @@ export function TimeRecordControls({record,currentMonth=businessDay(Date.now()).
     {context && form && form!=='void' && (form!=='correct' || canCorrect) ? <TimeEditForm key={`${context.membershipId}/${targetMembershipId??context.membershipId}/${context.role}/${record.timeRecordId}`} kind={form} record={record} currentMonth={currentMonth} personMembershipId={targetMembershipId} onSaved={onSaved} onClose={()=>setForm(null)} /> : null}
   </View>;
 }
-function TimeEditForm({kind,day,record,currentMonth,personMembershipId,onSaved,onClose,personName}:{personName?:string;kind:Exclude<TimeEditKind,'void'>;day?:string;record?:SafeOwnTimeRecord;currentMonth:string;personMembershipId?:string;onSaved:()=>Promise<void>;onClose:()=>void}) {
+function TimeEditForm({kind,day,record:initialRecord,currentMonth,personMembershipId,onSaved,onClose,personName}:{personName?:string;kind:Exclude<TimeEditKind,'void'>;day?:string;record?:SafeOwnTimeRecord;currentMonth:string;personMembershipId?:string;onSaved:()=>Promise<void>;onClose:()=>void}) {
+  // An open editor must send the revision that supplied its initial field values.
+  const [record]=useState(initialRecord);
   const form = useRequiredForm();
   const context=useContext(TimeEditingContext)!;
   const [target,setTarget]=useState<SafeWorkTarget|null>(null);

@@ -418,3 +418,17 @@ it('T147b older own running time keeps its stop hint and comment without a targe
   expect(container.querySelector('input[aria-label="Suchen"]')).toBeNull();
   expect(container.querySelector('input[aria-label^="Grund"]')).toBeNull();
 });
+
+it('T147b a target-only correction keeps the revision and times from opening the form',async()=>{
+  await render('employee',true,record,null);
+  await press('Ändern');
+  await press('Kunde');
+  const refreshed={...record,stoppedAt:'2026-09-21T09:30:00.000Z',
+    details:{...record.details!,baseRowVersion:3,effectiveRevisionNumber:3}};
+  await render('employee',true,refreshed,null);
+  await press('Speichern');
+  expect(save).toHaveBeenLastCalledWith('correct',expect.objectContaining({
+    targetId:id,startedAt:record.startedAt,stoppedAt:record.stoppedAt,
+    expectedBaseRowVersion:record.details!.baseRowVersion,expectedRevisionNumber:record.details!.effectiveRevisionNumber,
+  }));
+});

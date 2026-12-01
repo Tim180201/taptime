@@ -118,10 +118,16 @@ const newTarget={targetType:'project',targetId:data.targetMembershipId};
 function correctionClient(code:string,workModeEnabled=true) {
   const post=vi.fn(async(_url:URL,_body:string)=>({status:'response' as const,statusCode:422,contentType:'application/json',body:JSON.stringify({error:{code}})}));
   const owner={...snapshot,session:{...snapshot.session,workModeEnabled}};
+  const capture=vi.fn(()=>owner);
+  const isCurrent=vi.fn((candidate:InternalAuthenticatedSessionSnapshot)=>candidate.generation===capture().generation);
+  let onSessionChange=()=>{};
   let sequence=0;
-  const coordinator=new TimeEditingCoordinator(new URL('https://example.invalid'),{post},{capture:()=>owner,isCurrent:()=>true,subscribe:()=>()=>{}},
+  const coordinator=new TimeEditingCoordinator(new URL('https://example.invalid'),{post},{capture,isCurrent,subscribe:listener=>{
+      onSessionChange=listener;
+      return ()=>{onSessionChange=()=>{};};
+    }},
     ()=>`50000000-0000-4000-8000-${String(++sequence).padStart(12,'0')}`,{get:async()=>true,subscribe:()=>()=>{}});
-  return {coordinator,post};
+  return {coordinator,post,capture,isCurrent,notifySession:()=>onSessionChange()};
 }
 it.each([
   ['time only',{},1], ['mode only',{workMode:'online'},2], ['target',newTarget,3], ['target and mode',{...newTarget,workMode:'online'},3],
@@ -163,4 +169,41 @@ it('T147b confirms a v3 correction and releases its command after the matching r
   const input={...correction,...newTarget};
   for(let save=0;save<2;save++) expect(await coordinator.save('correct',input)).toMatchObject({status:'committed'});
   expect(JSON.parse(post.mock.calls[0]![1]).commandId).not.toBe(JSON.parse(post.mock.calls[1]![1]).commandId);
+});
+
+it('T147b interleaved corrections retain their own commands across a rejection or lost response',async()=>{
+  const {coordinator,post,capture}=correctionClient('overlap');
+  const a={...correction,...newTarget};
+  const b={...a,timeRecordId:data.targetMembershipId};
+  post.mockRejectedValueOnce(new Error('response lost'));
+  expect(await coordinator.save('correct',a)).toEqual({status:'unavailable'});
+  expect(await coordinator.save('correct',b)).toEqual({status:'overlap'});
+  expect(await coordinator.save('correct',{...a})).toEqual({status:'overlap'});
+  const ids=()=>post.mock.calls.map(([,body])=>JSON.parse(body).commandId);
+  expect(ids()[0]).not.toBe(ids()[1]);
+  expect(ids()[2]).toBe(ids()[0]);
+  const changed={...a,stoppedAt:'2026-09-20T09:30:00.000Z'};
+  await coordinator.save('correct',changed);
+  expect(ids()[3]).not.toBe(ids()[0]);
+  const owner=capture();
+  capture.mockReturnValue({...owner,generation:owner.generation+1});
+  await coordinator.save('correct',a);
+  expect(ids()[4]).not.toBe(ids()[0]);
+});
+it('T147b drops pending corrections when the session loses authority or the runtime stops',async()=>{
+  const {coordinator,post,isCurrent,notifySession}=correctionClient('overlap');
+  await coordinator.start();
+  try {
+    await coordinator.save('correct',correction);
+    isCurrent.mockReturnValue(false);
+    notifySession();
+    isCurrent.mockReturnValue(true);
+    await coordinator.save('correct',correction);
+    coordinator.stop();
+    await coordinator.start();
+    await coordinator.save('correct',correction);
+    const ids=post.mock.calls.map(([,body])=>JSON.parse(body).commandId);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toHaveLength(3);
+  } finally {coordinator.stop();}
 });
