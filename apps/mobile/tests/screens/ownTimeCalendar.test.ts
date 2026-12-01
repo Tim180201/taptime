@@ -12,7 +12,7 @@ function projection(overrides: Partial<MobileOwnTimeQueryResponse> = {}): Mobile
     windowStartedAt: '2026-09-01T00:00:00Z', windowEndedAt: '2026-10-02T00:00:00Z', ...overrides };
 }
 describe('Berlin calendar', () => {
-  it('T142: an indexed frame retains Core seconds across DST, month boundaries, pauses and incomplete data', () => {
+  it('Abnahme LK-9: T142: an indexed frame retains Core seconds across DST, month boundaries, pauses and incomplete data', () => {
     const autumn = {...record,timeRecordId:'autumn',startedAt:'2026-10-24T21:30:00Z',stoppedAt:'2026-10-26T00:30:00Z',
       calendar:{asOf:'2026-10-26T01:00:00Z',workDurationSeconds:90_001,breakDurationSeconds:7_199,
         breakIntervals:[{startedAt:'2026-10-25T00:30:00Z',stoppedAt:'2026-10-25T02:30:00Z'}]}};

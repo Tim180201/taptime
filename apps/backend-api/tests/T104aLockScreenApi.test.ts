@@ -82,7 +82,7 @@ describe('T104a HTTP', () => {
     expect((await test.post('/v1/lock-screen/action', command, `Bearer ${key}`, { 'x-taptime-expected-membership-id': id })).status).toBe(400);
     expect(test.perform).not.toHaveBeenCalled();
   });
-  it('does not accept the lock screen key on authenticated routes', async () => {
+  it('Abnahme DS-7: does not accept the lock screen key on authenticated routes', async () => {
     const test = await start();
     expect((await test.post('/v1/lock-screen/capability', { expectedMembershipId: id, timeEntryId: id, installationId: null })).status).toBe(401);
     expect((await test.post('/v1/lifecycle-events/manual', {})).status).toBe(401);
@@ -112,4 +112,13 @@ describe('T104a HTTP', () => {
     expect(test.logs.length).toBeGreaterThan(0); expect(test.logs.join('')).toContain('lock_screen_failed');
     expect(test.logs.join('')).not.toContain(key); expect(test.logs.join('')).not.toContain('SQL diagnostic');
   });
+});
+
+it('Abnahme DS-7: a capability cannot start a booking or change a time record through the action route', async () => {
+  const test = await start();
+  for (const action of ['start', 'correct', 'void']) {
+    const response = await test.post('/v1/lock-screen/action', { ...command, action });
+    expect(response.status).toBe(400);
+  }
+  expect(test.perform).not.toHaveBeenCalled();
 });

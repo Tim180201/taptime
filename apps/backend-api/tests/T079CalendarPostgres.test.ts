@@ -110,7 +110,7 @@ it('036 preserves calendar/export output byte-for-byte and customer sums share t
  }finally{await c.query('ROLLBACK');c.release();}
  await applyMigrationSet(pool,(await loadMigrations()).filter(m=>m.version>'034'));
 });
-it('real PostgreSQL calendar equals export including clipped correction, midnight rounding and running pause',async()=>{
+it('Abnahme LK-5: real PostgreSQL calendar equals export including clipped correction, midnight rounding and running pause',async()=>{
  const c=await pool.connect();try{
   await c.query('BEGIN');await context(c,'taptime_membership_manager');
   const result=await readManagedPerson(c,{...command,includeTimeDetails:true,includeCalendarBreaks:true});
@@ -140,7 +140,7 @@ it('real PostgreSQL calendar equals export including clipped correction, midnigh
   expect((await c.query('SELECT * FROM taptime_server.read_time_record_calendar_v1($1::uuid[])',[[example]])).rows).toEqual([]);
  }finally{await c.query('ROLLBACK');c.release();}
 });
-it('uses current home-location authority on every new-calendar read',async()=>{
+it('Abnahme DS-2: uses current home-location authority on every new-calendar read',async()=>{
  const location=randomUUID(),other=randomUUID();
  await pool.query(`INSERT INTO taptime_server.locations(id,organization_id,display_name) VALUES($1,$3,'Eins'),($2,$3,'Zwei')`,[location,other,ids.organizationA]);
  await pool.query(`INSERT INTO taptime_server.membership_home_location_assignments(id,organization_id,membership_id,location_id) VALUES(gen_random_uuid(),$1,$2,$3)`,[ids.organizationA,personMember,location]);

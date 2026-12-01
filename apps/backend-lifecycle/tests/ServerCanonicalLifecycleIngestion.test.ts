@@ -11,6 +11,10 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   CustomerId,
+  GeneralWorkTargetId,
+  ProjectId,
+  generalWorkTarget,
+  projectWorkTarget,
   MembershipId,
   NfcAssignmentId,
   NfcTagId,
@@ -779,7 +783,7 @@ describe('server-canonical Core decisions and exact relational mappings', () => 
       });
     });
 
-  it('persists a genuine Core Start with exact WorkEvent, Decision, Receipt and Audit mapping', async () => {
+  it('Abnahme GR-1: persists a genuine Core Start with exact WorkEvent, Decision, Receipt and Audit mapping', async () => {
     const input = await command({
       eventNumber: 10,
       receiptNumber: 10,
@@ -1589,7 +1593,7 @@ describe('E2A Membership-bound defer-only lifecycle evidence', () => {
       }]);
     });
 
-  it('returns an exact idempotent durable acknowledgement without duplicate evidence', async () => {
+  it('Abnahme GR-1: returns an exact idempotent durable acknowledgement without duplicate evidence', async () => {
     const input = await command({ eventNumber: 183, receiptNumber: 183 });
     const first = await coordinator.ingestDeferred(input, MembershipId(ids.membershipA));
     const retry = await coordinator.ingestDeferred(input, MembershipId(ids.membershipA));
@@ -2539,7 +2543,7 @@ describe('DA5 manual trigger provenance and shared duplicate rule', () => {
     }
   });
 
-  it('uses server transaction time and treats a following NFC trigger as the same-target duplicate', async () => {
+  it('Abnahme GR-1: uses server transaction time and treats a following NFC trigger as the same-target duplicate', async () => {
     const manual = await manualCoordinator.ingestManual({
       accessToken: await accessToken(),
       expectedMembershipId: MembershipId(ids.membershipA),
@@ -2673,3 +2677,31 @@ it('T148a persists an explicit online start when the switch is off and replays i
   expect((await installerPool.query('SELECT w.work_mode AS event,t.work_mode AS entry FROM taptime_server.time_entries t JOIN taptime_server.work_events w ON w.id=t.start_work_event_id WHERE w.id=$1',[cmd.workEvent.id])).rows)
     .toEqual([{event:'online',entry:'online'}]);
 });
+
+it.each(['customer', 'project', 'general_work'] as const)(
+  'Abnahme LK-4: a manual %s start stores the selected target on the event and time entry',
+  async kind => {
+    const project = crypto.randomUUID();
+    await installerPool.query(`INSERT INTO taptime_server.projects(id,organization_id,display_name)
+      VALUES ($1,$2,'Projekt')`, [project, ids.organizationA]);
+    const general = await installerPool.query<{target_id: string}>(`SELECT target_id FROM taptime_server.work_targets
+      WHERE organization_id=$1 AND target_type='general_work'`, [ids.organizationA]);
+    const targets = {
+      customer: customerAssignmentTarget(CustomerId(ids.customerA)),
+      project: projectWorkTarget(ProjectId(project)),
+      general_work: generalWorkTarget(GeneralWorkTargetId(general.rows[0]!.target_id)),
+    };
+    const target = targets[kind];
+    const event = WorkEventId(uuid('5', 146));
+    expect(await manualCoordinator.ingestManual({
+      accessToken: await accessToken(), expectedMembershipId: MembershipId(ids.membershipA),
+      workEvent: { id: event, target }, receipt: { id: uuid('6', 146), attemptNumber: 1 },
+    })).toMatchObject({ status: 'synchronized', decision: { status: 'time_entry_started' } });
+    const saved = await installerPool.query(`SELECT e.target_type AS event_type, e.target_customer_id AS event_target,
+        t.target_type AS entry_type, t.target_customer_id AS entry_target, t.started_via
+      FROM taptime_server.work_events e JOIN taptime_server.time_entries t ON t.start_work_event_id=e.id
+      WHERE t.organization_id=$1 AND t.user_id=$2 AND e.id=$3`, [ids.organizationA, ids.userA, event]);
+    expect(saved.rows).toEqual([{ event_type: kind, event_target: target.targetId,
+      entry_type: kind, entry_target: target.targetId, started_via: 'manual' }]);
+  },
+);

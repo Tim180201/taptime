@@ -591,7 +591,7 @@ describe('Mobile FIFO scheduler and legacy migration', () => {
       await database.close();
     });
 
-  it('sends the second event and returns its own decision while the first remains unarchived in real SQLite', async () => {
+  it('Abnahme LK-6: sends the second event and returns its own decision while the first remains unarchived in real SQLite', async () => {
     const connection = new NodeSqliteOfflineConnection();
     const database = new OfflineCaptureDatabase(async () => connection, new Uint8Array(32).fill(8));
     await database.initialize();
@@ -995,7 +995,7 @@ describe('Mobile FIFO scheduler and legacy migration', () => {
       expect(clearReviewPendingSequence).toHaveBeenCalledWith(3, 3);
     });
 
-  it('recovers a lost response through reconciliation and never resubmits the event', async () => {
+  it('Abnahme LK-6: recovers a lost response through reconciliation and never resubmits the event', async () => {
     const command = offlineCommand();
     const database = fakeDatabase({
       queueCount: vi.fn()

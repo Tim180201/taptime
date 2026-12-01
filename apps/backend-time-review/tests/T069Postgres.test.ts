@@ -82,7 +82,7 @@ it('rejects an end before a closed pause end and before an open pause start', as
   expect(await prepare(request({ stoppedAt: '2026-07-21T09:45:00.000Z' }))).toEqual({ status: 'end_before_break' });
 });
 it('T116 administrator prepares a foreign stop without a reason',async()=>{expect(await prepare(request({reason:null}))).toMatchObject({status:'ready'});});
-it('stops through live authority and the engine, closes the pause and retains immutable audit/idempotency', async () => {
+it('Abnahme DS-10: stops through live authority and the engine, closes the pause and retains immutable audit/idempotency', async () => {
   const runtime = new Pool({ connectionString: runtimeConnectionString(pool.options.connectionString!, DA3_WRITE_LOGIN, 't069-synthetic') });
   try {
     const coordinator = new AdministrationStopCoordinator(runtime, verifier);

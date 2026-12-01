@@ -882,7 +882,7 @@ describe('B3 deterministic migration system', () => {
     expect(result.rows.map((row) => row.table_name)).toEqual([...declaredRelations].sort());
   });
 
-  it('enables and forces RLS on every logical table', async () => {
+  it('Abnahme DS-1: enables and forces RLS on every logical table', async () => {
     const result = await installerPool.query<{ table_name: string }>(`
       SELECT relation.relname AS table_name
       FROM pg_class AS relation
@@ -1564,7 +1564,7 @@ describe('B3 Employee and Administrator RLS matrix', () => {
     expect(receipts.rows).toEqual([{ work_event_id: ids.eventA }]);
   });
 
-  it('hides all cross-tenant rows and guessed identifiers from an Employee', async () => {
+  it('Abnahme DS-1: hides all cross-tenant rows and guessed identifiers from an Employee', async () => {
     const result = await employeeQuery(
       employeeAContext,
       `SELECT id FROM ${B3_SCHEMA}.time_entries WHERE id IN ($1, $2)`,

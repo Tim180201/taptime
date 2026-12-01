@@ -57,7 +57,7 @@ async function press(label: string) {
 }
 
 describe('T103 ManualCaptureScreen states', () => {
-  it('starts only a selected work target, without a pause entry', async () => {
+  it('Abnahme LK-4: starts only a selected work target, without a pause entry', async () => {
     expect([...container.querySelectorAll('button')].some(b=>b.textContent==='Pause')).toBe(false);
     expect([...container.querySelectorAll('button')].some(b=>b.textContent==='Zeit starten')).toBe(false);
     await press(target.displayName);

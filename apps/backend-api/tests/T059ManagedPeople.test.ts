@@ -155,7 +155,7 @@ describe('T059 SQL scope and migration', () => {
       WHERE organization_id=$1 AND membership_id=$2 AND location_id=$3`,[ids.organizationA,ids.membershipEmployeeA,a]);
     expect((await read()).every(row=>!first.some(previous=>previous.time_record_id===row.time_record_id))).toBe(true);
   });
-  it('a: location A reads its person, never B or a person without a home', async () => {
+  it('Abnahme SL-1: a: location A reads its person, never B or a person without a home', async () => {
     expect((await person('manager', ids.membershipAdminA2)).filter(r=>r.row_kind==='history')).toHaveLength(2);
     expect(await person('manager',targetB)).toMatchObject([{row_kind:'forbidden',time_record_id:null}]);
     await context('manager', async c => {
@@ -166,7 +166,7 @@ describe('T059 SQL scope and migration', () => {
       expect((await c.query(`SELECT * FROM taptime_server.read_managed_active_summary_v1(NULL,NULL,NULL,20)`)).rows[0]).toMatchObject({running_count:'0',total_count:'2'});
     });
   });
-  it('b: admin reads each own person and no person of a second tenant, in both directions', async () => {
+  it('Abnahme DS-2: b: admin reads each own person and no person of a second tenant, in both directions', async () => {
     for (const target of [ids.membershipAdminA2,targetB]) expect((await person('admin',target)).some(r=>r.row_kind==='history')).toBe(true);
     for (const [actor,target] of [['admin',ids.membershipAdminB],['foreign',ids.membershipAdminA2],['admin',randomUUID()]] as const) {
       expect(await person(actor,target)).toMatchObject([{row_kind:'forbidden',target_display_name:null,time_record_id:null}]);
@@ -211,7 +211,7 @@ describe('T059 SQL scope and migration', () => {
     expect(await person('manager',ids.membershipAdminA2,from,to,[first.started_at.toISOString(),first.time_record_id])).toMatchObject([{row_kind:'forbidden',time_record_id:null}]);
     expect(await summary('manager')).toMatchObject([{result_status:'forbidden',membership_id:null}]);
   });
-  it('a–e: real runtime role, HTTP and Mobile share the own-time shape and bound cursors', async()=>{
+  it('Abnahme DS-1: a–e: real runtime role, HTTP and Mobile share the own-time shape and bound cursors', async()=>{
     const command={expectedMembershipId:ids.membershipEmployeeA,targetMembershipId:ids.membershipAdminA2,
       fromInclusive:new Date(from).toISOString(),toExclusive:new Date(to).toISOString(),cursor:null,limit:1};
     const client=mobile(fixtureTokens.employeeA);
@@ -234,7 +234,7 @@ describe('T059 SQL scope and migration', () => {
     expect(await client.personTime({...command,cursor:first.value.nextCursor})).toEqual({status:'authority_rejected'});
     expect(await client.summary({expectedMembershipId:ids.membershipEmployeeA,locationId:null,isRunning:null,cursor:null,limit:20})).toEqual({status:'authority_rejected'});
   });
-  it('T049 b/c/d: Web reads only the authorised location and uses real running counts',async()=>{
+  it('Abnahme SL-1: T049 b/c/d: Web reads only the authorised location and uses real running counts',async()=>{
     const web=new AdminWebApiClient((path,init)=>fetch(`${origin}${path}`,init));
     const token=`header.${fixtureTokens.employeeA}.signature`;
     const query={expectedMembershipId:ids.membershipEmployeeA,locationId:a,isRunning:null,cursor:null,limit:20};
@@ -251,7 +251,7 @@ describe('T059 SQL scope and migration', () => {
     expect(await web.managedPersonTime(`header.${fixtureTokens.adminB}.signature`,{...request,expectedMembershipId:ids.membershipAdminB})).toEqual({status:'rejected'});
     expect(await web.managedActiveSummary(`header.${fixtureTokens.orphan}.signature`,{...query,expectedMembershipId:targetB})).toEqual({status:'rejected'});
   });
-  it('c: real employee HTTP responses contain only a generic forbidden code on both routes',async()=>{
+  it('Abnahme DS-2: c: real employee HTTP responses contain only a generic forbidden code on both routes',async()=>{
     for(const [path,body] of [
       ['managed-person-time',{expectedMembershipId:targetB,targetMembershipId:ids.membershipAdminA2,fromInclusive:new Date(from).toISOString(),toExclusive:new Date(to).toISOString(),cursor:null,limit:20}],
       ['managed-active-summary',{expectedMembershipId:targetB,locationId:null,isRunning:null,cursor:null,limit:20}],
@@ -648,4 +648,23 @@ it('T110 customer hours use Mitarbeiter for a missing employee display name',asy
     return (await c.query('SELECT taptime_server.read_customer_hours_v1($1,$2) AS value',[from,to])).rows[0].value;
   });
   expect(result.customers.flatMap((customer:{people:unknown[]})=>customer.people)).toContainEqual(expect.objectContaining({membershipId:targetB,displayName:'Mitarbeiter'}));
+});
+
+it('Abnahme DS-1: direct HTTP reads return the own history and disclose no data for a known membership in another business', async () => {
+  for (const [token, member, own, other] of [
+    [fixtureTokens.adminA, ids.membershipAdminA, ids.membershipAdminA2, ids.membershipAdminB],
+    [fixtureTokens.adminB, ids.membershipAdminB, ids.membershipAdminB, ids.membershipAdminA2],
+  ] as const) {
+    const query = (targetMembershipId: string) => fetch(origin + '/v1/administration/managed-person-time', {
+      method: 'POST', headers: { authorization: `Bearer header.${token}.signature`, 'content-type': 'application/json' },
+      body: JSON.stringify({ expectedMembershipId: member, targetMembershipId,
+        fromInclusive: new Date(from).toISOString(), toExclusive: new Date(to).toISOString(), limit: 20, cursor: null }),
+    });
+    const allowed = await query(own);
+    expect(allowed.status).toBe(200);
+    expect((await allowed.json()).records.length).toBeGreaterThan(0);
+    const denied = await query(other);
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toEqual({error: {code: 'forbidden'}});
+  }
 });

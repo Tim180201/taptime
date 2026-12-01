@@ -81,7 +81,7 @@ beforeEach(async () => {
 afterEach(async () => { await closeServer(server); });
 afterAll(async () => { await pool.end(); });
 
-it('sets, revises and removes branding with MFA, receipts, checksummed audit and scoped reads', async () => {
+it('Abnahme DS-10: sets, revises and removes branding with MFA, receipts, checksummed audit and scoped reads', async () => {
   const command = request();
   const first = await read();
   expect(first.status).toBe(200);

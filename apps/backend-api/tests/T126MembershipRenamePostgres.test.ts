@@ -76,7 +76,7 @@ const rename = async (who: keyof typeof actors, target = employee, name = 'Neuer
     targetMembershipId: MembershipId(target.membershipId), expectedRowVersion: expectedRowVersion ?? await version(target), displayName: name });
 const readName = (who: keyof typeof actors, target = employee) => memberships.readMembershipName({ accessToken: who,
   expectedMembershipId: MembershipId(actors[who].membershipId), targetMembershipId: MembershipId(target.membershipId) });
-it('T126 names a legacy administrator, themselves and another administrator, with exact audit history', async () => {
+it('Abnahme DS-10: T126 names a legacy administrator, themselves and another administrator, with exact audit history', async () => {
   expect(await readName('admin', admin)).toMatchObject({ status: 'succeeded', displayName: null });
   const command = randomUUID(), before = await version(admin);
   expect(await rename('admin', admin, '  Andre\u0301 Beispiel  ', command)).toMatchObject({ status: 'succeeded', membership: { rowVersion: before + 1 }, idempotentRetry: false });
