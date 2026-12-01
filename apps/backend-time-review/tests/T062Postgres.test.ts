@@ -7,7 +7,7 @@ import type { AccessTokenVerifier } from '@taptime/backend-identity';
 import { TimeReviewCoordinator } from '../src/TimeReviewCoordinator.js';
 import { TimeSupplementCoordinator } from '../src/TimeSupplementCoordinator.js';
 import { AdministrationStopCoordinator } from '../src/AdministrationStopCoordinator.js';
-import { ids, resetMigratePrepareAndSeed, runtimeConnectionString, DA3_READ_LOGIN, DA3_WRITE_LOGIN, DA3_ISSUER } from './fixtures.js';
+import { fixTimeEditClock,ids, resetMigratePrepareAndSeed, runtimeConnectionString, DA3_READ_LOGIN, DA3_WRITE_LOGIN, DA3_ISSUER } from './fixtures.js';
 
 // All authority assertions execute real SECURITY DEFINER functions under the runtime role.
 // The two tenants and home locations are synthetic; no production connection is used.
@@ -38,8 +38,8 @@ async function asActor<T>(who: Person, role: string, run: (c: PoolClient) => Pro
 const json = async (c: PoolClient, fn: string, request: unknown) =>
   (await c.query(`SELECT taptime_server.${fn}($1::jsonb) AS result`, [JSON.stringify(request)])).rows[0]!.result;
 const backfill = (actor: Person, target: Person, overrides = {}) => ({ expectedMembershipId: actor.member, targetMembershipId: target.member,
-  commandId: randomUUID(), targetType: 'customer', targetId: targetFor(target), startedAt: '2026-06-01T08:00:00.000Z',
-  stoppedAt: '2026-06-01T09:00:00.000Z', reason: 'Vergessene Zeit', comment: null, ...overrides });
+  commandId: randomUUID(), targetType: 'customer', targetId: targetFor(target), startedAt: '2026-07-01T08:00:00.000Z',
+  stoppedAt: '2026-07-01T09:00:00.000Z', reason: 'Vergessene Zeit', comment: null, ...overrides });
 const stop = (actor: Person, target: Person) => ({ expectedMembershipId: actor.member, targetMembershipId: target.member,
   timeRecordId: target.active, expectedRowVersion: 1, commandId: randomUUID(), stoppedAt: '2026-07-21T12:00:00.000Z', reason: 'Stopp vergessen' });
 const correct = async (c: PoolClient, actor: Person, target: Person) => (await c.query(
@@ -185,7 +185,7 @@ beforeAll(async () => {
     expect(await adminResponses()).toEqual(before.responses);
     expect((await applyMigrationSet(pool,migration)).applied).toEqual([]);
   }
-
+  await fixTimeEditClock(pool,'2026-07-25T12:00:00Z');
 });
 afterAll(() => pool.end());
 
@@ -197,7 +197,7 @@ it.each([admin,a])('T113 $role owns its backfill, comment and correction without
   expect(first.status).toBe('committed');
   expect(await json(c,'backfill_time_record_v1',request)).toEqual({...first,idempotentRetry:true});
   const command=randomUUID();
-  const correction=()=>c.query(`SELECT * FROM taptime_server.correct_time_record_v1($1,$2,$3,$4,repeat('c',64),$5,0,1,'2026-06-01T08:00:00Z','2026-06-01T10:00:00Z',NULL)`,[who.org,who.user,who.member,command,first.timeRecordId]);
+  const correction=()=>c.query(`SELECT * FROM taptime_server.correct_time_record_v1($1,$2,$3,$4,repeat('c',64),$5,0,1,'2026-07-01T08:00:00Z','2026-07-01T10:00:00Z',NULL)`,[who.org,who.user,who.member,command,first.timeRecordId]);
   expect((await correction()).rows[0]).toMatchObject({result_status:'committed',idempotent_retry:false});
   expect((await correction()).rows[0]).toMatchObject({result_status:'committed',idempotent_retry:true});
   await c.query('SET LOCAL ROLE taptime_time_review_reader');

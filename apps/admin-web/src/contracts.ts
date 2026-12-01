@@ -291,6 +291,8 @@ export interface AdminWebCapability extends ClientSearchCapability, QuotaAlertsC
   exportTimeRecords(version?: 3 | 4 | 5): Promise<void>;
   loadMoreTimeRecords(): Promise<void>;
   loadMoreReviewItems(): Promise<void>;
+  readonly loadSelfTimeChanges?: (month:string,cursor:import('@taptime/time-review-contract').SelfTimeChangePosition|null) =>
+    Promise<import('@taptime/time-review-contract').SelfTimeChangesPage|null>;
   readonly loadReviewDays?: (reviewItemIds: readonly string[]) => Promise<Readonly<Record<string, ReviewDayState>>>;
   readonly loadReviewDay?: (reviewItemId: string) => Promise<void>;
   readonly loadReviewCorrectionRecords?: (reviewItemId: string, month: string, append?: boolean) => Promise<void>;

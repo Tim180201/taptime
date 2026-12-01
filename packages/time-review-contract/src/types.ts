@@ -67,6 +67,15 @@ export interface TimeRecordCorrectionRequest {
   readonly reason: string | null;
 }
 
+export interface TimeRecordCorrectionRequestV2 extends TimeRecordCorrectionRequest {
+  readonly workMode?: 'online' | 'onsite';
+}
+
+export interface TimeRecordCorrectionRequestV3 extends TimeRecordCorrectionRequestV2 {
+  readonly targetType: 'customer' | 'project' | 'general_work';
+  readonly targetId: string;
+}
+
 export interface CorrectedTimeRecord {
   readonly timeRecordId: string;
   readonly revisionNumber: number;
@@ -199,6 +208,7 @@ export type TimeReviewWriteResult<T> =
   | { readonly status: 'command_id_conflict' }
   | { readonly status: 'invalid_evidence' }
   | { readonly status: 'invalid_interval' }
+  | { readonly status: 'outside_window' | 'overlap' | 'review_open' }
   | { readonly status: 'reason_required' }
   | { readonly status: 'unavailable' };
 

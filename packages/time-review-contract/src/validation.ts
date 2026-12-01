@@ -18,6 +18,8 @@ import type {
   ReviewAdjudicationResolution,
   ReviewItemQueryRequest,
   TimeRecordCorrectionRequest,
+  TimeRecordCorrectionRequestV2,
+  TimeRecordCorrectionRequestV3,
   TimeRecordQueryRequest,
   ValidationResult,
 } from './types.js';
@@ -107,13 +109,20 @@ export function validateTimeRecordCorrectionRequest(
   }));
 }
 
-export function validateTimeRecordCorrectionRequestV2(value: unknown): ValidationResult<TimeRecordCorrectionRequest & {readonly workMode?: 'onsite'|'online'}> {
+export function validateTimeRecordCorrectionRequestV2(value: unknown): ValidationResult<TimeRecordCorrectionRequestV2> {
   if (typeof value !== 'object' || value === null || !('workMode' in value)) return validateTimeRecordCorrectionRequest(value);
   const {workMode, ...base} = value;
   if (workMode !== 'onsite' && workMode !== 'online') return invalid();
   const parsed = validateTimeRecordCorrectionRequest(base);
-  if (parsed.status !== 'valid' || !isValidTimeReviewReason(parsed.request.reason)) return invalid();
+  if (parsed.status !== 'valid') return invalid();
   return valid({...parsed.request, workMode});
+}
+export function validateTimeRecordCorrectionRequestV3(value: unknown): ValidationResult<TimeRecordCorrectionRequestV3> {
+  if (typeof value !== 'object' || value === null || !('targetType' in value) || !('targetId' in value)) return invalid();
+  const {targetType,targetId,...base} = value;
+  if ((targetType !== 'customer' && targetType !== 'project' && targetType !== 'general_work') || !isCanonicalTimeReviewUuid(targetId)) return invalid();
+  const parsed = validateTimeRecordCorrectionRequestV2(base);
+  return parsed.status === 'valid' ? valid({...parsed.request,targetType,targetId}) : invalid();
 }
 export function validateReviewItemQueryRequest(
   value: unknown,

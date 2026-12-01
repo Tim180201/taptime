@@ -1,3 +1,4 @@
+import {SELF_TIME_PAGE_SIZE, isSelfTimeChangesRequest, isSelfTimeChangesPage, type SelfTimeChangesRequest} from '@taptime/time-review-contract';
 import { parseRestoreReviewRequestV2 } from '@taptime/time-review-contract';
 import { RECOVERY_REVIEW_MAXIMUM_RESPONSE_BYTES } from '@taptime/time-review-contract';
 import { parseReviewItemQueryResponseV5, parseRestoreReviewRequest, parseRestoreReviewReceipt, type RestoreReviewRequest, type RestoreReviewReceipt, type TimeReviewWriteResult } from '@taptime/time-review-contract';
@@ -17,7 +18,7 @@ import {
   isCanonicalTimeReviewUuid,
   validateReviewAdjudicationRequest,
   validateReviewItemQueryRequest,
-  validateTimeRecordCorrectionRequest, validateTimeRecordCorrectionRequestV2,
+  validateTimeRecordCorrectionRequest, validateTimeRecordCorrectionRequestV2, validateTimeRecordCorrectionRequestV3,
   validateTimeRecordQueryRequest,
   type TimeReviewReadResult,
   type CorrectedTimeRecord,
@@ -199,6 +200,20 @@ export class TimeReviewCoordinator implements TimeReviewPort {
       });
   }
 
+  async querySelfTimeChanges(command:AuthenticatedTimeReviewCommand<SelfTimeChangesRequest>, controls:TimeReviewCoordinatorControls={}) {
+    const request=command.request;
+    if (!isSelfTimeChangesRequest(request)) return {status:'invalid_request' as const};
+    return this.withTimeManager(this.readPool,command.accessToken,request.expectedMembershipId,TIME_REVIEW_READER_ROLE,controls,async client=>{
+      const {rows}=await client.query(
+        'SELECT id,changed_at AS at,person,kind,before_value AS before,after_value AS after FROM taptime_server.read_self_time_changes_v1($1,$2,$3,$4)',
+        [request.month+'-01',request.cursor?.at??null,request.cursor?.id??null,SELF_TIME_PAGE_SIZE+1]);
+      const changes=rows.slice(0,SELF_TIME_PAGE_SIZE), last=changes.at(-1);
+      const page={changes,nextCursor:rows.length>changes.length && last ? {at:last.at,id:last.id} : null};
+      if (!isSelfTimeChangesPage(page)) throw new Error('Invalid self time history');
+      return {status:'ready' as const,value:page};
+    });
+  }
+
   async queryReviewDays(command: AuthenticatedTimeReviewCommand<ReviewDaysRequest>, controls: TimeReviewCoordinatorControls = {}, version: 1 | 2 | 3 = 1): ReturnType<NonNullable<TimeReviewPort['queryReviewDays']>> {
     const request = parseReviewDaysRequest(command.request);
     if (!request) return { status: 'invalid_request' };
@@ -229,6 +244,7 @@ export class TimeReviewCoordinator implements TimeReviewPort {
         if (typeof row === 'object' && row !== null && 'status' in row) {
           switch (row.status) {
             case 'authority_rejected': case 'after_departure': case 'conflict': case 'command_id_conflict':
+            case 'outside_window': case 'overlap': case 'review_open':
             case 'invalid_evidence': case 'invalid_interval': case 'reason_required': case 'not_adjustable':
               return { status: row.status };
           }
@@ -351,11 +367,15 @@ export class TimeReviewCoordinator implements TimeReviewPort {
     command: AuthenticatedTimeReviewCommand<Parameters<TimeReviewPort['correctTimeRecord']>[0]['request']>,
     controls: TimeReviewCoordinatorControls = {},
   ): ReturnType<TimeReviewPort['correctTimeRecord']> {
-    const validation: ReturnType<typeof validateTimeRecordCorrectionRequestV2> = command.includeWorkMode
+    const targetValidation = command.includeTarget ? validateTimeRecordCorrectionRequestV3(command.request) : undefined;
+    const validation: ReturnType<typeof validateTimeRecordCorrectionRequestV2> = targetValidation ?? (command.includeWorkMode
       ? validateTimeRecordCorrectionRequestV2(command.request)
-      : validateTimeRecordCorrectionRequest(command.request);
+      : validateTimeRecordCorrectionRequest(command.request));
     if (validation.status === 'invalid_request') return { status: 'unavailable' };
-    const requestHash = digest(validation.request, validation.request.workMode);
+    const target = targetValidation?.status === 'valid' ? targetValidation.request : undefined;
+    const priorHash = digest(validation.request, validation.request.workMode);
+    const requestHash = target ? createHash('sha256').update(JSON.stringify(['correction_v3',priorHash,target.targetType,target.targetId])).digest('hex') : priorHash;
+    const version = target ? 3 : command.includeWorkMode ? 2 : 1;
     return this.withTimeManager(
       this.writePool,
       command.accessToken,
@@ -366,9 +386,9 @@ export class TimeReviewCoordinator implements TimeReviewPort {
         const result = await client.query<CorrectionRow>(
           `SELECT result_status, time_record_id, revision_number, effective_started_at,
                   effective_stopped_at, idempotent_retry
-           FROM taptime_server.correct_time_record_v${command.includeWorkMode ? 2 : 1}(
+           FROM taptime_server.correct_time_record_v${version}(
              $1, $2, $3, $4, $5, $6, $7, $8,
-             $9::timestamptz, $10::timestamptz, $11${command.includeWorkMode ? ', $12' : ''}
+             $9::timestamptz, $10::timestamptz, $11${version >= 2 ? ', $12' : ''}${target ? ', $13, $14' : ''}
            )`,
           [
             actor.organization_id,
@@ -382,11 +402,13 @@ export class TimeReviewCoordinator implements TimeReviewPort {
             validation.request.startedAt,
             validation.request.stoppedAt,
             validation.request.reason,
-            ...(command.includeWorkMode ? [validation.request.workMode ?? null] : []),
+            ...(version >= 2 ? [validation.request.workMode ?? null] : []),
+            ...(target ? [target.targetType,target.targetId] : []),
           ],
         );
         return mapCorrectionResult(requireSingleRow(result.rows));
       },
+      true,
     );
   }
 
@@ -647,6 +669,7 @@ export class TimeReviewCoordinator implements TimeReviewPort {
     runtimeRole: typeof TIME_REVIEW_READER_ROLE | typeof TIME_REVIEW_WRITER_ROLE,
     controls: TimeReviewCoordinatorControls,
     operation: (client: PoolClient, actor: ActorRow) => Promise<T>,
+    allowEmployeeCorrection = false,
   ): Promise<T | { readonly status: 'authority_rejected' | 'unavailable' }> {
     if (typeof accessToken !== 'string' || accessToken.length === 0) {
       return { status: 'authority_rejected' };
@@ -685,7 +708,7 @@ export class TimeReviewCoordinator implements TimeReviewPort {
       const actor = authority.rows.length === 1 ? authority.rows[0] : undefined;
       if (
         actor === undefined
-        || !isTimeReviewRole(actor.membership_role)
+        || (!isTimeReviewRole(actor.membership_role) && !(allowEmployeeCorrection && actor.membership_role === 'employee'))
         || actor.membership_id !== expectedMembershipId
       ) {
         await client.query('ROLLBACK');
@@ -869,6 +892,7 @@ function mapCorrectionResult(row: CorrectionRow) {
     case 'after_departure': return { status: 'after_departure' as const };
     case 'invalid_interval': return { status: 'invalid_interval' as const };
     case 'reason_required': return { status: 'reason_required' as const };
+    case 'outside_window': case 'overlap': case 'review_open': return {status: row.result_status as 'outside_window'|'overlap'|'review_open'};
     case 'not_adjustable': return { status: 'not_adjustable' as const };
     case 'conflict': return { status: 'conflict' as const };
     case 'command_id_conflict': return { status: 'command_id_conflict' as const };
@@ -893,6 +917,7 @@ function mapAdjudicationResult(row: AdjudicationRow, commandId: string) {
       return { status: 'committed' as const, value };
     }
     case 'authority_rejected': return { status: 'authority_rejected' as const };
+    case 'outside_window': return {status:'outside_window' as const};
     case 'after_departure': return { status: 'after_departure' as const };
     case 'invalid_interval': return { status: 'invalid_interval' as const };
     case 'conflict': return { status: 'conflict' as const };

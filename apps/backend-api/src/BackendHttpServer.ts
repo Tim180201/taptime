@@ -1,7 +1,7 @@
 import { BRANDING_MAX_BYTES, BRANDING_ERRORS } from '@taptime/core';
 import { WORK_MODE_ACCEPT } from '@taptime/mobile-work-contract';
 import {validateManualLifecycleRequestV2, isBackfillTimeRequestV2} from '@taptime/mobile-work-contract';
-import {validateTimeRecordCorrectionRequestV2, parseRestoreReviewRequestV2} from '@taptime/time-review-contract';
+import {isSelfTimeChangesRequest, validateTimeRecordCorrectionRequestV3, validateTimeRecordCorrectionRequestV2, parseRestoreReviewRequestV2} from '@taptime/time-review-contract';
 import { isRestoreEvidenceCommandV1 } from '@taptime/offline-sync-contract';
 import { isPersonnelNumber, isWorkWageType } from '@taptime/administration-contract';
 import { RECOVERY_REVIEW_MAXIMUM_RESPONSE_BYTES, RECOVERY_LIFECYCLE_ACCEPT, parseRestoreReviewRequest, parseReviewDaysRequest, REVIEW_DAYS_MAXIMUM_BYTES } from '@taptime/time-review-contract';
@@ -126,6 +126,7 @@ export const BACKEND_HTTP_ROUTES = Object.freeze({
   '/v5/administration/review-items/query': 'admin_review_item_query_v5',
   '/v2/administration/restore-reviews/resolve': 'admin_restore_review_resolution_v2',
   '/v1/administration/restore-reviews/resolve': 'admin_restore_review_resolution',
+  '/v1/administration/self-time-changes/query': 'admin_self_time_changes',
   '/v1/administration/review-days/query': 'admin_review_days_query',
   '/v4/administration/review-items/query': 'admin_review_item_query_v4',
   '/v3/administration/review-items/query': 'admin_review_item_query_v3',
@@ -171,6 +172,7 @@ export const BACKEND_HTTP_ROUTES = Object.freeze({
   '/v1/administration/time-records/backfill-targets/query': 'admin_time_backfill_targets',
   '/v1/administration/time-records/query': 'admin_time_record_query',
   '/v2/administration/time-records/query': 'admin_time_record_query_v2',
+  '/v3/administration/time-records/correct': 'admin_time_record_correction_v3',
   '/v2/administration/time-records/correct': 'admin_time_record_correction_v2',
   '/v1/administration/time-records/correct': 'admin_time_record_correction',
   '/v1/administration/review-items/query': 'admin_review_item_query',
@@ -268,6 +270,7 @@ type ErrorCode =
   | 'export_limit_exceeded'
   | 'export_schema_incompatible'
   | 'invalid_request'
+  | 'outside_window' | 'overlap' | 'review_open'
   | 'reason_required'
   | 'invalid_interval'
   | 'invalid_evidence'
@@ -1178,14 +1181,22 @@ async function handleRequest(
       correlationId, timeoutMilliseconds, true, acceptsTimeDetails(request.headers.accept) || request.headers.accept === WORK_MODE_ACCEPT, request.headers.accept === WORK_MODE_ACCEPT);
     return;
   }
-  if (route === 'admin_time_record_correction' || route === 'admin_time_record_correction_v2') {
+  if (route === 'admin_time_record_correction' || route === 'admin_time_record_correction_v2' || route === 'admin_time_record_correction_v3') {
     await handleTimeRecordCorrection(response, accessToken, body, dependencies, options,
-      correlationId, timeoutMilliseconds, route === 'admin_time_record_correction_v2');
+      correlationId, timeoutMilliseconds, route === 'admin_time_record_correction_v2', route === 'admin_time_record_correction_v3');
     return;
   }
   if (route === 'admin_review_item_query') {
     await handleReviewItemQuery(response, accessToken, body, dependencies, options,
       correlationId, timeoutMilliseconds);
+    return;
+  }
+  if (route === 'admin_self_time_changes') {
+    if (!isSelfTimeChangesRequest(body)) {respondError(response,400,'invalid_request'); return;}
+    const reader=dependencies.timeReview.querySelfTimeChanges?.bind(dependencies.timeReview);
+    if (!reader) {respondError(response,503,'service_unavailable'); return;}
+    await handleTimeReviewRead(response,options,correlationId,timeoutMilliseconds,
+      deadlineEpochMilliseconds=>reader({accessToken,request:body},{deadlineEpochMilliseconds}));
     return;
   }
   if (route === 'admin_review_days_query' || route === 'admin_review_days_query_v2') {
@@ -2397,9 +2408,9 @@ async function handleTimeRecordCorrection(
   dependencies: BackendApiDependencies,
   options: BackendHttpServerOptions,
   correlationId: string,
-  timeoutMilliseconds: number, includeWorkMode: boolean,
+  timeoutMilliseconds: number, includeWorkMode: boolean, includeTarget: boolean,
 ): Promise<void> {
-  const validation = (includeWorkMode ? validateTimeRecordCorrectionRequestV2 : validateTimeRecordCorrectionRequest)(body);
+  const validation = (includeTarget ? validateTimeRecordCorrectionRequestV3 : includeWorkMode ? validateTimeRecordCorrectionRequestV2 : validateTimeRecordCorrectionRequest)(body);
   if (validation.status === 'invalid_request') {
     respondError(response, 400, 'invalid_request');
     return;
@@ -2407,7 +2418,7 @@ async function handleTimeRecordCorrection(
   await handleTimeReviewWrite(
     response, options, correlationId, timeoutMilliseconds,
     (deadlineEpochMilliseconds) => dependencies.timeReview.correctTimeRecord(
-      { accessToken, request: validation.request, ...(includeWorkMode ? {includeWorkMode} : {}) }, { deadlineEpochMilliseconds },
+      { accessToken, request: validation.request, ...(includeWorkMode ? {includeWorkMode} : {}), ...(includeTarget ? {includeTarget} : {}) }, { deadlineEpochMilliseconds },
     ),
   );
 }
@@ -2479,7 +2490,7 @@ async function handleTimeReviewWrite<Value>(
   operation: (deadlineEpochMilliseconds: number) => Promise<
     | { readonly status: 'committed'; readonly value: Value }
     | { readonly status: 'authority_rejected' | 'after_departure' | 'not_adjustable' | 'conflict'
-      | 'command_id_conflict' | 'invalid_evidence' | 'invalid_interval' | 'reason_required' | 'unavailable' }
+      | 'command_id_conflict' | 'invalid_evidence' | 'invalid_interval' | 'outside_window' | 'overlap' | 'review_open' | 'reason_required' | 'unavailable' }
   >,
 ): Promise<void> {
   try {
@@ -2491,6 +2502,7 @@ async function handleTimeReviewWrite<Value>(
       case 'committed': respondJson(response, 200, { status: 'committed', ...result.value }); return;
       case 'authority_rejected': respondError(response, 403, 'forbidden'); return;
       case 'after_departure': respondError(response,422,'after_departure'); return;
+      case 'outside_window': case 'overlap': case 'review_open': respondError(response,422,result.status); return;
       case 'reason_required': respondError(response, 422, 'reason_required'); return;
       case 'not_adjustable': respondError(response, 422, 'not_adjustable'); return;
       case 'invalid_interval': respondError(response, 422, 'invalid_interval'); return;
@@ -3324,6 +3336,7 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
     case 'time_comment':
     case 'time_void':
     case 'time_voided_query':
+    case 'admin_time_record_correction_v3':
     case 'admin_time_record_correction_v2':
     case 'admin_time_record_correction':
     case 'admin_review_item_query':
@@ -3332,6 +3345,7 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
     case 'admin_review_item_query_v5':
     case 'admin_restore_review_resolution_v2':
     case 'admin_restore_review_resolution':
+    case 'admin_self_time_changes':
     case 'admin_review_days_query':
     case 'admin_review_item_query_v4':
     case 'admin_review_item_query_v3':
@@ -3428,12 +3442,13 @@ function isAdministrationRoute(route: Route): boolean {
     || route === 'admin_time_backfill_targets'
     || route === 'admin_time_record_query'
     || route === 'admin_time_record_query_v2'
-    || route === 'admin_time_record_correction' || route === 'admin_time_record_correction_v2'
+    || route === 'admin_time_record_correction' || route === 'admin_time_record_correction_v2' || route === 'admin_time_record_correction_v3'
     || route === 'admin_review_item_query'
     || route === 'admin_review_item_query_v2'
     || route === 'admin_review_days_query_v2'
     || route === 'admin_review_item_query_v5'
     || route === 'admin_restore_review_resolution' || route === 'admin_restore_review_resolution_v2'
+    || route === 'admin_self_time_changes'
     || route === 'admin_review_days_query'
     || route === 'admin_review_item_query_v4'
     || route === 'admin_review_item_query_v3'

@@ -2,7 +2,8 @@
 import { act,cleanup,fireEvent,render,screen,waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import axe from 'axe-core';
-import { afterEach,beforeAll,expect,it,vi } from 'vitest';
+import { afterEach,beforeEach,beforeAll,expect,it,vi } from 'vitest';
+import {SelfTimeChanges} from '../src/views/SelfTimeChanges';
 import { TimeCalendar } from '../src/TimeCalendar';
 import { TimeEditingProvider } from '../src/TimeEditingControls';
 import { AdminWebApiClient } from '../src/AdminWebApiClient';
@@ -13,6 +14,7 @@ const record:SafeOwnTimeRecord={calendar:{asOf:"2026-09-21T12:00:00.000Z",workDu
 const page={activeRecord:null,records:[record],nextCursor:null,windowStartedAt:'2026-09-01T00:00:00.000Z',windowEndedAt:'2026-09-21T12:00:00.000Z'};
 // T-122b uses the same native dialog on desktop and mobile; jsdom has no implementation.
 beforeAll(()=>{HTMLDialogElement.prototype.showModal=function(){this.open=true;};HTMLDialogElement.prototype.close=function(){this.open=false;};});
+beforeEach(()=>{vi.spyOn(Date,'now').mockReturnValue(Date.parse(page.windowEndedAt));});
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 function show(role:'employee'|'administrator'|'standortleitung',target=own,entry=record,scoped=true) {
  const save=vi.fn(async()=>({status:'committed' as const,timeRecordId:other,idempotentRetry:false}));
@@ -70,7 +72,7 @@ it.each(['comment','correct'] as const)('has no axe violations in the open %s fo
  show(kind==='comment'?'employee':'administrator');fireEvent.click(screen.getByRole('button',{name:kind==='comment'?'Kommentar schreiben':'Ändern'}));expect((await axe.run(document.body,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa']},rules:{'color-contrast':{enabled:false}}})).violations).toEqual([]);
 });
 it('keeps Berlin DST gaps invalid and overnight dates explicit',async()=>{
- const {save}=show('employee');fireEvent.click(screen.getByRole('button',{name:'Zeit hinzufügen'}));fireEvent.click(await screen.findByRole('button',{name:'Werkstatt'}));
+ const {save}=show('administrator',other);fireEvent.click(screen.getByRole('button',{name:'Zeit hinzufügen'}));fireEvent.click(await screen.findByRole('button',{name:'Zielperson C2'}));
  fireEvent.change(screen.getByLabelText('Datum'),{target:{value:'2026-03-29'}});fireEvent.change(screen.getByLabelText('Von'),{target:{value:'02:30'}});fireEvent.click(screen.getByRole('button',{name:'Speichern'}));expect(screen.getAllByRole('alert').every(node=>node.textContent?.includes('Zeitumstellung'))).toBe(true);expect(save).not.toHaveBeenCalled();
  fireEvent.change(screen.getByLabelText('Datum'),{target:{value:'2026-09-20'}});fireEvent.change(screen.getByLabelText('Von'),{target:{value:'22:00'}});fireEvent.change(screen.getByLabelText('Bis'),{target:{value:'06:00'}});fireEvent.click(screen.getByRole('button',{name:'Speichern'}));
  await waitFor(()=>expect(save).toHaveBeenCalledWith(expect.objectContaining({startedAt:'2026-09-20T20:00:00.000Z',stoppedAt:'2026-09-21T04:00:00.000Z'})));
@@ -331,4 +333,60 @@ it('T116 optional reason accepts 500 code points and rejects 501 at its field',a
  expect(save).not.toHaveBeenCalled();expect(field).toHaveAttribute('aria-invalid','true');
  fireEvent.change(field,{target:{value:'😀'.repeat(500)}});fireEvent.click(screen.getByRole('button',{name:'Speichern'}));
  await waitFor(()=>expect(save).toHaveBeenCalledWith(expect.objectContaining({reason:'😀'.repeat(500)})));
+});
+
+it('T147a lets an employee edit the current target and times without a reason',async()=>{
+ const {save}=show('employee');
+ fireEvent.click(screen.getByRole('button',{name:'Ändern'}));
+ fireEvent.click(await screen.findByRole('button',{name:'Werkstatt'}));
+ fireEvent.change(screen.getByLabelText('Bis'),{target:{value:'13:00'}});
+ expect(screen.queryByLabelText(/Grund/)).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Speichern'}));
+ await waitFor(()=>expect(save).toHaveBeenCalledWith(expect.objectContaining({kind:'correct',reason:null,target:expect.objectContaining({targetId:own}),stoppedAt:'2026-09-21T11:00:00.000Z'})));
+});
+it('T147a replaces self edit and void actions with the earlier-month notice',()=>{
+ vi.spyOn(Date,'now').mockReturnValue(Date.parse('2026-09-30T22:00:00Z'));
+ show('employee');
+ expect(screen.getByText('Zeiten aus früheren Monaten ändert die Verwaltung.')).toBeVisible();
+ for(const name of ['Ändern','Zeit löschen','Zeit hinzufügen'])expect(screen.queryByRole('button',{name})).toBeNull();
+});
+
+it('T147a reads both history pages with before and after values and resets on month change',async()=>{
+ const before={startedAt:record.startedAt,stoppedAt:record.stoppedAt,target:'Werkstatt',workMode:'onsite'};
+ const after={...before,target:'Zweites Ziel',workMode:'online'};
+ const cursor={at:'2026-09-21T12:00:00.123456Z',id:own};
+ const fetcher=vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({status:'ready',changes:[
+   {...cursor,person:'Lehrkraft',kind:'correct',before,after}],nextCursor:cursor}))
+   .mockResolvedValueOnce(Response.json({status:'ready',changes:[
+     {...cursor,id:other,person:'Verwaltung',kind:'void',before,after:null}],nextCursor:null}))
+   .mockResolvedValueOnce(Response.json({status:'ready',changes:[],nextCursor:null}));
+ const api=new AdminWebApiClient(fetcher);
+ const loadSelfTimeChanges:NonNullable<AdminWebCapability['loadSelfTimeChanges']>=async(month,cursor)=>{
+   const result=await api.querySelfTimeChanges('token',{expectedMembershipId:own,month,cursor});
+   return result.status==='succeeded'?result.value:null;
+ };
+ render(<SelfTimeChanges administration={{loadSelfTimeChanges} as AdminWebCapability}/>);
+ expect(await screen.findByText('Lehrkraft · Geändert')).toBeVisible();
+ expect(screen.getByText(/Vorher: Werkstatt · Vor Ort/)).toBeVisible();
+ expect(screen.getByText(/Nachher: Zweites Ziel · Online/)).toBeVisible();
+ fireEvent.click(screen.getByRole('button',{name:'Weitere Änderungen laden'}));
+ expect(await screen.findByText('Verwaltung · Gelöscht')).toBeVisible();
+ expect(screen.getByText('Lehrkraft · Geändert')).toBeVisible();
+ expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body))).toMatchObject({cursor});
+ fireEvent.click(screen.getByRole('button',{name:'Voriger Monat'}));
+ expect(await screen.findByText('Keine eigenen Änderungen in diesem Monat.')).toBeVisible();
+ expect(screen.queryByText('Lehrkraft · Geändert')).toBeNull();
+ expect(JSON.parse(String(fetcher.mock.calls[2]?.[1]?.body))).toMatchObject({month:'2026-08',cursor:null});
+});
+
+it('T147a requires an existing void reason for the administrator’s own older time in person management',async()=>{
+ vi.spyOn(Date,'now').mockReturnValue(Date.parse('2026-10-02T08:00:00Z'));
+ const {save}=show('administrator');
+ fireEvent.click(screen.getByRole('button',{name:'Zeit löschen'}));
+ fireEvent.click(screen.getByRole('button',{name:'Löschen'}));
+ expect(save).not.toHaveBeenCalled();
+ expect(screen.getByRole('alert')).toHaveTextContent('Bitte wählen Sie einen Grund.');
+ fireEvent.change(screen.getByRole('combobox',{name:'Grund (Pflicht)'}),{target:{value:'duplicate'}});
+ fireEvent.click(screen.getByRole('button',{name:'Löschen'}));
+ await waitFor(()=>expect(save).toHaveBeenCalledWith(expect.objectContaining({kind:'void',reasonCode:'duplicate',reasonText:null})));
 });

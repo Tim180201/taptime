@@ -1,6 +1,6 @@
 import { RequiredForm } from './RequiredForm';
 import {useContext,useEffect,useRef,useState} from 'react';
-import {dayStart,shiftDay,formatZonedDateTime} from '@taptime/core';
+import {businessDay,dayStart,shiftDay,formatZonedDateTime} from '@taptime/core';
 import {VOID_REASONS,voidReasonLabel,isVoidReason,type VoidReasonCode,type SafeOwnTimeRecord,type MobileOwnTimeQueryResponse,type VoidedTimeSelection} from '@taptime/mobile-work-contract';
 import {TimeEditingContext} from './TimeEditingControls';
 import {MobileSheet} from './MobileSheet';
@@ -9,11 +9,14 @@ import {timeEditMessages} from './timeEditing';
 export function VoidTimeForm({record,onClose,trigger}:{record:SafeOwnTimeRecord;onClose:()=>void;trigger?:HTMLElement|null}) {
   const context=useContext(TimeEditingContext)!;
   const [code,setCode]=useState<VoidReasonCode|''>(''),[text,setText]=useState(''),[error,setError]=useState(''),[saving,setSaving]=useState(false);
+  const reasonRequired=context.targetMembershipId===context.state.membershipId && businessDay(record.startedAt).slice(0,7)!==context.today.slice(0,7);
+  const reasonLabel=reasonRequired?'Grund (Pflicht)':'Grund (freiwillig)';
   const mounted=useRef(true);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const save=async()=>{
     if(saving)return;
     if(!context.online||navigator.onLine===false){setError(timeEditMessages.offline);return;}
+    if(reasonRequired && !code){setError('Bitte wählen Sie einen Grund.');return;}
     const reasonText=code==='other'?text:null;
     if(!isVoidReason(code||null,reasonText)){setError('Bei „Sonstiges“ sind 1 bis 500 Zeichen erforderlich.');return;}
     setSaving(true);setError('');
@@ -29,7 +32,7 @@ export function VoidTimeForm({record,onClose,trigger}:{record:SafeOwnTimeRecord;
       <h3 className="full-field">Zeit löschen?</h3>
       <p className="full-field">{context.personLabel ?? 'Sie selbst'} · {record.targetDisplayName} · {formatZonedDateTime(record.startedAt)} – {record.stoppedAt ? formatZonedDateTime(record.stoppedAt) : 'läuft'}</p>
       <p className="full-field">Der Eintrag zählt danach nicht mehr. Er bleibt in der Historie sichtbar. Das Löschen kann nicht rückgängig gemacht werden.</p>
-      <label className="full-field">Grund (freiwillig)<select aria-label="Grund (freiwillig)" value={code} disabled={saving} onChange={e=>setCode(e.target.value as VoidReasonCode|'')}>
+      <label className="full-field">{reasonLabel}<select required={reasonRequired} aria-label={reasonLabel} value={code} disabled={saving} onChange={e=>setCode(e.target.value as VoidReasonCode|'')}>
         <option value="">Kein Grund angegeben</option>{Object.entries(VOID_REASONS).map(([value,label])=><option key={value} value={value}>{label}</option>)}
       </select></label>
       {code==='other'?<label className="full-field">Kurze Begründung<textarea required maxLength={500} aria-label="Kurze Begründung" value={text} disabled={saving} onChange={e=>setText(e.target.value)}/><small>1 bis 500 Zeichen</small></label>:null}

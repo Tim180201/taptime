@@ -7,7 +7,7 @@ export type TimeEditInput =
   | { readonly kind: 'backfill'; readonly workMode?: WorkMode; readonly targetMembershipId: string; readonly target: SafeWorkTarget;
       readonly startedAt: string; readonly stoppedAt: string; readonly reason: string | null; readonly comment: string | null }
   | { readonly kind: 'comment'; readonly targetMembershipId: string; readonly record: SafeOwnTimeRecord; readonly comment: string }
-  | { readonly kind: 'correct'; readonly workMode?: WorkMode; readonly targetMembershipId: string; readonly record: SafeOwnTimeRecord;
+  | { readonly kind: 'correct'; readonly target?: SafeWorkTarget; readonly workMode?: WorkMode; readonly targetMembershipId: string; readonly record: SafeOwnTimeRecord;
       readonly startedAt: string; readonly stoppedAt: string; readonly reason: string | null };
 export type TimeEditResult = TimeSupplementResult | AdministrationStopResult | VoidTimeResult | { readonly status: 'offline' | 'busy' | 'conflict' | 'not_adjustable' };
 export const timeEditMessages: Record<TimeEditResult['status'], string> = {
@@ -21,7 +21,7 @@ export const timeEditMessages: Record<TimeEditResult['status'], string> = {
   invalid_request: 'Prüfen Sie die Eingaben. Texte dürfen höchstens 500 Zeichen enthalten.',
   after_departure:'Zeiten dürfen nur bis zum Austritt der Person reichen.',
   invalid_interval: 'Die Zeit muss beendet sein, in der Vergangenheit liegen und darf höchstens 24 Stunden dauern.',
-  outside_window: 'Sie können Zeiten im laufenden Monat und im Vormonat nachtragen.',
+  outside_window: 'Zeiten aus früheren Monaten ändert die Verwaltung.',
   reason_required: 'Bitte geben Sie einen Grund mit 1 bis 500 Zeichen ein.', invalid_comment: 'Der Kommentar braucht 1 bis 500 Zeichen.',
   overlap: 'Die Zeit überschneidet sich mit einem anderen Eintrag. Prüfen Sie die Zeiten dieses Tages.',
   command_id_conflict: 'Dieser Speichervorgang wurde bereits mit anderen Angaben verwendet. Aktualisieren Sie die Ansicht.',

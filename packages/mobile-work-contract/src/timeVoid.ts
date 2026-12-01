@@ -7,7 +7,7 @@ export interface VoidTimeRequest {
   readonly reasonCode:VoidReasonCode|null; readonly reasonText:string|null;
 }
 export type VoidTimeResult = {readonly status:'committed';readonly timeRecordId:string;readonly idempotentRetry:boolean}
-  | {readonly status:'forbidden'|'running'|'review_open'|'already_voided'|'command_id_conflict'|'invalid_request'|'unavailable'|'authority_rejected'};
+  | {readonly status:'forbidden'|'running'|'outside_window'|'reason_required'|'review_open'|'already_voided'|'command_id_conflict'|'invalid_request'|'unavailable'|'authority_rejected'};
 export interface VoidedTimeRecord {
   readonly timeRecordId:string; readonly targetDisplayName:string; readonly startedAt:string; readonly stoppedAt:string;
   readonly voidedAt:string; readonly actorDisplayName:string; readonly reasonCode:VoidReasonCode|'none'; readonly reasonText:string|null;
@@ -34,7 +34,7 @@ export function isVoidTimeRequest(v:unknown):v is VoidTimeRequest {
 }
 export function isVoidTimeResult(v:unknown):v is VoidTimeResult {
   return object(v)&&(v.status==='committed'?keys(v,['status','timeRecordId','idempotentRetry'])&&uuid(v.timeRecordId)&&typeof v.idempotentRetry==='boolean'
-    :keys(v,['status'])&&['forbidden','running','review_open','already_voided','command_id_conflict','invalid_request','unavailable','authority_rejected'].includes(String(v.status)));
+    :keys(v,['status'])&&['forbidden','running','outside_window','reason_required','review_open','already_voided','command_id_conflict','invalid_request','unavailable','authority_rejected'].includes(String(v.status)));
 }
 export function isVoidedTimeQuery(v:unknown):v is VoidedTimeQuery {
   return object(v)&&keys(v,['expectedMembershipId','targetMembershipId','fromInclusive','toExclusive','afterId','limit'])

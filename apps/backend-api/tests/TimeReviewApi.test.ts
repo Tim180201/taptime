@@ -541,3 +541,19 @@ it('T055c exposes new review data only through v5 and protects resolution input'
   resolveRestoreReview.mockResolvedValueOnce({status:'conflict'} as never);
   expect((await post(origin,'/v1/administration/restore-reviews/resolve',request)).status).toBe(409);
 });
+
+it('T147a forwards target corrections and self history only through their closed HTTP contracts',async()=>{
+  const correctTimeRecord=vi.fn(async()=>({status:'outside_window' as const}));
+  const querySelfTimeChanges=vi.fn(async()=>({status:'ready' as const,value:{changes:[],nextCursor:null}}));
+  const origin=await start({timeReview:{...unavailableOfflineDependencies().timeReview,correctTimeRecord,querySelfTimeChanges}});
+  const change={expectedMembershipId:ids.membership,commandId:ids.command,timeRecordId:ids.record,
+    expectedBaseRowVersion:2,expectedRevisionNumber:0,startedAt:'2026-07-20T08:00:00.000Z',stoppedAt:'2026-07-20T10:00:00.000Z',
+    reason:null,targetType:'customer',targetId:ids.customer,workMode:'online'};
+  await expectError(await post(origin,'/v3/administration/time-records/correct',change),422,'outside_window');
+  expect(correctTimeRecord).toHaveBeenCalledWith(expect.objectContaining({request:change,includeTarget:true}),expect.anything());
+  await expectError(await post(origin,'/v2/administration/time-records/correct',change),400,'invalid_request');
+  const query={expectedMembershipId:ids.membership,month:'2026-07',cursor:null};
+  expect(await (await post(origin,'/v1/administration/self-time-changes/query',query)).json()).toEqual({status:'ready',changes:[],nextCursor:null});
+  await expectError(await post(origin,'/v1/administration/self-time-changes/query',{...query,role:'administrator'}),400,'invalid_request');
+  expect(querySelfTimeChanges).toHaveBeenCalledOnce();
+});

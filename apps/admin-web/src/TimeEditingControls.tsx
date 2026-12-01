@@ -8,26 +8,33 @@ import { RequiredForm } from './RequiredForm';
 import {VoidTimeForm} from './TimeVoidControls';
 import type { Notice } from './contracts';
 import { createContext,useContext,useEffect,useRef,useState,type ReactNode } from 'react';
-import { formatZonedDateTime,toZonedMinuteInput,hasVisibleText } from '@taptime/core';
+import { businessDay,formatZonedDateTime,toZonedMinuteInput,hasVisibleText } from '@taptime/core';
 import { awaitAdministrationStopArchive, ADMINISTRATION_ARCHIVE_PENDING, ADMINISTRATION_ARCHIVE_TIMEOUT, administrationStopMessage, isAdministrationStopResult, type SafeOwnTimeRecord } from '@taptime/mobile-work-contract';
 import type { AdminWebCapability,AdminWebState } from './contracts';
 import { timeEditMessages,type TimeEditInput } from './timeEditing';
 import { MobileSheet } from './MobileSheet';
 
-type ReadyState=Pick<Extract<AdminWebState,{status:'ready'}>,'workModeEnabled'|'role'|'membershipId'|'timeEditBusy'|'workTargets'|'availableSections'>;
-type Context={personLabel?:string;state:ReadyState;administration:AdminWebCapability;targetMembershipId:string;online:boolean};
+type ReadyState=Pick<Extract<AdminWebState,{status:'ready'}>,'workModeEnabled'|'role'|'membershipId'|'timeEditBusy'|'workTargets'|'availableSections'|'calendar'>;
+type Context={today:string;managedView:boolean;personLabel?:string;state:ReadyState;administration:AdminWebCapability;targetMembershipId:string;online:boolean};
 export const TimeEditingContext=createContext<Context|null>(null);
 export function TimeEditingProvider({state,administration,targetMembershipId,personLabel,children,readOnly=false}:{readOnly?:boolean;personLabel?:string;state:ReadyState;administration:AdminWebCapability;targetMembershipId?:string;children:ReactNode}) {
   const [online,setOnline]=useState(()=>navigator.onLine);
   useEffect(()=>{const update=()=>setOnline(navigator.onLine);window.addEventListener('online',update);window.addEventListener('offline',update);return()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update);};},[]);
-  return <TimeEditingContext.Provider value={state.membershipId && !readOnly?{state,administration,targetMembershipId:targetMembershipId??state.membershipId,personLabel:personLabel??'Sie selbst',online}:null}>{children}</TimeEditingContext.Provider>;
+  // The own-time window ends at the server snapshot, including when viewing the previous month.
+  const calendar=state.calendar;
+  const today=calendar?.status==='ready' && calendar.targetMembershipId===null
+    ? businessDay(calendar.value.windowEndedAt) : businessDay(Date.now());
+  return <TimeEditingContext.Provider value={state.membershipId && !readOnly?{today,managedView:targetMembershipId!==undefined,state,administration,targetMembershipId:targetMembershipId??state.membershipId,personLabel:personLabel??'Sie selbst',online}:null}>{children}</TimeEditingContext.Provider>;
 }
+
+function allowsOlder(context:Context) { return context.managedView && context.state.role==='administrator'; }
 function canManageTime(state:ReadyState) {
   return state.role==='administrator' || (state.role==='standortleitung' && state.availableSections.includes('time_records'));
 }
 export function AddTimeControl({day}:{day:string}) {
   const context=useContext(TimeEditingContext),[open,setOpen]=useState(false),button=useRef<HTMLButtonElement>(null);
-  if(!context || (context.state.role==='standortleitung' && !canManageTime(context.state)) || !context.administration.saveTimeEdit) return null;
+  if(!context || (context.targetMembershipId!==context.state.membershipId && !canManageTime(context.state)) || !context.administration.saveTimeEdit) return null;
+  if (context.targetMembershipId===context.state.membershipId && !allowsOlder(context) && day.slice(0,7)!==context.today.slice(0,7)) return null;
   const close=()=>{setOpen(false);button.current?.focus();};
   return <div className="time-edit-controls">
     <button className={open?"secondary":"primary-action"} ref={button} disabled={!context.online||context.state.timeEditBusy} onClick={()=>setOpen(true)}>Zeit hinzufügen</button>
@@ -39,6 +46,8 @@ export function TimeRecordControls({record,directStop=false,inline=false}:{recor
   const context=useContext(TimeEditingContext),[form,setForm]=useState<'comment'|'correct'|'stop'|'void'|null>(null);
   const opener=useRef<HTMLButtonElement|null>(null);
   const own=context && context.targetMembershipId===context.state.membershipId;
+  const older=own && businessDay(record.startedAt).slice(0,7)!==context.today.slice(0,7);
+  const canChange=context && (own ? !older || allowsOlder(context) : canManageTime(context.state));
   const canEdit=context && canManageTime(context.state);
   const canStop=canEdit && (!own || context?.state.role==='standortleitung');
   const details=record.details;
@@ -56,9 +65,10 @@ export function TimeRecordControls({record,directStop=false,inline=false}:{recor
     {details?.comment?<p className="verbatim-reason">Kommentar: {details.comment}</p>:null}
     </details>:null}
     {own && details && context.administration.saveTimeEdit?<button className="quiet" disabled={!context.online||context.state.timeEditBusy} onClick={e=>{opener.current=e.currentTarget;setForm('comment');}}>Kommentar schreiben</button>:null}
-    {canEdit && details && context.administration.saveTimeEdit && record.status==='stopped'?<button className={inline?'icon-button':'quiet'} aria-label="Ändern" title="Zeit ändern" disabled={!context.online||context.state.timeEditBusy} onClick={e=>{opener.current=e.currentTarget;setForm('correct');}}>{inline?<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true"><path d="m16 3 5 5-12 12-6 1 1-6Z M13 6l5 5"/></svg>:'Ändern'}</button>:null}
+    {canChange && details && context.administration.saveTimeEdit && record.status==='stopped'?<button className={inline?'icon-button':'quiet'} aria-label="Ändern" title="Zeit ändern" disabled={!context.online||context.state.timeEditBusy} onClick={e=>{opener.current=e.currentTarget;setForm('correct');}}>{inline?<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true"><path d="m16 3 5 5-12 12-6 1 1-6Z M13 6l5 5"/></svg>:'Ändern'}</button>:null}
     {canStop && details && context.administration.saveTimeEdit && record.status==='started'?<button className="quiet" disabled={!context.online||context.state.timeEditBusy} onClick={e=>{opener.current=e.currentTarget;setForm('stop');}}>Beenden</button>:null}
-    {context && (own||canEdit) && context.administration.saveTimeEdit && record.status==='stopped'?<button className={inline?'icon-button':'secondary'} aria-label="Zeit löschen" title="Zeit löschen" disabled={context.state.timeEditBusy} onClick={e=>{opener.current=e.currentTarget;setForm('void');}}>{inline?<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg>:'Zeit löschen'}</button>:null}
+    {older && !allowsOlder(context) && record.status==='stopped'?<p>Zeiten aus früheren Monaten ändert die Verwaltung.</p>:null}
+    {canChange && context.administration.saveTimeEdit && record.status==='stopped'?<button className={inline?'icon-button':'secondary'} aria-label="Zeit löschen" title="Zeit löschen" disabled={context.state.timeEditBusy} onClick={e=>{opener.current=e.currentTarget;setForm('void');}}>{inline?<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg>:'Zeit löschen'}</button>:null}
     {record.status==='started' && own && !canStop?<p>Läuft noch — erst beenden, dann ändern</p>:null}
     {record.status==='started' && canStop && !context.online?<p role="status">Nur online möglich. Verbinden Sie sich mit dem Internet, um die Zeit zu beenden.</p>:null}
     {form==='void' && context?<VoidTimeForm trigger={opener.current} key={`${context.state.membershipId}/${context.targetMembershipId}/${context.state.role}/${record.timeRecordId}`} record={record} onClose={close}/>:form && form!=='void' && context?<TimeEditForm key={`${context.state.membershipId}/${context.targetMembershipId}/${context.state.role}/${record.timeRecordId}`} kind={form} record={record} onClose={close}/>:null}
@@ -80,18 +90,21 @@ function TimeEditForm({kind,day,record,onClose}:{kind:Exclude<TimeEditInput['kin
   const pendingInput=useRef<TimeEditInput|null>(null);
   const member=useRef(context.state.membershipId);member.current=context.state.membershipId;
   useEffect(()=>{mounted.current=true;form.current?.querySelector<HTMLElement>('select,input,textarea')?.focus({preventScroll:true});form.current?.scrollIntoView?.({block:'start'});return()=>{mounted.current=false;};},[]);
+  const own=context.targetMembershipId===context.state.membershipId;
+  const chooseTarget=kind==='backfill' || (kind==='correct' && own);
   const managedBackfill=kind==='backfill' && context.state.role!=='employee' && context.targetMembershipId!==context.state.membershipId;
   const page=useSearchPages((search,cursor)=>managedBackfill
     ?context.administration.querySearch?.('backfill_targets',{search,cursor,targetMembershipId:context.targetMembershipId})??Promise.resolve({status:'unavailable'} as const)
     :context.administration.querySearch?.('work_targets',{search,cursor})??Promise.resolve({status:'unavailable'} as const),
-    value=>value.targets,t=>`${t.targetType}:${t.targetId}`,[context.administration,context.state.membershipId,context.targetMembershipId],kind==='backfill');
-  const assigned=useAssignedTargets(context.administration,managedBackfill?context.targetMembershipId:null,page.state.search,[context.state.membershipId,context.state.role],kind==='backfill');
+    value=>value.targets,t=>`${t.targetType}:${t.targetId}`,[context.administration,context.state.membershipId,context.targetMembershipId],chooseTarget);
+  const assigned=useAssignedTargets(context.administration,managedBackfill?context.targetMembershipId:null,page.state.search,[context.state.membershipId,context.state.role],chooseTarget);
   const favorites=page.state.search===null?assigned.state.items:[];
   const target=combineTargets(page.state.items,favorites).find(t=>`${t.targetType}:${t.targetId}`===selected);
   useEffect(()=>{if(page.state.status==='ready'&&!page.state.busy&&!page.state.failed&&!assigned.state.busy&&selected&&!target)setSelected('');},[page.state,selected,target]);
-  const own=context.targetMembershipId===context.state.membershipId;
+  const olderOwn=own && (date.slice(0,7)!==context.today.slice(0,7) || (!!record && businessDay(record.startedAt).slice(0,7)!==context.today.slice(0,7)));
+  const restrictMonth=own && !allowsOlder(context) && (kind==='backfill'||kind==='correct');
   const changingMode=kind==='correct' && !!selectedMode.workMode;
-  const reasonRequired=changingMode || (!own && context.state.role==='standortleitung');
+  const reasonRequired=own ? olderOwn && (kind==='backfill'||kind==='correct') : changingMode || context.state.role==='standortleitung';
   const values={date,start,end,originalStart:record?.startedAt,originalEnd,stopOnly:kind==='stop'};
   const {startedAt,stoppedAt}=resolveTimeFields(values);
   const save=async()=>{
@@ -108,8 +121,8 @@ function TimeEditForm({kind,day,record,onClose}:{kind:Exclude<TimeEditInput['kin
       if(kind==='backfill') {
         if(page.state.busy||page.state.failed||!target){setNotice({ kind: 'error', text: 'Wählen Sie einen Kunden oder ein Projekt.' });return;}
         if (modeVisible && !workMode) return;
-        input={kind,...selectedMode,targetMembershipId:context.targetMembershipId,target,startedAt,stoppedAt,reason:own?null:reason,comment:own&&comment.trim()?comment:null};
-      } else input={kind,...selectedMode,record:record!,targetMembershipId:context.targetMembershipId,startedAt,stoppedAt,reason:own&&!changingMode?null:reason};
+        input={kind,...selectedMode,targetMembershipId:context.targetMembershipId,target,startedAt,stoppedAt,reason:own&&!reasonRequired?null:reason,comment:own&&comment.trim()?comment:null};
+      } else input={kind,...selectedMode,...(target?{target}:{}),record:record!,targetMembershipId:context.targetMembershipId,startedAt,stoppedAt,reason:own&&!reasonRequired?null:reason};
     }
     setSaving(true);
     try {
@@ -133,26 +146,26 @@ function TimeEditForm({kind,day,record,onClose}:{kind:Exclude<TimeEditInput['kin
   return <MobileSheet className="right-sheet" label={label} onCancel={onClose} busy={saving}><RequiredForm ref={form} className="form-grid time-edit-form" aria-label={label} onKeyDown={advanceTimeField} onSubmit={e=>{e.preventDefault();void save();}}>
     <h3 className="full-field">{label}</h3>
     {kind==='stop' && record ? <p className="full-field">{context.personLabel} · {record.targetDisplayName} · {formatZonedDateTime(record.startedAt)} – läuft</p> : null}
-    {kind==='backfill'?<div className="full-field">
+    {chooseTarget?<div className="full-field">
       <SearchField value={page.input} onChange={page.setSearch}/>{!favorites.length||page.state.failed||page.state.busy?<SearchStatus state={page.state} onRetry={page.pager.retry} onClear={()=>page.setSearch('')}/>:null}
       {page.state.search===null&&assigned.state.failed?<SearchStatus state={assigned.state} onRetry={assigned.pager.retry}/>:null}
-      {favorites.length?<fieldset data-required-choice tabIndex={-1} aria-label="Kunde oder Projekt" data-field-error={target?'':'Bitte einen Kunden oder ein Projekt wählen.'} style={{border:0,padding:0,margin:0}}><h4>{managedBackfill?'Zugeordnete Kunden und Projekte':'Meine Kunden und Projekte'}</h4>
+      {favorites.length?<fieldset data-required-choice tabIndex={-1} aria-label="Kunde oder Projekt" data-field-error={kind==='correct'||target?'':'Bitte einen Kunden oder ein Projekt wählen.'} style={{border:0,padding:0,margin:0}}><h4>{managedBackfill?'Zugeordnete Kunden und Projekte':'Meine Kunden und Projekte'}</h4>
         {favorites.map(t=><button type="button" className="target-choice secondary" key={targetKey(t)} aria-pressed={selected===targetKey(t)} disabled={saving||assigned.state.busy||assigned.state.failed} onClick={()=>setSelected(targetKey(t))}>{t.displayName}</button>)}
         {assigned.state.nextCursor?<button type="button" disabled={assigned.state.busy||saving} onClick={()=>void assigned.pager.loadMore()}>Weitere zugeordnete laden</button>:null}
         <p>Weitere Kunden und Projekte über die Suche</p>
       </fieldset>:null}
-      {!favorites.length?<fieldset data-required-choice tabIndex={-1} aria-label="Kunde oder Projekt" data-field-error={target?'':'Bitte einen Kunden oder ein Projekt wählen.'} className="target-picker">
+      {!favorites.length?<fieldset data-required-choice tabIndex={-1} aria-label="Kunde oder Projekt" data-field-error={kind==='correct'||target?'':'Bitte einen Kunden oder ein Projekt wählen.'} className="target-picker">
         <legend>{page.state.search?'Treffer':'Alle Kunden und Projekte'}</legend>
         <ul className="target-list">{page.state.items.map(t=><li key={targetKey(t)}><button type="button" className="target-choice secondary" aria-pressed={selected===targetKey(t)} disabled={saving||archivePending||page.state.busy||page.state.failed} onClick={()=>setSelected(targetKey(t))}>{targetLabel(t,page.state.search)}{selected===targetKey(t)?<span className="selected-tick" aria-hidden="true">✓</span>:null}</button></li>)}</ul>
         {page.state.nextCursor?<button className="text-button" type="button" disabled={page.state.busy} onClick={()=>void page.pager.loadMore()}>Weitere laden</button>:null}
       </fieldset>:null}
     </div>:null}
-    {kind==='correct' && record?<p className="full-field">{record.targetDisplayName}</p>:null}
+    {kind==='correct' && record?<p className="full-field">{target?.displayName??record.targetDisplayName}</p>:null}
     {modeVisible ? <WorkModeField required={kind==='backfill'} value={workMode} onChange={setWorkMode} disabled={saving}/> : null}
-    {kind!=='comment'?<><TimeFields {...values} onDate={setDate} onStart={setStart} onEnd={setEnd} disabled={saving||archivePending} checkInterval={kind==='correct'}/>
+    {kind!=='comment'?<><TimeFields {...values} minDate={restrictMonth?context.today.slice(0,7)+'-01':undefined} maxDate={restrictMonth?context.today:undefined} onDate={setDate} onStart={setStart} onEnd={setEnd} disabled={saving||archivePending} checkInterval={kind==='correct'}/>
 </>:null}
     {kind==='comment'||(kind==='backfill'&&own)?<label className="full-field">{kind==='comment'?'Kommentar':'Kommentar (optional)'}<textarea required={kind==='comment'} value={comment} disabled={saving||archivePending} onChange={e=>setComment(e.target.value)}/></label>:null}
-    {kind!=='comment'&&(!own||changingMode)?<label className="full-field">{reasonRequired?'Grund (Pflicht)':'Grund (freiwillig)'}<textarea required={reasonRequired} data-field-error={Array.from(reason).length>500?'Bitte höchstens 500 Zeichen eingeben.':undefined} value={reason} disabled={saving||archivePending} onChange={e=>setReason(e.target.value)}/></label>:null}
+    {kind!=='comment'&&(!own||reasonRequired)?<label className="full-field">{reasonRequired?'Grund (Pflicht)':'Grund (freiwillig)'}<textarea required={reasonRequired} data-field-error={Array.from(reason).length>500?'Bitte höchstens 500 Zeichen eingeben.':undefined} value={reason} disabled={saving||archivePending} onChange={e=>setReason(e.target.value)}/></label>:null}
     {notice?<p className={notice.kind==='error'?'full-field field-error':'full-field'} role={notice.kind==='error'?'alert':'status'}>{notice.text}</p>:null}
     {!context.online?<p role="status">Nur online möglich. Ihre Eingaben bleiben erhalten.</p>:null}
     <button className="primary-action" disabled={saving||!context.online} aria-busy={saving}>{saving?(archivePending?ADMINISTRATION_ARCHIVE_PENDING:'Wird gespeichert …'):archivePending?'Erneut prüfen':kind==='stop'?'Zeit beenden':'Speichern'}</button>

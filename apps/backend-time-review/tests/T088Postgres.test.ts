@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Pool, type PoolClient } from 'pg';
 import { beforeAll, afterAll, expect, it } from 'vitest';
-import { ids, resetMigratePrepareAndSeed } from './fixtures.js';
+import { fixTimeEditClock,ids, resetMigratePrepareAndSeed } from './fixtures.js';
 
 const pool = new Pool({connectionString:process.env.DA3_DATABASE_URL ?? 'postgresql://timbartz@127.0.0.1:5432/taptime_da3'});
 const admin={org:ids.organizationA,user:ids.adminA,member:ids.membershipAdminA,role:'administrator'};
@@ -35,6 +35,7 @@ async function history(c:PoolClient,who:Actor,target:string=who.member) {
 }
 beforeAll(async()=>{
   await resetMigratePrepareAndSeed(pool,'t088-synthetic');
+  await fixTimeEditClock(pool,'2026-07-25T12:00:00Z');
   await pool.query(`INSERT INTO taptime_server.locations(id,organization_id,display_name) VALUES($1,$3,'A'),($2,$3,'B')`,[l1,l2,admin.org]);
   for(const who of [manager,other]) {
     await pool.query('INSERT INTO taptime_server.users(id) VALUES($1)',[who.user]);
