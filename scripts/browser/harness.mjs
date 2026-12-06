@@ -6,6 +6,7 @@ import { chromium } from 'playwright-core';
 import { build } from 'vite';
 import react from '@vitejs/plugin-react';
 import axe from 'axe-core';
+import { siteBlock } from '../../infrastructure/caddy/tests/localCaddy.mts';
 import { productHtml } from '../../shared/productHtml.ts';
 import { brandAssets } from '../../shared/brandAssets.ts';
 export async function launchBrowser() {
@@ -29,8 +30,8 @@ export async function buildWeb(app, fixture = false, storageProbe = false) {
     },
     build: { outDir: output, emptyOutDir: true } });
   const caddy = readFileSync(resolve('infrastructure/caddy/Caddyfile'), 'utf8');
-  const section = app === 'admin-web' ? '\nadmin.tb-infra.de {' : '\nbetreiber.tb-infra.de {';
-  const csp = caddy.split(section)[1].match(/Content-Security-Policy "([^"]+)"/)[1];
+  const host = app === 'admin-web' ? 'admin.tb-infra.de' : 'betreiber.tb-infra.de';
+  const csp = siteBlock(caddy, host).match(/Content-Security-Policy "([^"]+)"/)[1];
   const server = createServer((req, res) => {
     const path = new URL(req.url, 'http://local').pathname;
     let file = join(output, path);

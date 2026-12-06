@@ -3,7 +3,12 @@ http://api.tb-infra.de {
 	redir https://api.tb-infra.de{uri} permanent
 }
 
-api.tb-infra.de {
+http://api.taptura.de {
+	header -Server
+	redir https://api.taptura.de{uri} permanent
+}
+
+api.tb-infra.de, api.taptura.de {
 	respond /v1/operator 404
 	respond /v1/operator/* 404
 	header {
@@ -27,7 +32,12 @@ http://admin.tb-infra.de {
 	redir https://admin.tb-infra.de{uri} permanent
 }
 
-admin.tb-infra.de {
+http://portal.taptura.de {
+	header -Server
+	redir https://portal.taptura.de{uri} permanent
+}
+
+admin.tb-infra.de, portal.taptura.de {
 	respond /v1/operator 404
 	handle /v1/operator/* {
 		respond 404
@@ -168,12 +178,22 @@ http://tb-infra.de {
 	redir https://tb-infra.de{uri} 301
 }
 
+http://taptura.de {
+	import landing_headers
+	redir https://taptura.de{uri} 301
+}
+
 www.tb-infra.de, http://www.tb-infra.de {
 	import landing_headers
 	redir https://tb-infra.de{uri} 301
 }
 
-tb-infra.de {
+www.taptura.de, http://www.taptura.de {
+	import landing_headers
+	redir https://taptura.de{uri} 301
+}
+
+tb-infra.de, taptura.de {
 	import landing_headers
 	# Authentication and file-server errors use Caddy's error route.
 	handle_errors {

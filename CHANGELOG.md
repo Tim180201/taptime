@@ -4,11 +4,12 @@
 
 ### Geändert
 
+- Startseite, Verwaltung und API sind zusätzlich unter `taptura.de`, `portal.taptura.de` und `api.taptura.de` erreichbar.
 - Die Anleitung für Entwickler führt vom frischen Klon bis zur lokal gestarteten Weboberfläche.
 - Beim Ändern einer eigenen Zeit lässt sich ein ausgewählter Kunde oder ein Projekt durch erneutes Antippen abwählen. ([#16](https://github.com/Tim180201/taptime/pull/16))
 - Beim Tippen eines Datums bleibt das Grundfeld in der App stabil, bis wieder ein gültiges Datum vorliegt. ([#16](https://github.com/Tim180201/taptime/pull/16))
 - Fehlt beim Löschen einer Zeit der Grund, fordert die App zur Auswahl eines Grunds auf. ([#16](https://github.com/Tim180201/taptime/pull/16))
-- Bei mehr als 50 offenen Wiederaufnahmefällen nennt die App die Anzahl der weiteren Fälle. ([#16](https://github.com/Tim180201/taptime/pull/16))
+- Die App zeigt an, für wie viele offene Wiederaufnahmefälle der Server keine Details liefert. ([#16](https://github.com/Tim180201/taptime/pull/16))
 - Das Betriebslogo steht im App-Kopf linksbündig und erhält seine Breite aus dem Seitenverhältnis. ([#16](https://github.com/Tim180201/taptime/pull/16))
 
 ## 01.12.2026 · `a81de55`

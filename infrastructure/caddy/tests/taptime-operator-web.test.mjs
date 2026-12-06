@@ -3,19 +3,21 @@ import { execFileSync } from 'node:child_process';
 import { globSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { request as httpRequest } from 'node:http';
 import { after, before, test } from 'node:test';
 import { parse } from 'yaml';
+import { localListeners, requestSite } from './localCaddy.mts';
 const supabaseOrigin = new URL(JSON.parse(readFileSync('apps/mobile/eas.json', 'utf8')).build['production-validation'].env.EXPO_PUBLIC_SUPABASE_URL).origin;
 const id=`t068b-caddy-${process.pid}`;
 const root=mkdtempSync(join(tmpdir(),'t068b-caddy-'));
 const docker=(...args)=>execFileSync('docker',args,{encoding:'utf8',stdio:['pipe','pipe','pipe']}).trim();
-let port;
-function request(host,path){return new Promise((resolve,reject)=>{const req=httpRequest({hostname:'127.0.0.1',port,path,headers:{Host:host,'X-Forwarded-Host':'api.tb-infra.de','X-TapTime-Proxy-Secret':'forged'}},res=>{const chunks=[];res.on('data',chunk=>chunks.push(chunk));res.on('end',()=>resolve(new Response(Buffer.concat(chunks),{status:res.statusCode,headers:res.headers})));});req.on('error',reject);req.end();});}
+let port, redirectPort;
+function request(host, path, listenPort = port) {
+  return requestSite(listenPort, host, path, { 'X-Forwarded-Host': 'api.tb-infra.de', 'X-TapTime-Proxy-Secret': 'forged' });
+}
 before(async()=>{
   const production=readFileSync(process.env.TAPTIME_TEST_CADDY_SOURCE??'infrastructure/caddy/Caddyfile','utf8');
   // Test the production routes verbatim; only transport/listen port changes for local HTTP.
-  const config='{\n auto_https off\n}\n'+production.replace(/^(api|admin|betreiber)\.tb-infra\.de \{/gm,'http://$1.tb-infra.de:8080 {').replace(/^tb-infra\.de \{/gm,'http://tb-infra.de:8080 {').replace(/^www\.tb-infra\.de, http:\/\/www\.tb-infra\.de \{/gm,'http://www.tb-infra.de:8080 {');
+  const config='{\n auto_https off\n}\n'+localListeners(production);
   writeFileSync(join(root,'Caddyfile'),config);
   mkdirSync(join(root,'landing-auth'));
   const hash=execFileSync('docker',['run','--rm','-i','caddy:2.10.2-alpine','caddy','hash-password'],{input:'test-only-discarded-value\n',encoding:'utf8'});
@@ -28,21 +30,28 @@ before(async()=>{
     writeFileSync(join(root,web,'releases','abcdef0','index.html'),'<!doctype html><title>versioned</title>');
     writeFileSync(join(root,web,'releases','abcdef0','assets','app.js'),'synthetic-bundle');
   }
+  for (const path of ['status', 'assets']) mkdirSync(join(root, 'admin-web', path));
+  writeFileSync(join(root, 'admin-web/status/ready.txt'), 'ready');
+  writeFileSync(join(root, 'admin-web/assets/legacy.js'), 'legacy');
   docker('network','create',id);
   docker('run','-d','--name',`${id}-backend`,'--network',id,'--network-alias','backend-api','node:24.17.0-alpine','node','-e',"require('node:http').createServer((req,res)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify({headers:req.headers,path:req.url}));}).listen(3000)");
-  docker('create','--name',id,'--network',id,'-p','127.0.0.1:0:8080','caddy:2.10.2-alpine','caddy','run','--config','/tmp/Caddyfile','--adapter','caddyfile');
+  docker('create','--name',id,'--network',id,'-p','127.0.0.1:0:8080','-p','127.0.0.1:0:8081','caddy:2.10.2-alpine','caddy','run','--config','/tmp/Caddyfile','--adapter','caddyfile');
   docker('cp',join(root,'Caddyfile'),`${id}:/tmp/Caddyfile`);
   // docker cp requires the destination parent, so use existing /srv for web data.
   docker('cp',join(root,'admin-web'),`${id}:/srv/admin-web`);docker('cp',join(root,'operator-web'),`${id}:/srv/operator-web`);
   docker('cp',join(root,'landing-auth'),`${id}:/srv/landing-auth`);
   docker('start',id);docker('exec',id,'mkdir','-p','/run/secrets');docker('cp',join(root,'secret'),`${id}:/run/secrets/taptime_proxy_shared_secret`);
   port=docker('inspect','--format','{{(index (index .NetworkSettings.Ports "8080/tcp") 0).HostPort}}',id);
+  redirectPort=docker('inspect','--format','{{(index (index .NetworkSettings.Ports "8081/tcp") 0).HostPort}}',id);
   for(let attempt=0;attempt<30;attempt++){try{await request('admin.tb-infra.de','/');return;}catch{await new Promise(resolve=>setTimeout(resolve,100));}}
   throw new Error('Local Caddy did not start');
 });
 after(()=>{for(const name of [id,`${id}-backend`]){try{docker('rm','-f',name);}catch{}}try{docker('network','rm',id);}catch{}rmSync(root,{recursive:true,force:true});});
-for(const host of ['api.tb-infra.de','admin.tb-infra.de'])test(`${host} explicitly rejects operator routes`,async()=>{
-  for(const path of ['/v1/operator/session','/v1/operator/organizations/create'])assert.equal((await request(host,path)).status,404);
+for(const host of ['api.tb-infra.de','admin.tb-infra.de','api.taptura.de','portal.taptura.de'])test(`${host} explicitly rejects operator routes`,async()=>{
+  for (const path of ['/v1/operator/', '/v1/operator/session', '/v1/operator/organizations/create']) {
+    assert.equal((await request(host, path)).status, 404, host + path);
+  }
+  if (host.startsWith('api.')) assert.equal((await request(host, '/v1/operator')).status, 404);
 });
 test('operator host proxies only operator routes with trusted forwarding',async()=>{
   const res=await request('betreiber.tb-infra.de','/v1/operator/session');assert.equal(res.status,200);
@@ -78,11 +87,66 @@ test('T090 forwards every versioned Admin-Web client path through the production
   assert.ok(versions && template, 'Export path/version declaration changed: update path discovery');
   for (const version of versions) paths.add(template.replace('${version}', version));
   assert.ok(paths.size > 0, 'No client API paths discovered');
-  for (const path of paths) {
-    const response = await request('admin.tb-infra.de', path);
+  for (const host of ['admin.tb-infra.de', 'portal.taptura.de']) for (const path of paths) {
+    const response = await request(host, path);
     assert.equal(response.headers.get('content-type'), 'application/json', path);
     const body = await response.json();
     assert.equal(body.path, path);
     assert.equal(body.headers['x-taptime-proxy-secret'], 'synthetic-proxy-proof');
+  }
+});
+
+test('HTTP redirects keep the path, query and HTTPS destination of each host', async () => {
+  const path = '/tag?x=1&y=2';
+  for (const host of ['api.tb-infra.de', 'api.taptura.de', 'admin.tb-infra.de', 'portal.taptura.de',
+    'betreiber.tb-infra.de', 'tb-infra.de', 'taptura.de', 'www.tb-infra.de', 'www.taptura.de']) {
+    const response = await request(host, path, redirectPort);
+    const destination = host.replace(/^www\./, '');
+    assert.equal(response.status, 301, host);
+    assert.equal(response.headers.get('location'), 'https://' + destination + path);
+    assert.equal(response.headers.get('server'), null);
+  }
+});
+
+test('unknown hosts have the empty unmatched response, including the unassigned operator address', async () => {
+  for (const host of ['unknown.invalid', 'betreiber.taptura.de']) for (const listener of [port, redirectPort]) {
+    const response = await request(host, '/v1/operator/session', listener);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('location'), null);
+    assert.equal(await response.text(), '');
+  }
+});
+
+test('API and portal serve their production content and security headers on each address', async () => {
+  for (const host of ['api.tb-infra.de', 'api.taptura.de', 'admin.tb-infra.de', 'portal.taptura.de']) {
+    const response = await request(host, '/health');
+    assert.equal(response.status, 200, host);
+    assert.equal(response.headers.get('content-type'), 'application/json', host);
+    assert.equal((await response.json()).path, '/health');
+    assert.equal(response.headers.get('server'), null);
+    assert.equal(response.headers.get('strict-transport-security'), 'max-age=31536000; includeSubDomains');
+    assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+    const csp = response.headers.get('content-security-policy');
+    if (host.startsWith('api.')) {
+      assert.equal(csp, "default-src 'none'; frame-ancestors 'none'");
+    } else {
+      assert.ok(csp.includes("connect-src 'self' " + supabaseOrigin + ';'));
+      assert.equal(response.headers.get('x-frame-options'), 'DENY');
+    }
+  }
+  for (const host of ['admin.tb-infra.de', 'portal.taptura.de']) {
+    for (const [path, content, cache] of [
+      ['/', '<!doctype html><title>admin-web</title>', 'no-store'],
+      ['/version.txt', 'abcdef0', 'no-store'],
+      ['/status/ready.txt', 'ready', 'no-store'],
+      ['/assets/legacy.js', 'legacy', 'public, max-age=300, must-revalidate'],
+      ['/releases/abcdef0/assets/app.js', 'synthetic-bundle', 'public, max-age=31536000, immutable'],
+    ]) {
+      const response = await request(host, path);
+      assert.equal(response.status, 200, host + path);
+      assert.equal(await response.text(), content, host + path);
+      assert.equal(response.headers.get('cache-control'), cache, host + path);
+    }
   }
 });

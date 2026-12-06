@@ -252,6 +252,38 @@ Der PO erzeugt die Transportdateien bei jeder erneuten Verwahrung neu und entfer
 auf beiden Rechnern. Die vollständige Kopie im Passwortmanager ersetzt er nach jeder Änderung;
 bei endgültiger Stilllegung entfernt er Kopie und Transport-Passphrase nach Freigabe.
 
+## Umzug auf taptura.de, Stufe 1
+
+Vor dem Deploy legt der PO für `taptura.de`, `www.taptura.de`, `portal.taptura.de` und
+`api.taptura.de` je einen DNS-A-Eintrag auf die IPv4-Adresse des Produktionsservers an.
+AAAA-Einträge erst bei eingerichtetem IPv6 setzen. Vom Mac aus die Auflösung für jeden Namen prüfen:
+
+```sh
+for host in taptura.de www.taptura.de portal.taptura.de api.taptura.de; do
+  echo "$host"
+  dig +short "$host" A
+  dig +short "$host" AAAA
+done
+```
+
+Jede A-Antwort muss die Produktionsadresse ergeben. Ohne IPv6 muss jede AAAA-Antwort leer sein.
+Caddy holt die Zertifikate beim Start selbst und versucht es bei fehlendem DNS erneut. Die
+bisherigen Adressen bleiben dabei erreichbar. Wegen HSTS mit `includeSubDomains` müssen auch
+künftige Unteradressen von `taptura.de` HTTPS unterstützen.
+
+Nach dem Deploy ruft der PO vom Mac aus die drei Adressen ab:
+
+```sh
+curl --fail --silent --show-error https://api.taptura.de/health
+curl --fail --silent --show-error https://portal.taptura.de/version.txt
+curl --fail --silent --show-error https://taptura.de/version.txt
+```
+
+Erwartet werden HTTP 200 für alle drei Abrufe, die API-Antwort `{"status":"ok"}` und in beiden
+Versionsdateien der ausgelieferte Ziel-Commit. In einem privaten Browserfenster
+`https://taptura.de/` öffnen. Die Seite muss nach dem Zugang fragen und nach Eingabe von
+`pilot` und dem Startseitenpasswort erscheinen.
+
 ## Einmalige Einrichtung
 
 Vor dem ersten T-068b-Deploy muss `betreiber.tb-infra.de` per DNS-A-Eintrag auf
