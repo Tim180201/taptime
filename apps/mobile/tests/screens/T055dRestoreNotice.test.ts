@@ -15,7 +15,7 @@ it.each(['Übertragung','Meine Zeiten'])('shows the dated recovery receipt and c
   render(surface==='Übertragung'?createElement(SynchronizationScreen,{scan}):createElement(OwnTimeScreen,{scan,work}));
   expect(screen.getByText(/29\.11\.2026.*Wird nach Wiederherstellung geprüft/)).toBeTruthy();
   expect(screen.getByText(/Solange die Prüfung offen ist/)).toBeTruthy();
-  expect(screen.getByText('Die Serverauskunft zählt 8 weitere offene Fälle ohne Einzeldaten mit.')).toBeTruthy();
+  expect(screen.getByText('Für 8 offene Fälle liefert der Server keine Details.')).toBeTruthy();
   expect(screen.queryByRole('button',{name:/Wiederherstellung|Prüfung/})).toBeNull();
 });
 
@@ -24,5 +24,5 @@ it('explains that the server page omits an individual row even when all 51 event
   const reviews = Array.from({length:51},(_,i)=>({workEventId:String(i),occurredAt:'2026-11-29T08:00:00.000Z'}));
   render(createElement(RestoreReviewNotice,{reviews,additional:1}));
   expect(screen.getAllByText(/Wird nach Wiederherstellung geprüft/)).toHaveLength(reviews.length);
-  expect(screen.getByText('Die Serverauskunft zählt 1 weiteren offenen Fall ohne Einzeldaten mit.')).toBeTruthy();
+  expect(screen.getByText('Für 1 offenen Fall liefert der Server keine Details.')).toBeTruthy();
 });

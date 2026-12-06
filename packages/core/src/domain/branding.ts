@@ -38,6 +38,22 @@ export function brandingColor(theme: BrandTheme, accent: unknown): {onAccent:str
   return {onAccent};
 }
 
+function pngUint32(bytes: string, offset: number): number {
+  return bytes.charCodeAt(offset) * 0x1000000 + bytes.charCodeAt(offset + 1) * 0x10000
+    + bytes.charCodeAt(offset + 2) * 256 + bytes.charCodeAt(offset + 3);
+}
+
+export function brandLogoAspectRatio(logo: string): number | null {
+  // The first 32 Base64 characters include both 32-bit dimensions in IHDR.
+  try {
+    const header = atob(logo.slice(0, 32));
+    const width = pngUint32(header, 16), height = pngUint32(header, 20);
+    return width > 0 && height > 0 ? width / height : null;
+  } catch {
+    return null;
+  }
+}
+
 export function validateBrandLogo(logo: unknown): BrandingError | null {
   if (typeof logo !== 'string' || !logo.length) return 'branding_png';
   if (logo.length > 4*Math.ceil(BRAND_LOGO_MAX_BYTES/3)) return 'branding_file_size';
@@ -45,14 +61,13 @@ export function validateBrandLogo(logo: unknown): BrandingError | null {
   try { bytes = atob(logo); } catch { return 'branding_png'; }
   if (bytes.length > BRAND_LOGO_MAX_BYTES) return 'branding_file_size';
   if (btoa(bytes) !== logo || !bytes.startsWith('\x89PNG\r\n\x1a\n')) return 'branding_png';
-  const u32 = (i:number) => bytes.charCodeAt(i)*0x1000000 + bytes.charCodeAt(i+1)*0x10000 + bytes.charCodeAt(i+2)*256 + bytes.charCodeAt(i+3);
   let hasPixels = false;
   let sawData = false;
   let closedData = false;
   let hasPalette = false;
   const depth = bytes.charCodeAt(24), colorType = bytes.charCodeAt(25);
   for (let i=8; i+12<=bytes.length;) {
-    const length = u32(i), type = bytes.slice(i+4,i+8);
+    const length = pngUint32(bytes,i), type = bytes.slice(i+4,i+8);
     const end = i+8+length;
     if (end+4 > bytes.length) return 'branding_png';
     let crc = 0xffffffff;
@@ -60,10 +75,10 @@ export function validateBrandLogo(logo: unknown): BrandingError | null {
       crc ^= bytes.charCodeAt(p);
       for (let bit=0; bit<8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
     }
-    if ((~crc >>> 0) !== u32(end)) return 'branding_png';
+    if ((~crc >>> 0) !== pngUint32(bytes,end)) return 'branding_png';
     if (i===8 || type==='IHDR') {
       if (i!==8 || type!=='IHDR' || length!==13) return 'branding_png';
-      const width = u32(i+8), height = u32(i+12);
+      const width = pngUint32(bytes,i+8), height = pngUint32(bytes,i+12);
       if (!width || !height || width>768 || height>256) return 'branding_dimensions';
       const depths: Record<number,number[]> = {0:[1,2,4,8,16],2:[8,16],3:[1,2,4,8],4:[8,16],6:[8,16]};
       if (!depths[bytes.charCodeAt(i+17)]?.includes(bytes.charCodeAt(i+16)) ||

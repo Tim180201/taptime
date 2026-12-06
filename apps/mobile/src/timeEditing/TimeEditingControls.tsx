@@ -108,6 +108,10 @@ function TimeEditForm({kind,day,record:initialRecord,currentMonth,personMembersh
   const form = useRequiredForm();
   const context=useContext(TimeEditingContext)!;
   const [target,setTarget]=useState<SafeWorkTarget|null>(null);
+  function selectTarget(next: SafeWorkTarget) {
+    Keyboard.dismiss();
+    setTarget(previous => kind === 'correct' && previous && targetKey(previous) === targetKey(next) ? null : next);
+  }
   const targetMembershipId=personMembershipId??context.membershipId;
   const own=targetMembershipId===context.membershipId;
   const [choice, setChoice] = useState<WorkMode>();
@@ -129,7 +133,12 @@ function TimeEditForm({kind,day,record:initialRecord,currentMonth,personMembersh
 
   const [originalEnd]=useState(()=>kind==='stop'?new Date().toISOString():record?.stoppedAt);
   const [date,setDate]=useState(record?toZonedMinuteInput(record.startedAt).slice(0,10):day??'');
-  const enteredAccess=changeAccess(context,personMembershipId,date,currentMonth);
+  const [lastValidDate,setLastValidDate]=useState(date);
+  function changeDate(value: string) {
+    setDate(value);
+    if (parseZonedLocalTimestamp(`${value}T12:00`)) setLastValidDate(value);
+  }
+  const enteredAccess=changeAccess(context,personMembershipId,lastValidDate,currentMonth);
   const originalOlder=kind==='correct' && record && businessDay(record.startedAt).slice(0,7)!==currentMonth;
   const reasonRequired=own ? (kind==='correct' || kind==='backfill') && (enteredAccess==='older_self' || !!originalOlder)
     : changingMode || context.role==='standortleitung';
@@ -205,21 +214,21 @@ function TimeEditForm({kind,day,record:initialRecord,currentMonth,personMembersh
       {!favorites.length||page.state.failed||page.state.busy?<SearchStatus state={page.state} onRetry={page.pager.retry} onClear={()=>page.setSearch('')}/>:null}
       {page.state.search===null&&assigned.state.failed?<SearchStatus state={assigned.state} onRetry={assigned.pager.retry}/>:null}
       {favorites.length?<View><Text accessibilityRole="header">{managedBackfill?'Zugeordnete Kunden und Projekte':'Meine Kunden und Projekte'}</Text>
-        {favorites.map(t=><ActionButton key={targetKey(t)} title={t.displayName} accessibilityState={{selected:target!==null&&targetKey(target)===targetKey(t)}} disabled={saving||assigned.state.busy||assigned.state.failed} onPress={()=>{Keyboard.dismiss();setTarget(t);}}/>)}
+        {favorites.map(t=><ActionButton key={targetKey(t)} title={t.displayName} accessibilityState={{selected:target!==null&&targetKey(target)===targetKey(t)}} disabled={saving||assigned.state.busy||assigned.state.failed} onPress={()=>selectTarget(t)}/>)}
         {assigned.state.nextCursor?<ActionButton title="Weitere zugeordnete laden" disabled={assigned.state.busy||saving} onPress={()=>assigned.pager.loadMore()}/>:null}
         <Text>Weitere Kunden und Projekte über die Suche</Text>
       </View>:null}
       {!favorites.length?<><Text accessibilityRole="header">{page.state.search?'Treffer':'Alle Kunden und Projekte'}</Text>
       {(['customer','project','general_work'] as const).map(type=>{
         const group=page.state.items.filter(t=>t.targetType===type);
-        return group.length?<View key={type} accessibilityRole="list"><Text accessibilityRole="header">{type==='customer'?'Kunden':type==='project'?'Projekte':'Allgemeine Arbeitszeit'}</Text>{group.map(t=><ActionButton key={`${t.targetType}/${t.targetId}`} title={`${target?.targetType===t.targetType&&target.targetId===t.targetId?'✓ ':''}${targetLabel(t,page.state.search)}`} tone="quiet" disabled={saving||page.state.busy||page.state.failed} onPress={()=>{Keyboard.dismiss();setTarget(t);}}/>)}</View>:null;
+        return group.length?<View key={type} accessibilityRole="list"><Text accessibilityRole="header">{type==='customer'?'Kunden':type==='project'?'Projekte':'Allgemeine Arbeitszeit'}</Text>{group.map(t=><ActionButton key={`${t.targetType}/${t.targetId}`} title={`${target?.targetType===t.targetType&&target.targetId===t.targetId?'✓ ':''}${targetLabel(t,page.state.search)}`} tone="quiet" disabled={saving||page.state.busy||page.state.failed} onPress={()=>selectTarget(t)}/>)}</View>:null;
       })}
       {page.state.nextCursor?<ActionButton title="Weitere laden" disabled={page.state.busy} onPress={()=>page.pager.loadMore()}/>:null}
       </>:null}
       </RequiredField>:null}
     {kind==='correct' && own ? <Text>{target?.displayName??record?.targetDisplayName}</Text> : null}
-    {kind==='backfill'?field('Datum (JJJJ-MM-TT)',date,setDate,false,!dateValue,monthError):null}
-    {kind!=='comment'?<>{kind==='correct'?field('Beginn am (JJJJ-MM-TT)',date,setDate,false,!dateValue,monthError):null}
+    {kind==='backfill'?field('Datum (JJJJ-MM-TT)',date,changeDate,false,!dateValue,monthError):null}
+    {kind!=='comment'?<>{kind==='correct'?field('Beginn am (JJJJ-MM-TT)',date,changeDate,false,!dateValue,monthError):null}
       {kind!=='stop'?field('Von (HH:MM)',start,setStart,false,!!dateValue&&!startValue):null}
       {kind!=='backfill'?field('Ende am (JJJJ-MM-TT)',endDate,setEndDate,false,!endDateValue):null}
       {field('Bis (HH:MM)',end,setEnd,false,(kind==='backfill'?!!dateValue&&!!startValue:!!endDateValue)&&!endValue,intervalError)}

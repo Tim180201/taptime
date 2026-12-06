@@ -370,7 +370,7 @@ einzige sudo-Regel funktionieren. Nach Schlüsselverlust ist die neu erzeugte Id
 ausdrücklich mit `-i` auszuwählen:
 
 ```sh
-ssh -i ~/.ssh/taptime-deploy taptime-deploy@<server-ip> 'sudo -n -l'
+ssh -i ~/.ssh/taptime-deploy-new taptime-deploy@<server-ip> 'sudo -n -l'
 ```
 
 Auf einem Ersatzserver außerdem mit `passwd root` ein eigenes Root-Passwort setzen, unmittelbar
@@ -493,9 +493,9 @@ und bestätigt die Vollständigkeit anhand der Schlüsselnamen, bevor der Deploy
 
 Der folgende Ablauf läuft in einer **interaktiven Terminalsitzung des Product Owners** auf
 seinem Mac. Codex startet keinen Deploy; seine Werkzeugumgebung kann Hintergrundprozesse
-beenden. Der bestehende Schlüssel muss im SSH-Agenten geladen sein (`ssh-add -l` prüfen;
-gegebenenfalls den verwahrten Schlüssel mit `ssh-add` laden). Nach Schlüsselverlust beim
-SSH-Aufruf zusätzlich `-i "$HOME/.ssh/taptime-deploy"` verwenden. `abcdef0` ist durch den
+beenden. Mit `ssh-add -l` prüfen, ob der Deploy-Schlüssel im SSH-Agenten geladen ist.
+Fehlt er, lädt ihn `ssh-add ~/.ssh/taptime-deploy-new`. Nach Schlüsselverlust beim
+SSH-Aufruf zusätzlich `-i "$HOME/.ssh/taptime-deploy-new"` verwenden. `abcdef0` ist durch den
 geprüften, in CI grünen Ziel-Commit zu ersetzen. Das Log liegt außerhalb des Repositorys:
 
 ```sh
@@ -600,7 +600,7 @@ Danach vom eigenen Rechner aus die Versions- und Gesundheitsbelege prüfen:
 ```sh
 # Genau eine der beiden current-Prüfungen passend zum Zugangsweg ausführen:
 ssh taptime-deploy@46.225.58.30 'cat /var/lib/taptime-deploy/current-version'
-ssh -i ~/.ssh/taptime-deploy taptime-deploy@46.225.58.30 \
+ssh -i ~/.ssh/taptime-deploy-new taptime-deploy@46.225.58.30 \
   'cat /var/lib/taptime-deploy/current-version'
 
 curl --fail --silent --show-error https://api.tb-infra.de/health
@@ -1035,3 +1035,11 @@ Geräteprüfung auf iPhone und Android mit Testkonten und abgeschlossenen Testze
    Beim Löschen erst ohne Auswahl bestätigen, dann einen Grund wählen und bestätigen.
 4. Im Web unter „Zeiten prüfen“ → „Selbst geändert“ die Nachträge, Änderungen und Löschungen
    der Testperson mit den Geräteaktionen abgleichen.
+
+Mit dem App-Build zu T-158 zusätzlich auf beiden Geräten prüfen:
+
+1. Beim Ändern einer eigenen Zeit ein anderes Ziel zweimal antippen. Das bisherige Ziel muss wieder erscheinen und nach dem Speichern einer geänderten Uhrzeit erhalten bleiben.
+2. Als Administrator unter „Mitarbeiter“ den Beginn einer eigenen Zeit vom laufenden Monat in den Vormonat tippen und zurück. Das Grundfeld darf erst beim jeweils vollständigen, gültigen Datum wechseln.
+3. Meldet der Server beim Löschen `reason_required`, muss im Dialog „Bitte wähle einen Grund aus.“ erscheinen.
+4. Unter „Übertragung“ bei mehr als 50 offenen Wiederaufnahme-Fällen prüfen, für wie viele offene Fälle der Server keine Details liefert. Bei einem Fall erscheint der Hinweis in der Einzahl, bei mehreren mit ihrer Anzahl in der Mehrzahl.
+5. Im App-Kopf ein quadratisches und ein breites Markenlogo prüfen. Das quadratische steht linksbündig, das breite passt vollständig in den Kopf.
