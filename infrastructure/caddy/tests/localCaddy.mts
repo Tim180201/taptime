@@ -1,4 +1,5 @@
-import { get } from 'node:http';
+import { get as httpGet } from 'node:http';
+import { get as httpsGet } from 'node:https';
 
 // Production site addresses select the routes in tests too. Only the transport and ports change.
 export function localListeners(source: string): string {
@@ -17,9 +18,10 @@ export function siteBlock(source: string, address: string): string {
   throw new Error('Missing production Caddy site: ' + address);
 }
 
-export function requestSite(port: number, host: string, path: string, headers: Record<string, string> = {}): Promise<Response> {
+export function requestSite(port: number, host: string, path: string, headers: Record<string, string> = {}, ca?: string): Promise<Response> {
+  const get = ca === undefined ? httpGet : httpsGet;
   return new Promise((resolve, reject) => {
-    const req = get({ hostname: '127.0.0.1', port, path, headers: { ...headers, Host: host }, agent: false }, res => {
+    const req = get({ hostname: '127.0.0.1', port, path, servername: host, ca, headers: { ...headers, Host: host }, agent: false }, res => {
       const responseHeaders = new Headers();
       for (let i = 0; i < res.rawHeaders.length; i += 2) {
         responseHeaders.append(res.rawHeaders[i]!, res.rawHeaders[i + 1]!);

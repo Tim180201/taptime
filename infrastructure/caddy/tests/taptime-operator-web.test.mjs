@@ -5,19 +5,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { parse } from 'yaml';
-import { localListeners, requestSite } from './localCaddy.mts';
+import { requestSite } from './localCaddy.mts';
 const supabaseOrigin = new URL(JSON.parse(readFileSync('apps/mobile/eas.json', 'utf8')).build['production-validation'].env.EXPO_PUBLIC_SUPABASE_URL).origin;
 const id=`t068b-caddy-${process.pid}`;
 const root=mkdtempSync(join(tmpdir(),'t068b-caddy-'));
 const docker=(...args)=>execFileSync('docker',args,{encoding:'utf8',stdio:['pipe','pipe','pipe']}).trim();
-let port, redirectPort;
-function request(host, path, listenPort = port) {
-  return requestSite(listenPort, host, path, { 'X-Forwarded-Host': 'api.tb-infra.de', 'X-TapTime-Proxy-Secret': 'forged' });
+let port, redirectPort, ca;
+function request(host, path) {
+  return requestSite(port, host, path, { 'X-Forwarded-Host': 'api.tb-infra.de', 'X-TapTime-Proxy-Secret': 'forged' }, ca);
 }
 before(async()=>{
   const production=readFileSync(process.env.TAPTIME_TEST_CADDY_SOURCE??'infrastructure/caddy/Caddyfile','utf8');
-  // Test the production routes verbatim; only transport/listen port changes for local HTTP.
-  const config='{\n auto_https off\n}\n'+localListeners(production);
+  // Keep the production listeners and automatic HTTPS. Only the certificate issuer is local.
+  const config='{\n local_certs\n skip_install_trust\n}\n'+production;
   writeFileSync(join(root,'Caddyfile'),config);
   mkdirSync(join(root,'landing-auth'));
   const hash=execFileSync('docker',['run','--rm','-i','caddy:2.10.2-alpine','caddy','hash-password'],{input:'test-only-discarded-value\n',encoding:'utf8'});
@@ -35,18 +35,24 @@ before(async()=>{
   writeFileSync(join(root, 'admin-web/assets/legacy.js'), 'legacy');
   docker('network','create',id);
   docker('run','-d','--name',`${id}-backend`,'--network',id,'--network-alias','backend-api','node:24.17.0-alpine','node','-e',"require('node:http').createServer((req,res)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify({headers:req.headers,path:req.url}));}).listen(3000)");
-  docker('create','--name',id,'--network',id,'-p','127.0.0.1:0:8080','-p','127.0.0.1:0:8081','caddy:2.10.2-alpine','caddy','run','--config','/tmp/Caddyfile','--adapter','caddyfile');
+  docker('create','--name',id,'--network',id,'-p','127.0.0.1:0:443','-p','127.0.0.1:0:80','caddy:2.10.2-alpine','caddy','run','--config','/tmp/Caddyfile','--adapter','caddyfile');
   docker('cp',join(root,'Caddyfile'),`${id}:/tmp/Caddyfile`);
   // docker cp requires the destination parent, so use existing /srv for web data.
   docker('cp',join(root,'admin-web'),`${id}:/srv/admin-web`);docker('cp',join(root,'operator-web'),`${id}:/srv/operator-web`);
   docker('cp',join(root,'landing-auth'),`${id}:/srv/landing-auth`);
   docker('start',id);docker('exec',id,'mkdir','-p','/run/secrets');docker('cp',join(root,'secret'),`${id}:/run/secrets/taptime_proxy_shared_secret`);
-  port=docker('inspect','--format','{{(index (index .NetworkSettings.Ports "8080/tcp") 0).HostPort}}',id);
-  redirectPort=docker('inspect','--format','{{(index (index .NetworkSettings.Ports "8081/tcp") 0).HostPort}}',id);
-  for(let attempt=0;attempt<30;attempt++){try{await request('admin.tb-infra.de','/');return;}catch{await new Promise(resolve=>setTimeout(resolve,100));}}
+  port=docker('inspect','--format','{{(index (index .NetworkSettings.Ports "443/tcp") 0).HostPort}}',id);
+  redirectPort=docker('inspect','--format','{{(index (index .NetworkSettings.Ports "80/tcp") 0).HostPort}}',id);
+  for (let attempt = 0; attempt < 50; attempt++) {
+    try {
+      ca = docker('exec', id, 'cat', '/data/caddy/pki/authorities/local/root.crt');
+      if ((await request('admin.tb-infra.de', '/version.txt')).status === 200) return;
+    } catch { /* Wait for the local issuer and the HTTPS listener. */ }
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
   throw new Error('Local Caddy did not start');
 });
-after(()=>{for(const name of [id,`${id}-backend`]){try{docker('rm','-f',name);}catch{}}try{docker('network','rm',id);}catch{}rmSync(root,{recursive:true,force:true});});
+after(()=>{for(const name of [id,`${id}-backend`]){try{docker('rm','-fv',name);}catch{}}try{docker('network','rm',id);}catch{}rmSync(root,{recursive:true,force:true});});
 for(const host of ['api.tb-infra.de','admin.tb-infra.de','api.taptura.de','portal.taptura.de'])test(`${host} explicitly rejects operator routes`,async()=>{
   for (const path of ['/v1/operator/', '/v1/operator/session', '/v1/operator/organizations/create']) {
     assert.equal((await request(host, path)).status, 404, host + path);
@@ -100,7 +106,7 @@ test('HTTP redirects keep the path, query and HTTPS destination of each host', a
   const path = '/tag?x=1&y=2';
   for (const host of ['api.tb-infra.de', 'api.taptura.de', 'admin.tb-infra.de', 'portal.taptura.de',
     'betreiber.tb-infra.de', 'tb-infra.de', 'taptura.de', 'www.tb-infra.de', 'www.taptura.de']) {
-    const response = await request(host, path, redirectPort);
+    const response = await requestSite(redirectPort, host, path);
     const destination = host.replace(/^www\./, '');
     assert.equal(response.status, 301, host);
     assert.equal(response.headers.get('location'), 'https://' + destination + path);
@@ -108,12 +114,17 @@ test('HTTP redirects keep the path, query and HTTPS destination of each host', a
   }
 });
 
-test('unknown hosts have the empty unmatched response, including the unassigned operator address', async () => {
-  for (const host of ['unknown.invalid', 'betreiber.taptura.de']) for (const listener of [port, redirectPort]) {
-    const response = await request(host, '/v1/operator/session', listener);
-    assert.equal(response.status, 200);
-    assert.equal(response.headers.get('location'), null);
+test('unknown hosts redirect to themselves on HTTP and fail the TLS handshake for their SNI', async () => {
+  const path = '/v1/operator/session?x=1';
+  const known = await request('portal.taptura.de', '/version.txt');
+  assert.equal(known.status, 200);
+  assert.equal(await known.text(), 'abcdef0');
+  for (const host of ['unknown.invalid', 'betreiber.taptura.de']) {
+    const response = await requestSite(redirectPort, host, path);
+    assert.equal(response.status, 308, host);
+    assert.equal(response.headers.get('location'), 'https://' + host + path);
     assert.equal(await response.text(), '');
+    await assert.rejects(request(host, path), /tlsv1 alert internal error/i);
   }
 });
 
