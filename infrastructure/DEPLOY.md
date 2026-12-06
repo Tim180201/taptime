@@ -966,7 +966,9 @@ ohne Query oder Fragment. Der PO rotiert den Schlüssel und entfernt abgelöste 
 
 **Einladung am Gerät prüfen.** Nach der freigegebenen Auslieferung einen Mitarbeiter an ein echtes
 Postfach einladen, die Mail am Handy öffnen und das Passwort setzen. Über „App laden“ zur App wechseln
-und anmelden. Die Mitgliedschaft muss ohne Code verfügbar sein.
+und anmelden. Die Mitgliedschaft muss ohne Code verfügbar sein. Ist die Einladung abgelaufen, kann die Verwaltung in
+der Personenansicht „Einladung erneut senden“ wählen. Zwischen zwei Versandversuchen müssen zehn Minuten
+liegen. Bei einem bereits angenommenen Konto nutzt die Person „Passwort vergessen“.
 
 **Wenn die Aufnahme unklar bleibt.** Nach einem Abbruch kann das Konto bereits bestehen und die Mail
 unterwegs sein. Die Aufnahme erneut versuchen. Bei `succeeded_existing_account` informiert der
