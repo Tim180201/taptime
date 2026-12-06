@@ -8,8 +8,8 @@ export function RestoreReviewNotice({ reviews, additional = 0 }: { readonly addi
       {new Date(row.occurredAt).toLocaleString('de-DE',{timeZone:'Europe/Berlin'})} · Wird nach Wiederherstellung geprüft
     </Text>)}
     {additional > 0 && <Text>
-      {additional === 1 ? 'Dazu kommt 1 weiterer offener Fall.'
-        : `Dazu kommen ${additional} weitere offene Fälle.`}
+      {additional === 1 ? 'Für 1 offenen Fall liefert der Server keine Details.'
+        : `Für ${additional} offene Fälle liefert der Server keine Details.`}
     </Text>}
     <Text>Solange die Prüfung offen ist, werden auch neue Erfassungen geprüft und die Knöpfe auf dem Sperrbildschirm ausgeblendet.</Text>
   </Card>;

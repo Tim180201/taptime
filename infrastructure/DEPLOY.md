@@ -1041,5 +1041,5 @@ Mit dem App-Build zu T-158 zusätzlich auf beiden Geräten prüfen:
 1. Beim Ändern einer eigenen Zeit ein anderes Ziel zweimal antippen. Das bisherige Ziel muss wieder erscheinen und nach dem Speichern einer geänderten Uhrzeit erhalten bleiben.
 2. Als Administrator unter „Mitarbeiter“ den Beginn einer eigenen Zeit vom laufenden Monat in den Vormonat tippen und zurück. Das Grundfeld darf erst beim jeweils vollständigen, gültigen Datum wechseln.
 3. Meldet der Server beim Löschen `reason_required`, muss im Dialog „Bitte wähle einen Grund aus.“ erscheinen.
-4. Bei mehr als 50 offenen Wiederaufnahme-Fällen den Hinweis unter „Übertragung“ prüfen, bei einem weiteren Fall in der Einzahl und bei mehreren mit ihrer Anzahl in der Mehrzahl.
+4. Unter „Übertragung“ bei mehr als 50 offenen Wiederaufnahme-Fällen prüfen, für wie viele offene Fälle der Server keine Details liefert. Bei einem Fall erscheint der Hinweis in der Einzahl, bei mehreren mit ihrer Anzahl in der Mehrzahl.
 5. Im App-Kopf ein quadratisches und ein breites Markenlogo prüfen. Das quadratische steht linksbündig, das breite passt vollständig in den Kopf.
