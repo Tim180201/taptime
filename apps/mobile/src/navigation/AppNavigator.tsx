@@ -1,3 +1,4 @@
+import { brandLogoAspectRatio } from '@taptime/core';
 import { MobileBrandThemeProvider } from '../design/MobileBrandThemeProvider';
 import type { MobileBrandingCapability } from '../branding/MobileBranding';
 import {ProvisionalTimePanel,useOwnTimeDisplay} from '../screens/ProvisionalTimePanel';
@@ -44,6 +45,9 @@ import { destinationLabels, productDestinations, syncIndicator, type ProductDest
 import { useMobileTheme, useThemedStyles } from '../design/useMobileTheme';
 import type { MobileTokens } from '../design/tokens';
 import { ActionButton, AppText as Text, TouchTarget, EmbeddedScreenContext, Screen, TextField } from '../design/primitives';
+
+const tenantLogoHeight = 32;
+const tenantLogoMaxWidth = 96;
 
 export function AppNavigator({
   branding,
@@ -189,6 +193,9 @@ function ProductShell({ identityLabel, role, nfcSetupAvailable = false, manageme
   const { tokens: mobileTokens, theme, brand } = useMobileTheme();
   const styles = useThemedStyles(createStyles);
 
+  const logo = brand?.branding[theme].logo;
+  const logoRatio = logo && brandLogoAspectRatio(logo);
+  const logoWidth = logoRatio ? Math.min(tenantLogoMaxWidth, tenantLogoHeight * logoRatio) : tenantLogoMaxWidth;
   const ownDisplay=useOwnTimeDisplay(offlineManual);
   const insets = useSafeAreaInsets();
   const workState = useSyncExternalStore(listener=>work?.subscribe(listener) ?? (()=>{}),()=>work?.getState() ?? null,()=>work?.getState() ?? null);
@@ -247,7 +254,7 @@ function ProductShell({ identityLabel, role, nfcSetupAvailable = false, manageme
           <Text accessibilityRole="header" style={styles.title}>{showSync ? 'Übertragung' : destinationLabels[destination]}</Text>
           {brand ? <View style={styles.tenantHeading}>
             <Image accessible accessibilityLabel={brand.organizationName} resizeMode="contain"
-              source={{uri:`data:image/png;base64,${brand.branding[theme].logo}`}} style={styles.tenantLogo} />
+              source={{uri:`data:image/png;base64,${logo}`}} style={[styles.tenantLogo, {width:logoWidth}]} />
             <Text style={styles.brandName}>von {APP_NAME}</Text>
           </View> : !showSync && destination === 'capture' ? <View style={styles.brandHeading}>
             <BrandMark size={28} /><Text style={styles.brandName}>{APP_NAME}</Text>
@@ -328,7 +335,7 @@ const createStyles = (mobileTokens: MobileTokens) => StyleSheet.create({
   heading: { flex: 1, minWidth: 0 },
   brandHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   tenantHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, maxWidth: '100%' },
-  tenantLogo: { width: 96, height: 32, maxWidth: '100%' },
+  tenantLogo: { height: tenantLogoHeight, maxWidth: '100%' },
   brandName: { color: mobileTokens.color.textMuted, fontSize: 13, lineHeight: 18, fontWeight: '600' },
   title: { color: mobileTokens.color.text, fontSize: 22, lineHeight: 28, fontWeight: '800' },
   subtitle: { color: mobileTokens.color.textMuted, fontSize: 13, fontWeight: '600' },

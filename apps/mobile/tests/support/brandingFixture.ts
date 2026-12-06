@@ -1,7 +1,7 @@
 import { crc32, deflateSync } from 'node:zlib';
 import type { BrandingResponse } from '@taptime/core';
 
-function grayscalePng(width: number, height: number) {
+export function grayscalePng(width: number, height: number) {
   function chunk(type: string, data: Buffer) {
     const length = Buffer.alloc(4), checksum = Buffer.alloc(4);
     length.writeUInt32BE(data.length);

@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { brandLogoAspectRatio } from '@taptime/core';
 import type { ProductScanState } from '../../src/scan/contracts';
 import type { MobileSessionState } from '../../src/auth/contracts';
 import { mobileThemes } from '../../src/design/tokens';
 import { MobileThemeContext } from '../../src/design/useMobileTheme';
-import { brandOwner, brandResponse, sampleBrand } from '../support/brandingFixture';
+import { brandOwner, brandResponse, grayscalePng, sampleBrand } from '../support/brandingFixture';
 
 vi.mock('react-native', async () => ({
   ...await vi.importActual<typeof import('react-native')>('react-native-web'),
@@ -88,3 +89,22 @@ for (const theme of ['light','dark'] as const) {
     expect(getComputedStyle(screen.getByText('GESPEICHERT')).color).toBe(cssColor(palette.notice));
   });
 }
+
+it.each([
+  [64, 64, 32], [90, 60, 48], [192, 64, 96], [760, 40, 96],
+])('T158 sizes the header for a %i × %i PNG', (width, height, expectedWidth) => {
+  const logo = grayscalePng(width, height);
+  const branding = {...brand, branding:{...sampleBrand, light:{...sampleBrand.light, logo}}};
+  render(view('light', {status:'authenticated', session:identity}, ready, branding));
+  const frame = screen.getByRole('img', {name:brand.organizationName}).parentElement!;
+  expect(getComputedStyle(frame).height).toBe('32px');
+  expect(getComputedStyle(frame).width).toBe(`${expectedWidth}px`);
+});
+
+it.each(['!', 'AAAA', grayscalePng(0, 32), grayscalePng(32, 0)])('T158 keeps the default frame for an unreadable cached logo (%#)', logo => {
+  expect(brandLogoAspectRatio(logo)).toBeNull();
+  const branding = {...brand, branding:{...sampleBrand, dark:{...sampleBrand.dark, logo}}};
+  render(view('dark', {status:'authenticated', session:identity}, ready, branding));
+  const frame = screen.getByRole('img', {name:brand.organizationName}).parentElement!;
+  expect(getComputedStyle(frame).width).toBe('96px');
+});

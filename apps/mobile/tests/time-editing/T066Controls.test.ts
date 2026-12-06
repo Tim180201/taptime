@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import axe from 'axe-core';
+import { within } from '@testing-library/react';
 import { act, createElement, useEffect, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { TimeEditingCoordinator, type TimeEditingCapability } from '../../src/timeEditing/TimeEditingCoordinator';
 import type { SafeOwnTimeRecord } from '@taptime/mobile-work-contract';
 vi.mock('../../src/design/LineIcon',()=>({LineIcon:()=>null}));
 vi.mock('react-native',()=>({
@@ -27,13 +29,17 @@ const id='10000000-0000-4000-8000-000000000001';
 const record:SafeOwnTimeRecord={timeRecordId:id,source:'recovered',targetType:'customer',targetDisplayName:'Kunde',status:'stopped',startedAt:'2026-09-21T08:00:00.000Z',stoppedAt:'2026-09-21T09:00:00.000Z',startedVia:null,stoppedVia:null,
   details:{origin:'backfilled',baseRowVersion:0,effectiveRevisionNumber:2,changed:true,comment:'Vorhanden',change:{at:'2026-09-21T10:00:00.000Z',reason:'Ende berichtigt',actor:'administration'},overlapsAnotherRecord:true}};
 let root:Root,container:HTMLDivElement;
-const save=vi.fn(async()=>({status:'committed' as const,timeRecordId:id,idempotentRetry:false}));
+const save=vi.fn<TimeEditingCapability['save']>(async()=>({status:'committed' as const,timeRecordId:id,idempotentRetry:false}));
 const refresh=vi.fn(async()=>{});
 beforeEach(()=>{vi.spyOn(Date,'now').mockReturnValue(Date.parse('2026-09-24T12:00:00Z'));vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);container=document.createElement('div');document.body.appendChild(container);root=createRoot(container);save.mockClear();refresh.mockClear();});
 afterEach(async()=>{await act(async()=>root.unmount());container.remove();vi.unstubAllGlobals();vi.restoreAllMocks();});
 async function render(role:'employee'|'administrator'|'standortleitung',online=true,entry=record,targetMembershipId:string|null=role==='employee'?null:'10000000-0000-4000-8000-000000000002', scoped=true, windowEndedAt='2026-09-21T12:00:00.000Z', workModeEnabled=false) {
   const state={online,busy:false};
-  await act(async()=>root.render(createElement(TimeEditingContext.Provider,{value:{role,workModeEnabled,membershipId:id,managementScope:scoped?{kind:'location',locationId:id,locationName:'Eins'}:null,targets:[{targetType:'customer',targetId:id,displayName:'Kunde'}],...state,capability:{querySearch:async(kind,request)=>({status:'ready' as const,value:{targets:'search' in request && request.search==='Ohne Treffer'?[]:kind==='backfill_targets'?[{targetType:'customer' as const,targetId:'20000000-0000-4000-8000-000000000002',displayName:'Zielperson C2'}]:[{targetType:'customer' as const,targetId:id,displayName:'Kunde'}],nextCursor:null}}) as any,save,getState:()=>state,subscribe:()=>()=>{}}}},
+  const ownTargets = [
+    {targetType:'customer', targetId:id, displayName:'Kunde'},
+    {targetType:'project', targetId:id, displayName:'Projekt'},
+  ] as const;
+  await act(async()=>root.render(createElement(TimeEditingContext.Provider,{value:{role,workModeEnabled,membershipId:id,managementScope:scoped?{kind:'location',locationId:id,locationName:'Eins'}:null,targets:[{targetType:'customer',targetId:id,displayName:'Kunde'}],...state,capability:{querySearch:async(kind,request)=>({status:'ready' as const,value:{targets:'search' in request && request.search==='Ohne Treffer'?[]:kind==='backfill_targets'?[{targetType:'customer' as const,targetId:'20000000-0000-4000-8000-000000000002',displayName:'Zielperson C2'}]:ownTargets,nextCursor:null}}) as any,save,getState:()=>state,subscribe:()=>()=>{}}}},
     createElement(TimeCalendar,{value:{activeRecord:entry.status==='started'?entry:null,records:entry.status==='stopped'?[entry]:[],nextCursor:null,windowStartedAt:'2026-08-01T00:00:00.000Z',windowEndedAt},onRefresh:refresh,targetMembershipId:targetMembershipId??undefined}))));
 }
 function button(text:string) {return [...container.querySelectorAll('button')].find(b=>b.textContent===text);}
@@ -431,4 +437,75 @@ it('T147b a target-only correction keeps the revision and times from opening the
     targetId:id,startedAt:record.startedAt,stoppedAt:record.stoppedAt,
     expectedBaseRowVersion:record.details!.baseRowVersion,expectedRevisionNumber:record.details!.effectiveRevisionNumber,
   }));
+});
+
+it.each(['assigned', 'search'])('T158 deselects the %s target and posts the correction without target fields', async source => {
+  await render('employee', true, {...record, targetDisplayName:'Altes Projekt'}, null);
+  await press('Ändern');
+  const target = source === 'search' ? 'Projekt' : 'Kunde';
+  await press(source === 'search' ? 'Kunde' : 'Projekt');
+  if (source === 'search') {
+    await fill('Suchen', target);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
+  }
+  const form = button('Speichern')!.parentElement!;
+  await press(target);
+  expect(within(form).getByText(target, {selector:'span'})).toBeDefined();
+  await press(source === 'search' ? `✓ ${target}` : target);
+  expect.soft(within(form).queryByText('Altes Projekt')).not.toBeNull();
+
+  const session = {userId:id, organizationId:id, membershipId:id, role:'employee' as const, nfcSetupAvailable:false};
+  const post = vi.fn(async (_url:URL, _body:string) => ({status:'unavailable' as const}));
+  const coordinator = new TimeEditingCoordinator(new URL('https://example.invalid'), {post},
+    {capture:() => ({generation:1, session}), isCurrent:() => true, subscribe:() => () => {}},
+    () => id, {get:async () => true, subscribe:() => () => {}});
+  save.mockImplementationOnce(coordinator.save.bind(coordinator));
+  await fill('Bis (HH:MM)', '11:15');
+  await press('Speichern');
+  expect(post).toHaveBeenCalledTimes(1);
+  const [url, body] = post.mock.calls[0]!;
+  expect.soft(url.pathname).toBe('/v1/administration/time-records/correct');
+  const request = JSON.parse(body);
+  expect(request.stoppedAt).toBe('2026-09-21T09:15:00.000Z');
+  expect.soft(request).not.toHaveProperty('targetId');
+  expect.soft(request).not.toHaveProperty('targetType');
+});
+
+it.each(['correct', 'backfill'])('T158 keeps the reason for the last valid date during %s', async kind => {
+  await render('administrator', true, record, id);
+  await press(kind === 'correct' ? 'Ändern' : 'Zeit hinzufügen');
+  const label = kind === 'correct' ? 'Beginn am (JJJJ-MM-TT)' : 'Datum (JJJJ-MM-TT)';
+  const reason = () => container.querySelector<HTMLInputElement>('input[aria-label="Grund der Änderung (Pflicht)"]');
+  expect(reason()).toBeNull();
+  for (const date of ['', '2026-08-', '2026-02-30']) {
+    await fill(label, date);
+    expect.soft(reason()).toBeNull();
+  }
+  await fill(label, '2026-08-31');
+  await fill('Grund der Änderung (Pflicht)', 'Tag berichtigt');
+  for (const date of ['2026-09', '2026-09-31']) {
+    await fill(label, date);
+    expect.soft(reason()?.value).toBe('Tag berichtigt');
+  }
+  await press('Speichern');
+  expect(save).not.toHaveBeenCalled();
+  await fill(label, '2026-09-21');
+  expect(reason()).toBeNull();
+});
+
+it('T158 asks for a choice when deletion returns reason_required', async () => {
+  await render('employee');
+  await press('Zeiteintrag löschen');
+  save.mockResolvedValueOnce({status:'reason_required'});
+  await press('Löschen bestätigen');
+  expect(within(container).getAllByRole('alert').map(alert => alert.textContent)).toContain('Bitte wähle einen Grund aus.');
+});
+
+it('T158 keeps the required backfill target selected after a second tap', async () => {
+  await render('employee');
+  await press('Zeit hinzufügen');
+  await press('Kunde');
+  await press('Kunde');
+  await press('Speichern');
+  expect(save).toHaveBeenCalledWith('backfill', expect.objectContaining({targetId:id, targetType:'customer'}));
 });

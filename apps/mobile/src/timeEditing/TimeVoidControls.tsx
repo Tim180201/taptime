@@ -25,7 +25,8 @@ export function VoidTimeForm({record,onSaved,onClose,triggerY,reasonRequired}:{r
     try {
       const result=await context.capability.save('void',{timeRecordId:record.timeRecordId,reasonCode:code,reasonText});
       if(!mounted.current)return;
-      if(result.status==='committed'){await onSaved();if(mounted.current)onClose();}else setError(timeEditMessages[result.status]);
+      if(result.status==='committed'){await onSaved();if(mounted.current)onClose();}
+      else setError(result.status === 'reason_required' ? 'Bitte wähle einen Grund aus.' : timeEditMessages[result.status]);
     }catch{if(mounted.current)setError(timeEditMessages.unavailable);}
     finally{if(mounted.current)setSaving(false);}
   };
