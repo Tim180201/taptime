@@ -8,30 +8,30 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 - **Produktion:** `a81de55` seit dem gemeinsamen Deploy am 01.12. (Migrationen bis 077, vorher `05bcf51`). Die
   Mindest-Builds sind unverändert, die bisherigen Apps arbeiten weiter. Der Server läuft mit Ubuntu 24.04.
 - **Sicherung:** Aufräumen täglich `ok` (06.12.: 55 Basen, 4 Marker). WAL wächst weiter bis zur ältesten
-  aufbewahrten Basis, das ist gewollt. Die Wochenprobe ist grün, seit dem 01.11. kommt keine Morgenmeldung mehr.
-  T-144 wirkt: Der Durchlauf nach einer neuen Basis dauert 6 s statt 59 s (gemessen 06.12.), kein Alarm seit dem
-  Deploy. Der erste Durchlauf mit Upload nach einer neuen Basis ist noch nicht gemessen (BEKANNTE).
+  aufbewahrten Basis, das ist gewollt. Die Wochenprobe ist grün. T-144 wirkt: Der Durchlauf nach einer neuen Basis
+  dauert 6 s statt 59 s (gemessen 06.12.), kein Alarm seit dem Deploy. Der erste Durchlauf mit Upload nach einer
+  neuen Basis ist noch nicht gemessen (BEKANNTE).
 - **Apps:** iPhone aus `62266b4` (Build 14, iOS 26.5), Android aus `5ba70b8`. Geräteprüfung PO 10.11. bestanden:
   Initialen auf dem Sperrbildschirm; iPhone-Knöpfe wirken nach Face ID, auch bei geschlossener App (D-161); „Meine
   Zeiten“ am iPhone sofort, am Android 0,85–1,5 s. Lokales Schema 8: keine ältere App darüber installieren.
-- **Aufgabe:** T-158, Kleinigkeiten in der App vor dem Build (D-179, Brief in TASK). Ausgeliefert sind T-144, T-055a
-  bis d, T-148a/b, T-149a/b, T-147a/b, T-154, T-156 und die Migration 077 aus T-146 (`a81de55`). Die Apps brauchen
-  dafür neue Builds (lokales Schema 11); der PO baut sie nach T-158. T-150 bis T-152 und T-123b warten auf frogs.
+- **Aufgabe:** T-157a, erster Schritt der Inventur (D-180, Brief in TASK). T-158 ist auf `main` (`2ffcd34`, #16,
+  Baum vom TL geprüft). Der PO baut daraus die Apps (lokales Schema 11), sobald die CI zu `2ffcd34` grün gemeldet
+  ist. Ausgeliefert ist alles bis T-156 mit Migration 077 (`a81de55`). T-150 bis T-152 und T-123b warten auf frogs.
 - **Ablauf:** Seit dem 30.11. läuft jede Umsetzung über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #15 mit
   grüner CI auf `main`. Ein CI-Lauf verbraucht 49 Minuten Kontingent. Der TL prüft nach Risiko und baut die CI nur
   noch vor einem Deploy ganz nach (D-171). Der technische Schutz von `main` folgt mit T-155.
-- **CI:** läuft seit dem 29.11. fest auf `ubuntu-24.04`, wie der Server. `ubuntu-latest` ist jetzt Ubuntu 26.04; dessen
-  `timeout` bricht die Frist der Retention (T-153, BEKANNTE).
+- **CI:** läuft fest auf `ubuntu-24.04`, wie der Server. Unter Ubuntu 26.04 bricht `timeout` die Frist der Retention
+  (T-153, BEKANNTE).
 - **frogs:** Der Pilot ist zugesagt (CEO, Ende November). Wünsche: nur zugeordnete Schüler, Gruppenstunden, online und
   vor Ort getrennt, White Label, später ein Identity Provider. Der Folgetermin klärt die Fragen im PLAN. Ein Entwurf
   für das White Label ging am 30.11. an den CEO (`Claude outputs/`). Preis nach Nutzung (D-170), Betrag offen.
 
 ## Weg zum Pilot
 
-T-158 → App-Builds und Geräteabnahme, danach die Mindest-Builds anheben (DEPLOY.md) → Inventur (T-157) →
-T-150 (strenge Zuordnung) → T-151 (Gruppenstunden, Entwurf zuerst) → T-152 (Monatsabschluss) → T-123b (Lohnformat)
-→ Pilot (D-152). Ziel des TL: 1. März 2027. Vorschlag an den PO vom 02.12., noch nicht entschieden: Stufe 1 im
-Januar mit einem Standort, alle Standorte zum 1. Februar.
+App-Builds aus `2ffcd34` und Geräteabnahme, danach die Mindest-Builds anheben (DEPLOY.md); daneben die Inventur
+(T-157) → T-150 (strenge Zuordnung) → T-151 (Gruppenstunden, Entwurf zuerst) → T-152 (Monatsabschluss) → T-123b
+(Lohnformat) → Pilot (D-152). Ziel des TL: 1. März 2027. Vorschlag an den PO vom 02.12., noch nicht entschieden:
+Stufe 1 im Januar mit einem Standort, alle Standorte zum 1. Februar.
 
 **Vor echten Daten (D-116):**
 - Gewerbeanmeldung, danach Supabase Pro (D-130) und D-U-N-S;
@@ -48,7 +48,9 @@ Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen 
   und Kontakt, T-134), an frogs schicken. Vorher die AVV mit Hetzner, Supabase und Brevo abschließen (D-006).
 - **Haftpflicht:** Angebot einholen (Recherche TL 30.11.). Vorher schriftlich bestätigen lassen: SaaS als
   Auftragsverarbeiter mit Daten Minderjähriger, Art. 82 DSGVO und AVV, Inhalt des Cyber-Bausteins.
-- **Abnahme:** Testnamen aus `.t146-review/zuordnung.yml` in `acceptance.yml` übernehmen; LK-10, DS-5, DS-10 fassen.
+- **Inventur (D-181):** entscheiden, ob `tb-infra.de` auf Dauer die Tag-Domain bleibt (D-119 gegen D-061); die
+  Android-Kennung vor dem ersten Play-Upload festlegen. Löschliste des TL freigeben (alte Zweige und Ordner). Die
+  neuen Texte zu LK-10, DS-5 und DS-10 freigeben. Rechte-Hinweis nach der Gewerbe-Bestätigung.
 - **Einladungsvorlage:** `docs/T-047-Einladungsvorlage.md` in Supabase übertragen, `https://tb-infra.de/app` prüfen.
 - **Store-Links:** TestFlight- und Play-Test-Link liefern (Development trägt sie in `appLinks.json` ein).
 - **Nach Supabase Pro:** Schutz vor geleakten Passwörtern einschalten (D-130, DEPLOY.md).
@@ -60,15 +62,13 @@ Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen 
 - T-115: über Nacht am Ladekabel und zehnmal nach langer Sperre;
 - T-149b: Marke am Gerät (Logo, Farbe, Start ohne Netz, anderes Konto), Schritte in DEPLOY.md;
 - T-147: eigene Zeit im laufenden Monat ändern, ältere Zeit ohne Knöpfe, Liste „Selbst geändert“ im Web;
+- T-158: Ziel beim Ändern abwählen, Grundfeld beim Tippen des Datums, Logo im Kopf (Schritte in DEPLOY.md);
 - T-148: „Online / vor Ort“ erst nach den Mindest-Builds einschalten; T-156: Nutzungszahlen im Web ansehen;
 - Android ohne Antippen: offene App, Hintergrund, beendete App, zwei Karten nacheinander, morgens als Erstes.
 
-Einzelheiten zu früheren Abnahmen in der früheren Fassung (Link oben).
-
 ## Beobachten
 
-- GHCR-Aufräumen brach am 14.10. ab (`unexpected end of JSON input`) und am 01.12. (HTTP 502; Image-Lauf zu
-  `7c92580` rot, Images veröffentlicht). Der nächste Lauf räumte ohne Eingriff nach. Kein manuelles Löschen.
+- GHCR-Aufräumen brach am 14.10. und am 01.12. ab (Images veröffentlicht); der nächste Lauf räumte nach. Nie von Hand.
 - Fehlt zu einem laufenden Eintrag die Zusatzprojektion (043), scheitert das Lesen der eigenen Zeiten (T-103). Bei
   wiederhergestellten Einträgen prüfen.
 - Android 16 hebt laufende Benachrichtigungen als „Live Update“ hervor. Android 17 meldet Tags mit Web-Adresse (D-037).

@@ -1,60 +1,73 @@
 # Aktuelle Aufgabe
 
-> **Stand 06.12.2026:** Produktion läuft seit dem 01.12. auf `a81de55`. Vor den neuen App-Builds kommen fünf
-> Kleinigkeiten der App und eine Korrektur in `DEPLOY.md` (D-179). Danach baut der PO die Apps.
+> **Stand 06.12.2026:** Produktion läuft seit dem 01.12. auf `a81de55`. T-158 ist auf `main` (`2ffcd34`); der PO baut
+> daraus die Apps. Daneben beginnt die Inventur (D-180). Diese Aufgabe ist ihr erster Schritt.
 
-## T-158 · Kleinigkeiten in der App vor dem Build (D-179)
+## T-157a · Einstieg: README, Mitarbeit, Änderungsliste und Reste (D-180)
 
-**Für:** Development (Astra, Extra High) · **Risiko:** niedrig. Nur Anzeige und Texte der App; kein Server, kein Web,
-keine Datenbank · **Zeitbox:** eine Sitzung. Reißt sie, entfällt zuerst Punkt 5 und wird gemeldet (AGENTS 3).
+**Für:** Development (Astra, Extra High) · **Risiko:** niedrig. Nur Dokumente und Ordnung im Hauptordner, kein
+Produktcode, kein Verhalten · **Zeitbox:** eine Sitzung. Reißt sie, entfällt zuerst Punkt 7 und wird gemeldet.
 
-**Grundlage:** fünf P3-Befunde aus den Reviews von T-147b, T-149b und T-154 (`ADO/BEKANNTE_KLEINIGKEITEN.md`) und
-ein Befund vom Deploy am 01.12. Die Apps werden danach einmal gebaut und am Gerät abgenommen.
+**Grundlage:** Prüfbericht von Development vom 06.12. (A-001, A-002, A-003, A-023, A-026 bis A-030) und Prüfung des
+TL. Die Einstiegsdokumente stammen aus der Zeit vor dem ersten Code und widersprechen dem Stand.
+**Maßstab:** Ein fremder Entwickler versteht nach README und CONTRIBUTING, was das Projekt ist, wie es aufgebaut ist,
+wie er es startet und wie hier gearbeitet wird. Jede Aussage stimmt mit dem Stand überein.
 
 ### Umfang
 
-1. **Gewähltes Ziel wieder abwählen** (`apps/mobile/src/timeEditing/TimeEditingControls.tsx`, Zielwahl beim Ändern
-   eigener Zeiten): Ein zweites Antippen des gewählten Kunden oder Projekts hebt die Wahl auf, wie bei den Gründen im
-   Lösch-Dialog. Die Zeile über den Feldern zeigt dann wieder das bisherige Ziel, und die Änderung geht ohne Ziel
-   an den Server (derselbe Weg wie heute ohne Wahl). Beim Nachtragen bleibt das Ziel Pflicht.
-2. **Grundfeld flackert nicht** (dieselbe Datei, Entscheidung über den Pflichtgrund aus dem getippten Datum):
-   Solange das Datum im Feld kein vollständiges gültiges Datum ist, gilt die Entscheidung des letzten gültigen
-   Datums, am Anfang die des gespeicherten Tages. Das Feld „Grund der Änderung“ erscheint und verschwindet nicht
-   mehr während des Tippens.
-3. **Text beim Löschen** (`TimeVoidControls.tsx`): Antwortet der Server mit `reason_required`, zeigt der
-   Lösch-Dialog „Bitte wähle einen Grund aus.“ Der bisherige Text mit „1 bis 500 Zeichen“ bleibt in den anderen
-   Formularen.
-4. **Hinweis bei mehr als 50 offenen Fällen** (`screens/RestoreReviewNotice.tsx`): statt „Die Serverauskunft
-   zählt … ohne Einzeldaten mit.“ künftig „Dazu kommt 1 weiterer offener Fall.“ und „Dazu kommen 8 weitere offene
-   Fälle.“
-5. **Logo im Kopf** (`navigation/AppNavigator.tsx`, Stil `tenantLogo`, heute fest 96 × 32): Die Breite folgt dem
-   Seitenverhältnis des PNG bei Höhe 32, höchstens 96. Ein fast quadratisches Logo steht dann linksbündig ohne
-   leeren Rand; breite Logos sehen aus wie heute. Die Maße stehen im PNG-Kopf; `packages/core/src/domain/branding.ts`
-   liest ihn schon. Die Prüfung dort bleibt unverändert.
-6. **`infrastructure/DEPLOY.md`:** An drei Stellen steht `~/.ssh/taptime-deploy` (Zeilen 373, 498, 603). Der
-   Schlüssel heißt seit T-024 `~/.ssh/taptime-deploy-new`. Den Namen dort richtigstellen und beim Abschnitt
-   „Ausliefern“ einen Satz ergänzen: Ist kein Schlüssel im Agenten, lädt `ssh-add ~/.ssh/taptime-deploy-new` ihn.
-   Dazu je Punkt 1 bis 5 eine Zeile für die Geräteprüfung beim Abschnitt zu T-147.
+1. **`README.md` neu, auf Deutsch, höchstens 150 Zeilen.** In dieser Reihenfolge: was das Produkt ist (Name aus
+   `shared/product.json`, technischer Name `taptime`); Bestandteile als Tabelle (jeder Ordner der obersten Ebene, jede
+   App und jedes Paket mit einem Satz); Voraussetzungen (Node wie in der CI, PostgreSQL für die Server-Tests); erste
+   Schritte mit Befehlen (installieren, Pakete bauen, Typecheck, Tests ohne Datenbank, Tests mit Datenbank an einem
+   Workspace, Web lokal starten, Verweis auf `apps/mobile/README.md`); wo was steht (Architektur, Entscheidungen,
+   Stand, Betrieb). Keine Statuszeile, die veraltet. Der Abschnitt „Reference Projects“ entfällt.
+2. **`CONTRIBUTING.md` neu:** der Ablauf nach AGENTS 7 in Kurzform und die Regeln 1 bis 6 aus D-180. Verbindlich
+   bleibt `AGENTS.md`; nichts wird abweichend wiederholt. Kein Dokument verweist mehr auf `ADO/99_Archive` (D-181).
+3. **`CHANGELOG.md` neu** nach „Keep a Changelog“, auf Deutsch. „Unveröffentlicht“: die fünf Punkte aus #16. Dann
+   „01.12.2026 · `a81de55`“ mit je einer Zeile aus Nutzersicht für das, was dieser Deploy brachte (laut STATUS: T-144,
+   T-055a bis d, T-148a/b, T-149a/b, T-147a/b, T-154, T-156, Migration 077; Inhalt aus den Zeilen in `ADO/PLAN.md`).
+   Die Zeilen nennen keine Aufgaben-Kennung, aber den Pull Request, wo es einen gibt. Ältere Auslieferungen: ein
+   Satz mit Verweis auf Git und `ADO/DECISIONS.md`. Nichts aufschreiben, was nicht belegt ist.
+4. **`.github/pull_request_template.md` neu** (Aufgabe, Änderung, Nachweise, Grenzen) und der Kommentar in
+   `CODEOWNERS` ohne „Human Architect“. Die Regel `* @Tim180201` bleibt.
+5. **`.gitignore`:** überholte Kommentare und die Zeile `firebase-debug.log` entfernen, `.t[0-9]*-review/` ergänzen.
+   Kein anderes Muster entfällt. `.easignore` und `.dockerignore` bleiben unverändert.
+6. **Tote Verweise:** `package.json` (Beschreibung) und beide Dateien unter `.codex/agents/` verweisen auf
+   `ADO/README.md` und einen „Adaptive Verification Standard“; beides gibt es nicht. `name` und `sandbox_mode`
+   bleiben. Die Anweisungen nennen künftig nur Rolle, Grenzen (Reviewer: unabhängig und nur lesend) und die
+   Lesereihenfolge (`AGENTS.md`, `ADO/STATUS.md`, `ADO/ARCHITECTURE.md`, `ADO/TASK.md`). Sie wiederholen keine Regel
+   aus `AGENTS.md`. Der Satz zu `research/` bleibt.
+7. **`docs/`:** `docs/README.md` neu (was hier liegt). Umbenennen: `T-047-Einladungsvorlage.md` in
+   `mail/Einladung.md`, `T-094b-Ruecksetzvorlage.md` in `mail/Passwort_zuruecksetzen.md`; alle Verweise nachziehen
+   (`DEPLOY.md`, `docs/store/README.md`, zwei Tests in `apps/admin-web/tests`: dort nur der Pfad).
+   `T-047-Inbetriebnahme.md`: jeden noch gültigen Schritt in `infrastructure/SMTP.md` oder `DEPLOY.md` nachweisen
+   oder dort ergänzen, dann löschen. `T-047-Verifikation.md` löschen (Protokoll vom 17.09., bleibt in Git).
+8. **Reste:** die sechs `.gitkeep` außerhalb von `ADO/` löschen. Die bestehenden Root-Skripte bleiben unverändert
+   (die CI nutzt sie); README sagt, was sie abdecken. Neu erlaubt: `typecheck:all` über alle Workspaces.
 
 ### Tests und Nachweis
 
-- Je Punkt 1 bis 5 mindestens ein Test, der ohne die Änderung rot ist. Punkt 1 belegt auch den Weg an den Server
-  ohne Ziel. Punkt 5 mit einem quadratischen, einem 3 : 1 und einem sehr breiten Test-PNG.
-- **Kein bestehender Testname ändert sich.** Die Namen aus `acceptance.yml` und aus `.t146-review/zuordnung.yml`
-  übernimmt der PO gerade in seine Abnahme.
-- Volle CI auf dem Pull Request, unabhängiges Review (AGENTS 4), die Ausgabe von `gh pr checks` in
-  `.t158-review/`. **Bericht:** `.t158-review/bericht.md` nach AGENTS 8, mit Quelle zu jeder Entscheidung.
+- **Frischer Klon:** Jeder Befehl aus README läuft in einem frischen Klon des Zweigs außerhalb des Hauptordners
+  (`npm ci` dort ist erlaubt); Ausgabe in `.t157a-review/readme-befehle.log`. Was nicht läuft, steht nicht in README.
+- **Verweise:** Liste aller Pfade und Links aus den geänderten Dokumenten mit dem Beleg, dass jedes Ziel existiert.
+- **`.gitignore`:** Die Listen der ignorierten und der unversionierten Dateien im Hauptordner sind vorher und
+  nachher gleich (`git status --short --ignored`).
+- **Kein Testname ändert sich, kein Test entfällt.** Volle CI auf dem Pull Request, unabhängiges Review (AGENTS 4),
+  die Ausgabe von `gh pr checks` in `.t157a-review/`. **Bericht:** `.t157a-review/bericht.md` nach AGENTS 8, mit
+  Quelle zu jeder Entscheidung.
 
 ### Ablauf (AGENTS 7)
 
-Zweig `task/t158` vom aktuellen `main`, Commits dort, Pull Request gegen `main`. Die Meldung an den TL nennt Zweig,
+Zweig `task/t157a` vom aktuellen `main`, Commits dort, Pull Request gegen `main`. Die Meldung an den TL nennt Zweig,
 Commit-SHA, Pull Request und den CI-Lauf zu genau diesem Commit. Kein Merge vor `APPROVED`.
 
 ### Grenzen
 
-- Nur `apps/mobile` und `infrastructure/DEPLOY.md`; für Punkt 5 höchstens eine neue exportierte Hilfsfunktion in
-  `packages/core`. Kein Server, kein Web, keine Migration, keine neue Abhängigkeit, kein lokales Schema, nichts
-  unter `ADO/`. Keine weiteren Kleinigkeiten aus der Liste. Fehlt etwas: melden statt erweitern.
+- Keine Datei unter `apps/*/src`, `packages/*/src` oder `shared/`, keine Migration, keine Änderung an einem
+  Workflow, kein Lockfile, keine neue Abhängigkeit, nichts unter `ADO/`. In `infrastructure/` nur die Verweise und
+  Schritte aus Punkt 7.
+- Keine Kundennamen, keine Server-Adressen und keine Preise in README, CONTRIBUTING oder CHANGELOG.
+- Passt eine Vorgabe nicht zum Stand oder fehlt etwas: melden statt erweitern.
 - Kein Deploy, kein Server, kein Supabase, kein EAS-Build, keine GHCR-Paketaktion, kein manueller Workflow-Start,
   keine Image-Pulls, nichts installieren.
 - `acceptance.yml`, `.dossier/`, die `junit-*.xml` im Hauptordner und `Claude outputs/` gehören dem PO: nicht

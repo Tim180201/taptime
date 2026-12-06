@@ -139,7 +139,7 @@ Das Dokument wird editiert. Git ist die Historie.
 **Verboten:** SHA-256-Manifeste, versiegelte Evidence-Verzeichnisse, Attempt-Zähler,
 Baseline-Hashes in Fließtext. Git ist bereits ein unveränderlicher Hash-Baum.
 
-Alles unter `ADO/99_Archive/` ist Historie und wird nicht gelesen.
+Was nicht mehr gilt, wird gelöscht. Git ist die Historie; das frühere Archiv liegt am Tag `archiv/2026-12-06`.
 
 ---
 

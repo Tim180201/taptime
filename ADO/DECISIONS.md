@@ -2303,3 +2303,27 @@ nach Seitenverhältnis. Dazu kommt der richtige Schlüsselname in `DEPLOY.md`. D
 App, nur Anzeige und Texte, kein Server. Builds und Geräteabnahme folgen danach einmal für alles.
 **Warum:** Development hat bis zu den Antworten von frogs keinen Auftrag. Ein eigener Build nur für diese Punkte
 würde später eine zweite Geräteabnahme kosten. Preis: Die Builds kommen etwa einen halben Tag später.
+
+## D-180 · Qualitätsziel der Inventur und Regeln für ein einheitliches Bild · 06.12.2026 · Tim (PO), Claude (TL)
+Ziel des PO: Ein fremder, erfahrener Entwickler bekommt den ganzen Projektordner und ist von Aufbau, Architektur,
+Dokumentation und Arbeitsweise überzeugt. Regeln des TL dazu: (1) Dokumente auf Deutsch; Code, Bezeichner, Kommentare
+und Commit-Nachrichten auf Englisch. (2) Dokumente nennen das Produkt wie `shared/product.json`; der technische Name
+`taptime` bleibt, „TapTim.e“ entfällt. (3) Kommentare nennen den Grund, nicht die Entstehung; keine Aufgaben-Kennung
+im Code, eine D-Nummer oder ein ADR nur, wenn sich die Regel nicht aus dem Code ergibt. (4) Dateien heißen nach ihrem
+Inhalt. (5) Angewendete Migrationen bleiben unverändert, auch in Kommentaren. (6) Jeder Pull Request ergänzt eine
+Zeile im CHANGELOG. (7) Mechanische Aufgaben belegen: gebaute Ausgabe und Testnamen gleich. Dafür ist ein Formatter
+als Entwicklungs-Abhängigkeit erlaubt (T-157b).
+**Warum:** Prüfbericht von Development (34 Befunde) und Prüfung des TL: starke Technik, aber Einstiegsdokumente aus
+der Zeit vor dem ersten Code und Spuren der Entstehung im Code. Große Umbauten warten bis nach dem Pilotstart.
+
+## D-181 · Entscheidungen des PO zur Inventur · 06.12.2026 · Tim (PO)
+(1) Das Archiv `ADO/99_Archive` wird entfernt; der Stand davor trägt das Tag `archiv/2026-12-06`. (2) Alte Zweige,
+Review- und Build-Ordner werden nach einer Liste des TL gelöscht. (3) Development trägt einmalig die belegten
+Testnamen in `acceptance.yml` ein; die neuen Texte zu LK-10, DS-5 und DS-10 legt der TL dem PO vorher vor.
+(4) Interne Unterlagen bleiben im Projekt, Fremde bekommen Zugang nur mit Vertraulichkeits-Vereinbarung. Alle
+Unterlagen werden überarbeitet, Unnötiges wird gelöscht. Das gilt auch für dieses Protokoll: Es hält künftig nur
+den geltenden Stand fest; Doppeltes, Überholtes und Widersprüchliches entfällt, Git bleibt die Historie. Die
+Nummern bleiben auffindbar, weil Code und Migrationen sie nennen. Bis die neue Fassung vorliegt, gilt AGENTS 6
+weiter. (5) Die großen Dateien werden erst nach dem Pilotstart aufgeteilt.
+**Offen:** ob `tb-infra.de` auf Dauer die Tag-Domain bleibt (D-119) und D-061 damit entfällt; die Android-Kennung
+vor dem ersten Play-Upload (die Play-App ist noch nicht angelegt). **Warum:** Im Projekt steht nur, was gilt.
