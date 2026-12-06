@@ -2284,3 +2284,14 @@ Betrieb, nicht nur mit dem angezeigten Zeitraum. Die Monate bleiben in beiden Ob
 **Warum:** Die Abfrage aus 076 liest alle Zeiten eines Betriebs und filtert danach. Bei 120.000 Zeiten dauert ein
 Aufruf 0,35 bis 0,5 Sekunden statt 0,07 (Messung TL). Der Brief zu T-156 verlangte die Messung nur mit vier Monaten
 Daten, deshalb fiel es erst im Review auf. Ein eigener Pull Request würde einen CI-Lauf und eine Abnahme mehr kosten.
+
+## D-178 · AVV auf Basis der EU-Standardvertragsklauseln · 02.12.2026 · Claude (TL)
+Der Vertrag zur Auftragsverarbeitung mit Kunden nutzt die Standardvertragsklauseln der EU-Kommission für
+Auftragsverarbeiter (Durchführungsbeschluss (EU) 2021/915) im amtlichen Wortlaut. Der eigene Text wählt nur die
+vorgesehenen Optionen, ergänzt wenige Punkte und füllt die vier Anhänge. Gewählt: allgemeine Genehmigung der
+Dienstleister mit 30 Tagen Vorlauf, Meldung von Verletzungen binnen 48 Stunden, Rückgabe und Löschung je binnen
+30 Tagen nach Vertragsende. Alle Fristen stehen als Vorschlag in Klammern; der PO bestätigt sie mit frogs. Quelle
+ist `ADO/06_Recht/AVV_Vertrag_Entwurf.md`; dieselbe Fassung liegt als Dokument zum Verschicken beim PO.
+**Warum:** Den amtlichen Text muss der Kunde kaum verhandeln, und er deckt Art. 28 DSGVO vollständig ab. Der TL ist
+kein Anwalt; die anwaltliche Prüfung bleibt Empfehlung und ist für den Pilot keine Voraussetzung (D-116). Offen
+bleiben das Löschwerkzeug (T-016) und die Drittlandfrage beim Anmeldedienst (D-006).

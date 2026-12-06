@@ -1,9 +1,11 @@
 # Anlagen zum Auftragsverarbeitungsvertrag
 
 > **Entwurf des Technical Lead, keine Rechtsberatung.** Zur Prüfung durch einen Fachanwalt bestimmt.
-> **Stand 22.10.2026 · Systemstand: Migration 062, bis T-104c**
-> Beschrieben ist der gebaute Repository-Stand einschließlich Deploy 8 und neuer App-Builds,
-> nicht ein Nachweis ihrer Auslieferung. Noch offene Maßnahmen werden ausdrücklich benannt.
+> **Stand 02.12.2026 · Systemstand: Migration 077, ausgeliefert als `a81de55` am 01.12.2026**
+> Am 02.12.2026 nachgezogen: Wochenprobe (T-132), Wiederaufnahme nach Restore (T-055), eigene Änderungen (T-147),
+> Zahlen im Betreiber-Bereich (T-156). Die übrigen Aussagen tragen den am 22.10.2026 geprüften Stand.
+> Die Fassung für den Kunden steht in [AVV_Vertrag_Entwurf.md](AVV_Vertrag_Entwurf.md). Noch offene Maßnahmen
+> werden ausdrücklich benannt.
 
 Auftragsverarbeiter: Einzelunternehmen des PO Tim Bartz (D-116), `[Geschäftsbezeichnung,
 Anschrift und Kontakt ergänzen]`. Verantwortlicher: `[Kundenunternehmen, Anschrift, Kontakt]`.
@@ -54,7 +56,8 @@ Kundenzuordnungen sind keine weitere Berechtigungsgrenze.
 
 **Plattformbetreiber:** Getrennter Zugang ohne aktive Betriebsmitgliedschaft, zweiter Faktor
 für Aktionen außer der Sitzungsabfrage, eigene Datenbankfähigkeit. Sichtbar sind Betriebsdaten,
-Aggregate, letzter Erfassungszeitpunkt, Paketgröße/-nutzung und Betriebszustand, keine Liste
+Aggregate, letzter Erfassungszeitpunkt, Paketgröße/-nutzung, die Zahl der Personen mit erfasster Zeit je Monat
+(076) und Betriebszustand, keine Liste
 einzelner Beschäftigtenzeiten oder bestehender Beschäftigtennamen/E-Mails. Beim Anlegen werden
 Name und E-Mail des ersten Administrators verarbeitet. Betreiberaktionen und Abrufe werden
 in einem eigenen unveränderlichen Protokoll mit Akteur, Aktion, Betrieb, Zeitpunkt, gegebenenfalls
@@ -70,7 +73,8 @@ Technischer Root-Zugriff ist von den Grenzen dieser Oberfläche zu unterscheiden
 - Arbeitsereignisse, Entscheidungen, Revisionen, Kommentarverlauf und Stornierungen bewahren die
   ursprüngliche Historie. Nicht jeder Hilfsdatensatz ist unveränderlich: Anmeldestand,
   Übertragungszustand und kurzlebige Sperrbildschirm-Belege werden aktualisiert bzw. bereinigt.
-- Korrekturen nennen Urheber und Zeitpunkt. Eigene Änderungen/Nachträge brauchen keinen Grund;
+- Korrekturen nennen Urheber und Zeitpunkt. Eigene Änderungen/Nachträge im laufenden Monat brauchen keinen Grund
+  (D-163, D-172) und erscheinen der Verwaltung in der Liste „Selbst geändert“;
   bei fremden Zeiten verlangt ihn die Standortleitung, der Administrator kann ihn weglassen.
   Stornieren braucht keinen Grund; Prüfentscheidungen haben eigene Regeln. Originale bleiben erhalten.
 - Die Namensänderung eines Zugangs protokolliert alten und neuen Namen. Kunden-/Projektzuordnungen
@@ -105,9 +109,10 @@ Aktionen nicht im gesperrten Zustand geöffnet. Die Anzeige wird lokal, ohne Pus
 Stündliche physische PostgreSQL-Basissicherungen und fortlaufende externe WAL-Archive bilden die
 Wiederherstellungskette. Die sofortige App-Entscheidung und die externe Archivbestätigung sind
 getrennt; erhaltene Offline-Zeilen werden erst nach passendem Archivnachweis entfernt.
-RPO 0 für extern archivierte WorkEvents und RTO vier Stunden ab Alarm sind Betriebsziele nach D-051;
-die offene Wiederaufnahmegrenze T-055 verhindert eine pauschale Zusage automatischer Wiederherstellung
-jeder zuvor gezeigten Entscheidung. Nachträge/Korrekturen haben noch keinen eigenen externen
+RPO 0 für extern archivierte WorkEvents und RTO vier Stunden ab Alarm sind Betriebsziele nach D-051.
+Seit T-055 (ausgeliefert 01.12.2026) bietet die App nach einer Wiederherstellung erhaltene Belege erneut an,
+und die Verwaltung prüft sie in „Zeiten prüfen“. Eine pauschale Zusage automatischer Wiederherstellung
+jeder zuvor gezeigten Entscheidung wird weiterhin nicht gemacht. Nachträge/Korrekturen haben noch keinen eigenen externen
 Archivnachweis vor ihrer Erfolgsmeldung (D-078).
 
 Zusätzlich sind für `taptime-prod` **Hetzner Cloud Backups aktiv** (PO bestätigt 22.10.2026):
@@ -138,8 +143,8 @@ Cloud-Backups haben die oben genannte tägliche Rotation. Ausbleibende neue Clou
 nach der Anbieterregel keine altersabhängige Löschung der vorhandenen Kopien aus.
 
 Die Wochenprobe stellt eine Basis und WAL in einer gesonderten Prüf-Umgebung wieder her und
-prüft unter anderem Migrationen, Rollen, Datenbestand und RLS. Die Produktivprobe scheiterte
-zuletzt am Platz im tmpfs; T-132 ist offen. Feste Störungstexte gehen an ntfy.sh;
+prüft unter anderem Migrationen, Rollen, Datenbestand und RLS. Die Wochenprobe ist seit dem
+01.11.2026 grün (T-132, STATUS). Feste Störungstexte gehen an ntfy.sh;
 healthchecks.io erhält ein Lebenszeichen per HEAD ohne Nutzdatenrumpf. Verbindungsmetadaten
 fallen trotzdem an. Die technischen Prüfungen ersetzen keine Geräteabnahme durch den PO.
 
@@ -170,8 +175,6 @@ Klärfällen. Namen, E-Mails im Klartext, Kundeninhalte, Token und Anfragekörpe
 | Thema | Wirkung / nächster Schritt |
 |---|---|
 | T-016/B23: Löschung, Auskunft und Aufbewahrung | Kein allgemeiner Löschweg, keine Löschklassen; Einladungen und Historien bleiben. Weisungs-/Vertragsende- und Restore-Verfahren umsetzen. |
-| T-132: Platz für Sicherung/Restore, mit B12 | Letzte Wochenprobe gescheitert; wachsende Datenbank kann auch Sicherung betreffen. Messwerte, Lösung und erfolgreiche Wiederholungsprobe fehlen. |
-| T-055: Offline nach Restore | Eine nicht archivierte Freigabe kann fehlen; erhaltene Gerätebelege spielen nicht zuverlässig automatisch wieder ein. |
 | D-130/D-139: Supabase Pro und Passwortschutz | Schutz vor geleakten Passwörtern erst nach Pro und Aktivierung durch den PO; Dashboard-Stand nicht belegt. |
 | Dienstabhängige Container-Härtung | Insbesondere Datenbank und Caddy haben nicht alle Schutzmerkmale der API, siehe Tabelle. |
 | T-014: eigene Vorabumgebung | Lokale/CI-Prüfungen und Restore-Migrationsprobe bestehen; eine dauerhaft getrennte produktionsnahe Vorabumgebung ist nicht belegt. |

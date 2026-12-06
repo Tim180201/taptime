@@ -3,9 +3,10 @@
 **nach Art. 30 Abs. 2 DSGVO — als Auftragsverarbeiter**
 
 > **Entwurf des Technical Lead, keine Rechtsberatung.** Zur Prüfung durch einen Fachanwalt bestimmt.
-> **Stand 22.10.2026 · Systemstand: Migration 062, bis T-104c**
-> Beschrieben ist der gebaute Repository-Stand einschließlich der noch auszuliefernden Änderungen
-> für Deploy 8 und neuer App-Builds. Dies ist kein Nachweis des Produktionsstands.
+> **Stand 02.12.2026 · Systemstand: Migration 077, ausgeliefert als `a81de55` am 01.12.2026**
+> Am 02.12.2026 nachgezogen: neue Datenarten (Personalnummer, online oder vor Ort, Belege nach Restore),
+> Zahlen und Marke im Betreiber-Bereich, Wochenprobe (T-132) und Wiederaufnahme (T-055). Die übrigen Aussagen
+> tragen den am 22.10.2026 geprüften Stand.
 
 ## 1. Parteien und Zuständigkeit
 
@@ -31,17 +32,18 @@ zuordnen und Kontingente anzeigen; Daten für die Abrechnung durch den Verantwor
 
 | Datenart | Inhalt |
 |---|---|
-| Identität und Zugang | Anzeigename, im Anmelde-/Einladungsweg E-Mail, Anbieterkennung (`issuer`, `subject`), Benutzer- und Mitgliedschaftskennung, Rolle, Anlage und Entzug des Zugangs |
+| Identität und Zugang | Anzeigename, im Anmelde-/Einladungsweg E-Mail, Anbieterkennung (`issuer`, `subject`), Benutzer- und Mitgliedschaftskennung, Rolle, Anlage und Entzug des Zugangs; Personalnummer, wenn der Verantwortliche sie pflegt (068) |
 | Standorte und Ziele | Standorte mit Bezeichnung, Heimat-, Arbeits- und Verwaltungszuordnungen mit Verlauf; Kunden, Projekte und Allgemeine Arbeitszeit; Kartenkennung und zeitliche Kartenzuordnung |
 | Kunden des Verantwortlichen | Name/Bezeichnung, optionales Monatskontingent, Zuordnung zu Mitarbeitern samt Beginn, Ende und handelnder Person; Zeiten und Summen je Kunde und Person |
-| Arbeitszeit und Pause | Beginn, Ende, Pausenintervalle, Ziel, zugeordneter betrieblicher Standort und Herkunft (Karte, manuell, nachgetragen, Verwaltung, Sperrbildschirm) |
+| Arbeitszeit und Pause | Beginn, Ende, Pausenintervalle, Ziel, zugeordneter betrieblicher Standort, online oder vor Ort, wenn für den Betrieb eingeschaltet (072), und Herkunft (Karte, manuell, nachgetragen, Verwaltung, Sperrbildschirm) |
 | Änderungen und Freitext | Original und Revisionen, Stornierungen, Kommentare mit früheren Fassungen, Gründe, Urheber und Zeitpunkt; Namensänderungen mit altem und neuem Namen |
 | Prüfungen | Ungeklärte Erfassungen, Prüfgrund, Plausibilitätsbefunde, Entscheidung und gegebenenfalls daraus entstandene Zeitkorrektur |
 | Anmeldestand | Erste und letzte erfolgreiche Sitzungsabfrage je Mitgliedschaft; in der Zugangsverwaltung als Anmeldestand angezeigt, kein vollständiges Anmeldeprotokoll |
-| Offline-Belege | Installations- und Ereigniskennungen, Sequenz, Erfassungszeit, fortlaufende Geräteuhr und Bootbeleg, Freigaben, Übertragungs-, Archivierungs- und Quarantänestatus |
+| Offline-Belege | Installations- und Ereigniskennungen, Sequenz, Erfassungszeit, fortlaufende Geräteuhr und Bootbeleg, Freigaben, Übertragungs-, Archivierungs- und Quarantänestatus; nach einer Wiederherstellung erneut angebotene Belege (070) |
 | Archiv | Ehemalige Mitarbeiter sowie deaktivierte Kunden und Projekte mit ihrer erhaltenen Historie und ihren Zeiten |
 
-Eigene Zeiten können ohne Grund nachgetragen oder geändert werden. Ein Grund ist bei fremden
+Eigene Zeiten können im laufenden Monat ohne Grund nachgetragen, geändert oder gelöscht werden (D-163, D-172);
+die Verwaltung sieht diese Änderungen in der Liste „Selbst geändert“. Ein Grund ist bei fremden
 Zeiten für die Standortleitung Pflicht, beim Administrator freiwillig; Löschen bedeutet Stornieren
 und verlangt keinen Grund. Prüfentscheidungen haben eigene Begründungsregeln. Freiwillige
 Kommentare bleiben möglich. Ein korrigierter, nachgetragener oder in einer Prüfentscheidung
@@ -94,7 +96,8 @@ können die Vorhaltezeit verkürzen. Datenbank-Audits sind davon getrennt und ha
 Der getrennte Betreiber-Bereich dient dem Anlegen, Pausieren und Fortsetzen von Betrieben sowie
 der Paketverwaltung und Betriebsprüfung. Er liefert Betriebsname und -kennung, Status,
 Anlagezeit, Anzahlen je Rolle, laufender Zeiten, Karten, Zuordnungen und offener Einladungen,
-letzten Erfassungszeitpunkt sowie Paketgröße, aktive Zugänge und Monatshöchstwerte. Dazu kommen
+letzten Erfassungszeitpunkt sowie Paketgröße, aktive Zugänge, Monatshöchstwerte und die Zahl der Personen mit
+erfasster Zeit je Monat (D-170, 076). Der Betreiber setzt außerdem die Marke eines Betriebs (Farben, Logo; 073). Dazu kommen
 Betriebszustand, Datenbankgröße und Versionsangabe. Diese Aggregate sind keine Zusage von Anonymität,
 insbesondere bei kleinen Betrieben.
 
@@ -207,8 +210,8 @@ Datei mit Modus 0600; Schlüssel/Passphrase werden zusätzlich getrennt beim PO 
 den Inhalt auf dem Sicherungsspeicher, verspricht aber keinen Schutz bei vollständiger Übernahme
 des Servers samt Zugangsmitteln. Nach einer künftigen Löschung in der Produktdatenbank können
 Kopien in Sicherungen verbleiben; Fristen, Sperre der Nutzung und erneute Löschung nach einem
-Restore sind mit T-016 zu regeln. Die derzeit gescheiterte Wochenprobe wegen Platzmangels
-(T-132) und die Wiederanlaufgrenze bei verlorener Offline-Freigabe (T-055) bleiben offen.
+Restore sind mit T-016 zu regeln. Die Wochenprobe ist seit dem 01.11.2026 grün (T-132).
+Nach einer Wiederherstellung bietet die App erhaltene Belege erneut an (T-055, ausgeliefert 01.12.2026).
 
 ## 6. Maßnahmen und Pflege
 

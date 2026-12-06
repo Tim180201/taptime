@@ -4,6 +4,11 @@ Hierher gehören die nicht blockierenden Befunde aus Reviews und Tests (AGENTS 5
 Klammern, Einzelheiten in Git. Erledigte Zeilen werden entfernt, nicht durchgestrichen. Keine Seitengrenze, aber nichts
 als diese Liste. Einordnung in die Analyse-Pakete mit B16. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
 
+- **AVV-Entwurf, TL (P2):** Der Entwurf sagt die Löschung nach Vertragsende binnen 30 Tagen zu. Ein geprüftes Werkzeug dafür fehlt (T-016); auch von Hand angelegte Sicherungsstände müssen dann gelöscht werden. Vor der ersten Löschweisung bauen.
+- **Deploy 01.12., TL (P3):** `DEPLOY.md` nennt an drei Stellen `~/.ssh/taptime-deploy`. Die Datei heißt seit T-024 `taptime-deploy-new`. In der Inventur (T-157) korrigieren.
+- **T-146, Bericht (für T-157):** Ohne Protokoll sind nur Randvorgänge: jede einzelne An- und Abmeldung, die Anforderung einer Passwortrücksetzung, die Zustellung einer Einladung, das physische Beschreiben einer Karte, das Bestätigen eines Kontingenthinweises, jede Ausgabe eines Sperrbildschirm-Schlüssels, die natürliche Person hinter Betriebsvorgängen am Server. Beim Umbenennen eines Betriebs fehlen alter und neuer Name im Ereignis. DS-10 in `acceptance.yml` genauer fassen oder Lücken einplanen (PO).
+- **T-146, TL-Review (P3):** Zwei der vier DS-6-Tests laufen nur auf dem Mac (Kotlin-Compiler aus dem Gradle-Cache, macOS) und werden in der CI übersprungen. Für die Abnahme zählt die Aufzeichnung des PO.
+- **T-146, TL-Review (P3):** Der LK-9-Test hat eine Zeitgrenze von zwei Sekunden für 200 Buchungen (gemessen 0,1 bis 0,23 s). Wird er auf einem langsamen CI-Rechner rot, zuerst die Messung ansehen, nicht die Grenze heben.
 - **T-156, TL-Review (P3):** Beide Web-Oberflächen verlangen die neue Fassung mit den Nutzungszahlen. Gegen einen Server vor Migration 076 laden „Mitarbeiter“ (Administrator) und die Betreiber-Übersicht nicht. Betrifft nur ein Zurückrollen des Servers allein.
 - **T-156, Development (P2, lokaler Ablauf):** Die Upgrade-Proben ändern Rollen im ganzen Datenbank-Cluster. Sie dürfen nicht neben anderen Suiten auf demselben Cluster laufen (erster Lauf mit HTTP 503).
 - **T-154, TL-Review (P3):** Bei mehr als 50 offenen Wiederaufnahme-Fällen steht in der App „Die Serverauskunft zählt 8 weitere offene Fälle ohne Einzeldaten mit.“ Genau, aber schwer zu lesen; bei Gelegenheit vereinfachen.
