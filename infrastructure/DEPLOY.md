@@ -965,10 +965,11 @@ Laufzeit. Der Redirect muss auch nach einem Domainwechsel genau dem Eintrag bei 
 ohne Query oder Fragment. Der PO rotiert den Schlüssel und entfernt abgelöste Werte.
 
 **Einladung am Gerät prüfen.** Nach der freigegebenen Auslieferung einen Mitarbeiter an ein echtes
-Postfach einladen, die Mail am Handy öffnen und das Passwort setzen. Über „App laden“ zur App wechseln
-und anmelden. Die Mitgliedschaft muss ohne Code verfügbar sein. Ist die Einladung abgelaufen, kann die Verwaltung in
-der Personenansicht „Einladung erneut senden“ wählen. Zwischen zwei Versandversuchen müssen zehn Minuten
-liegen. Bei einem bereits angenommenen Konto nutzt die Person „Passwort vergessen“.
+Postfach einladen, die Mail am Handy öffnen und das Passwort setzen. „App laden“ antippen und die
+Bezugsseite prüfen. Fehlt für das Gerät ein Store-Link, steht dort „Die App erhalten Sie von Ihrer Verwaltung.“
+Anschließend die installierte App öffnen und anmelden. Die Mitgliedschaft muss ohne Code verfügbar sein.
+Ist die Einladung abgelaufen, kann die Verwaltung in der Personenansicht „Einladung erneut senden“ wählen.
+Zwischen zwei Versandversuchen müssen zehn Minuten liegen. Bei einem bereits angenommenen Konto nutzt die Person „Passwort vergessen“.
 
 **Wenn die Aufnahme unklar bleibt.** Nach einem Abbruch kann das Konto bereits bestehen und die Mail
 unterwegs sein. Die Aufnahme erneut versuchen. Bei `succeeded_existing_account` informiert der
