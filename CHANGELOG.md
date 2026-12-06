@@ -1,26 +1,38 @@
-# Changelog
+# Änderungen an Taptura
 
-All notable decisions and structural changes to TapTim.e are recorded here. Full architecture rationale lives in `ADO/01_Architecture/` and `ADO/99_Archive/00_Core/Decision_Log.md`; this file is a chronological summary, not a replacement for either.
+## Unveröffentlicht
 
-## Unreleased
+### Geändert
 
-No application code exists yet. EP-007 (Product Architecture Foundation) is closed; EP-008 (Developer Implementation Manual) is in progress; Development Sprint 001 (first implementation) is ready to begin pending Technical Lead / Human Architect direction.
+- Die Anleitung für Entwickler führt vom frischen Klon bis zur lokal gestarteten Weboberfläche.
+- Beim Ändern einer eigenen Zeit lässt sich ein ausgewählter Kunde oder ein Projekt durch erneutes Antippen abwählen. ([#16](https://github.com/Tim180201/taptime/pull/16))
+- Beim Tippen eines Datums bleibt das Grundfeld in der App stabil, bis wieder ein gültiges Datum vorliegt. ([#16](https://github.com/Tim180201/taptime/pull/16))
+- Fehlt beim Löschen einer Zeit der Grund, fordert die App zur Auswahl eines Grunds auf. ([#16](https://github.com/Tim180201/taptime/pull/16))
+- Bei mehr als 50 offenen Wiederaufnahmefällen nennt die App die Anzahl der weiteren Fälle. ([#16](https://github.com/Tim180201/taptime/pull/16))
+- Das Betriebslogo steht im App-Kopf linksbündig und erhält seine Breite aus dem Seitenverhältnis. ([#16](https://github.com/Tim180201/taptime/pull/16))
 
-### Added
-- EP-001 Product Vision and Product Principles (Approved).
-- ADR-0001 through ADR-0007: repository strategy, NFC assignment model, v1 scope, offline-first, event-driven engine, domain-first architecture, technology platform baseline (Approved).
-- Feature Blueprint Standard, Development Task Profile, Engineering Operating Model, Agent Registry (EP-002-EP-005).
-- EP-006 Agent Operations Framework and official startup sequence (`ADO/99_Archive/README.md`).
-- EP-007: TTAP-001 extension, FB-001 (NFC Scan Creates Work Event), TS-001, EP-007 Development Tasks (DT-001-DT-010) — first Feature Blueprint/Technical Specification pair, all Approved.
-- EP-008 Developer Implementation Manual, Chapters 00-03 (Draft).
-- Repository Health Sprint 001 and Repository Maintenance Sprint 002: closed known status/traceability inconsistencies ahead of implementation.
-- Repository scaffolding: `.gitignore`, `CODEOWNERS`, `CONTRIBUTING.md`, PR template.
+## 01.12.2026 · `a81de55`
 
-### Changed
-- Consolidated the Feature Blueprint Standard into one Review Ready document (superseded the part-based working draft).
-- Superseded the pre-EP-006/EP-007 `AI Technical Lead Charter` and an earlier strategic review with `ADO/99_Archive/README.md`, EOM-001 and AGR-001. Note: on this branch's history, `ADO/99_Archive/` currently contains no files (only `.gitkeep`) — the superseded documents were archived on a separate branch (`architecture/ep-002-feature-blueprint-standard` and variants) and have not been carried into `main`. See Repository Maintenance Sprint 002 for this finding.
+Der Stand umfasst Server und Web. Die genannten App-Funktionen setzen die zugehörigen neuen Builds voraus.
 
-### Resolved
-- ADR-0007 (Technology Platform Baseline): Approved (previously tracked here as "Not Decided").
+### Hinzugefügt
 
-2026-08-22 — Prozess-Reset, siehe ADO/DECISIONS.md.
+- Nach einer Wiederherstellung eröffnet der Server einen Vorgang, um erhaltene Belege wieder aufzunehmen.
+- Der Server nimmt Belege vom Gerät entgegen und ordnet sie der Wiederaufnahme zur Prüfung zu.
+- Unter „Zeiten prüfen“ kann die Leitung Wiederaufnahmefälle abschließen. Offene Fälle sperren neue Buchungen der betroffenen Person.
+- Die aktualisierte App bietet erhaltene Belege in Gerätefolge erneut an und löscht sie erst nach bestätigter Archivierung.
+- Betriebe können Zeiten nach „Online“ und „Vor Ort“ unterscheiden, berichtigen und getrennt im Export ausweisen. Eine Karte zählt als „Vor Ort“.
+- Bei aktivierter Unterscheidung bietet die App beide Startarten an und fragt die Angabe auch beim Nachtragen ab. ([#8](https://github.com/Tim180201/taptime/pull/8))
+- Der Betreiber kann Logo und Farben je Betrieb für die helle und dunkle Webansicht festlegen. ([#9](https://github.com/Tim180201/taptime/pull/9))
+- Die App zeigt die Betriebsmarke nach der Anmeldung auch ohne Netz. Das Web lädt sie zusammen mit den ersten Daten. ([#10](https://github.com/Tim180201/taptime/pull/10))
+- Alle Rollen können eigene abgeschlossene Zeiten im laufenden Monat ohne Grund ändern, löschen und nachtragen. Im Web sieht die Leitung die Liste „Selbst geändert“. ([#11](https://github.com/Tim180201/taptime/pull/11))
+- Auch die App bietet diese Bearbeitung eigener Zeiten an. Administratoren können ältere eigene Zeiten unter „Mitarbeiter“ mit Grund ändern. ([#12](https://github.com/Tim180201/taptime/pull/12))
+- Die App zeigt den Hinweis zur Wiederherstellung, bis der Fall im Web abgeschlossen ist. ([#13](https://github.com/Tim180201/taptime/pull/13))
+- Betreiber und Betriebsadministratoren sehen, wie viele Personen je Monat Zeit erfasst haben, sowie den Durchschnitt über drei abgeschlossene Monate. ([#14](https://github.com/Tim180201/taptime/pull/14))
+
+### Geändert
+
+- Die Nutzungsanzeige wertet nur die Monate aus, die sie darstellt. ([#15](https://github.com/Tim180201/taptime/pull/15))
+- Nach einer neuen Basissicherung prüft die Archivierung die vorhandenen Sicherungen schneller.
+
+Ältere Auslieferungen sind in der Git-Historie und im [Entscheidungsprotokoll](ADO/DECISIONS.md) nachvollziehbar.

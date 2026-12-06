@@ -1,22 +1,15 @@
-## Summary
+## Aufgabe
 
-<!-- What does this change do, in one or two sentences? -->
+Welcher Auftrag liegt dieser Änderung zugrunde?
 
-## Traceability
+## Änderung
 
-- Feature Blueprint / ADR: <!-- e.g. ADO/01_Architecture/ADR/ADR-000X-....md -->
-- Related Decision Log entry: <!-- ID from ADO/00_Core/Decision_Log.md, if applicable -->
+Welche Dateien ändern sich und was bewirkt die Änderung?
 
-Per `Feature_Blueprint_Standard.md`, every implementation task must trace back to an approved Feature Blueprint or ADR. A PR without this link should not be merged.
+## Nachweise
 
-## Checklist
+Welche Prüfungen liefen mit welchem Ergebnis? Welche wurden aus welchem Grund ausgelassen?
 
-- [ ] Follows the approved Blueprint/ADR scope (no undocumented scope expansion)
-- [ ] Tests added or updated for the changed behavior
-- [ ] `ADO/00_Core/Decision_Log.md` updated if this introduces a new decision
-- [ ] `ADO/00_Core/Risk_Register.md` updated if this closes or introduces a risk
-- [ ] No secrets, service account files, or `.env` values committed
+## Grenzen
 
-## Evidence
-
-<!-- Screenshots, test output, device test results, or a link to the relevant ADO/05_Evidence entry -->
+Welche Risiken oder Fragen bleiben offen? Welcher Schritt folgt?
