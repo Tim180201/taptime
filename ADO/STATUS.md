@@ -1,22 +1,22 @@
 # TapTim.e — Status
 
-**Stand 02.12.2026.** Höchstens eine Seite, überschreiben statt anhängen (AGENTS 6). Frühere Fassung mit allen
+**Stand 06.12.2026.** Höchstens eine Seite, überschreiben statt anhängen (AGENTS 6). Frühere Fassung mit allen
 Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Jetzt
 
 - **Produktion:** `a81de55` seit dem gemeinsamen Deploy am 01.12. (Migrationen bis 077, vorher `05bcf51`). Die
   Mindest-Builds sind unverändert, die bisherigen Apps arbeiten weiter. Der Server läuft mit Ubuntu 24.04.
-- **Sicherung:** Aufräumen täglich `ok` (09.11.: 53 Basen, 2 Marker). WAL wächst weiter bis zur ältesten
+- **Sicherung:** Aufräumen täglich `ok` (06.12.: 55 Basen, 4 Marker). WAL wächst weiter bis zur ältesten
   aufbewahrten Basis, das ist gewollt. Die Wochenprobe ist grün, seit dem 01.11. kommt keine Morgenmeldung mehr.
-  Am 09.11. um 13:48 UTC kam ein Fehlalarm „WAL-Segment wartet seit 2 min“ ohne Datenverlust; der Status war danach
-  wieder `ok` (T-144).
+  T-144 wirkt: Der Durchlauf nach einer neuen Basis dauert 6 s statt 59 s (gemessen 06.12.), kein Alarm seit dem
+  Deploy. Der erste Durchlauf mit Upload nach einer neuen Basis ist noch nicht gemessen (BEKANNTE).
 - **Apps:** iPhone aus `62266b4` (Build 14, iOS 26.5), Android aus `5ba70b8`. Geräteprüfung PO 10.11. bestanden:
   Initialen auf dem Sperrbildschirm; iPhone-Knöpfe wirken nach Face ID, auch bei geschlossener App (D-161); „Meine
   Zeiten“ am iPhone sofort, am Android 0,85–1,5 s. Lokales Schema 8: keine ältere App darüber installieren.
-- **Aufgabe:** Kein Auftrag an Development offen (TASK). Ausgeliefert sind T-144, T-055a bis d, T-148a/b, T-149a/b,
-  T-147a/b, T-154, T-156 und die Migration 077 aus T-146 (`a81de55`, Pull Request #15). Die Apps brauchen dafür
-  neue Builds (lokales Schema 11). T-150 bis T-152 und T-123b warten auf die Antworten von frogs.
+- **Aufgabe:** T-158, Kleinigkeiten in der App vor dem Build (D-179, Brief in TASK). Ausgeliefert sind T-144, T-055a
+  bis d, T-148a/b, T-149a/b, T-147a/b, T-154, T-156 und die Migration 077 aus T-146 (`a81de55`). Die Apps brauchen
+  dafür neue Builds (lokales Schema 11); der PO baut sie nach T-158. T-150 bis T-152 und T-123b warten auf frogs.
 - **Ablauf:** Seit dem 30.11. läuft jede Umsetzung über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #15 mit
   grüner CI auf `main`. Ein CI-Lauf verbraucht 49 Minuten Kontingent. Der TL prüft nach Risiko und baut die CI nur
   noch vor einem Deploy ganz nach (D-171). Der technische Schutz von `main` folgt mit T-155.
@@ -28,7 +28,7 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Weg zum Pilot
 
-App-Builds aus `a81de55` und Geräteabnahme, danach die Mindest-Builds anheben (DEPLOY.md) → Inventur (T-157) →
+T-158 → App-Builds und Geräteabnahme, danach die Mindest-Builds anheben (DEPLOY.md) → Inventur (T-157) →
 T-150 (strenge Zuordnung) → T-151 (Gruppenstunden, Entwurf zuerst) → T-152 (Monatsabschluss) → T-123b (Lohnformat)
 → Pilot (D-152). Ziel des TL: 1. März 2027. Vorschlag an den PO vom 02.12., noch nicht entschieden: Stufe 1 im
 Januar mit einem Standort, alle Standorte zum 1. Februar.
@@ -46,7 +46,6 @@ Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen 
   sobald das Zertifikat erneuert ist. Mit der Bestätigung: Supabase Pro (D-130) und D-U-N-S.
 - **AVV mit frogs:** Entwurf liegt vor (D-178, `ADO/06_Recht/AVV_Vertrag_Entwurf.md`). Platzhalter füllen (Anschrift
   und Kontakt, T-134), an frogs schicken. Vorher die AVV mit Hetzner, Supabase und Brevo abschließen (D-006).
-- **Deploy 01.12.:** Belege und die Messung zu T-144 nach dem Deploy sichern (`status-nach-deploy.log`).
 - **Haftpflicht:** Angebot einholen (Recherche TL 30.11.). Vorher schriftlich bestätigen lassen: SaaS als
   Auftragsverarbeiter mit Daten Minderjähriger, Art. 82 DSGVO und AVV, Inhalt des Cyber-Bausteins.
 - **Abnahme:** Testnamen aus `.t146-review/zuordnung.yml` in `acceptance.yml` übernehmen; LK-10, DS-5, DS-10 fassen.

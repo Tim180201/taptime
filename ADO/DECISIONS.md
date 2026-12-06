@@ -2295,3 +2295,11 @@ ist `ADO/06_Recht/AVV_Vertrag_Entwurf.md`; dieselbe Fassung liegt als Dokument z
 **Warum:** Den amtlichen Text muss der Kunde kaum verhandeln, und er deckt Art. 28 DSGVO vollständig ab. Der TL ist
 kein Anwalt; die anwaltliche Prüfung bleibt Empfehlung und ist für den Pilot keine Voraussetzung (D-116). Offen
 bleiben das Löschwerkzeug (T-016) und die Drittlandfrage beim Anmeldedienst (D-006).
+
+## D-179 · Kleinigkeiten der App kommen vor den neuen App-Builds · 06.12.2026 · Tim (PO)
+Vor den App-Builds zum Deploy vom 01.12. setzt Development fünf kleine Befunde der App um (T-158): gewähltes Ziel
+wieder abwählen, Grundfeld ohne Flackern, Text beim Löschen, Hinweis bei mehr als 50 offenen Fällen, Logo im Kopf
+nach Seitenverhältnis. Dazu kommt der richtige Schlüsselname in `DEPLOY.md`. Die Auswahl hat der TL getroffen: nur
+App, nur Anzeige und Texte, kein Server. Builds und Geräteabnahme folgen danach einmal für alles.
+**Warum:** Development hat bis zu den Antworten von frogs keinen Auftrag. Ein eigener Build nur für diese Punkte
+würde später eine zweite Geräteabnahme kosten. Preis: Die Builds kommen etwa einen halben Tag später.
