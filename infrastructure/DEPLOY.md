@@ -951,7 +951,28 @@ sichern; keine Geheimnisse in Chat, Fotos, Befehlsargumente oder Deploy-Protokol
 
 ## Supabase-Einladungen und Wiederherstellung (T-094, T-094b)
 
-Vor der separat freigegebenen Auslieferung prüft der Product Owner: Selbstregistrierung aus, E-Mail-Bestätigung an, „Email OTP Expiration“ **3600 s**. Site URL `https://admin.tb-infra.de` ohne abschließenden Schrägstrich; Einladungs-Redirect `https://admin.tb-infra.de/willkommen`, ohne Wildcard. App und Web setzen Passwörter über dieselbe Site URL; keine Recovery-App-Schemata. Der PO legt diese Einstellungen und die Redirect-Liste an, pflegt sie bei Domain-/Projektwechsel und entfernt obsolete Einträge nach Ablösung. Deutsche Vorlage und vollständiger Ablauf: `docs/T-047-Inbetriebnahme.md`, `docs/T-047-Einladungsvorlage.md`.
+Vor der separat freigegebenen Auslieferung prüft der Product Owner: Selbstregistrierung aus, E-Mail-Bestätigung an, „Email OTP Expiration“ **3600 s**. Site URL `https://admin.tb-infra.de` ohne abschließenden Schrägstrich; Einladungs-Redirect `https://admin.tb-infra.de/willkommen`, ohne Wildcard. App und Web setzen Passwörter über dieselbe Site URL; keine Recovery-App-Schemata. Der PO legt diese Einstellungen und die Redirect-Liste an, pflegt sie bei Domain-/Projektwechsel und entfernt obsolete Einträge nach Ablösung. Betreff und HTML für neue Zugänge stehen in der [Einladungsvorlage](../docs/mail/Einladung.md).
+
+**Versand und Einladung einrichten.** Der PO prüft Absenderdomain, DNS, Link-Tracking und Versandgrenze nach
+der [SMTP-Anleitung](SMTP.md). Unter Authentication → Email Templates → Invite user übernimmt er Betreff und
+HTML mit allen Platzhaltern.
+
+**Backend anbinden.** Der PO hinterlegt `SUPABASE_SERVICE_ROLE_KEY` ausschließlich in der root-eigenen Datei
+`/opt/taptime/.env` mit Modus `0600`. Der Schlüssel gehört weder in Bauargumente noch in Befehlsargumente,
+Protokolle oder Bildschirmfotos. In derselben Datei setzt er
+`TAPTIME_EMPLOYEE_INVITATION_REDIRECT_URL=https://admin.tb-infra.de/willkommen`. Compose liest die Werte zur
+Laufzeit. Der Redirect muss auch nach einem Domainwechsel genau dem Eintrag bei Supabase entsprechen,
+ohne Query oder Fragment. Der PO rotiert den Schlüssel und entfernt abgelöste Werte.
+
+**Einladung am Gerät prüfen.** Nach der freigegebenen Auslieferung einen Mitarbeiter an ein echtes
+Postfach einladen, die Mail am Handy öffnen und das Passwort setzen. Über „App laden“ zur App wechseln
+und anmelden. Die Mitgliedschaft muss ohne Code verfügbar sein.
+
+**Wenn die Aufnahme unklar bleibt.** Nach einem Abbruch kann das Konto bereits bestehen und die Mail
+unterwegs sein. Die Aufnahme erneut versuchen. Bei `succeeded_existing_account` informiert der
+Administrator die Person über Anmeldung oder „Passwort vergessen“. Bleibt die Bindung unklar, klärt der
+Betreiber den Fall mit dem TL anhand der Korrelations- oder Konto-ID. Für den Zugriff auf Produktionsdaten
+ist eine eigene Freigabe nötig. Bestehende Konten dabei weder löschen noch neu zuordnen.
 
 **T-119 / D-139, vor den ersten echten Konten, zusammen mit T-024:** Der Product Owner
 setzt im Supabase-Dashboard unter Authentication → Sign In / Providers → Email die
@@ -974,7 +995,7 @@ an Supabase; im Pilot gibt es kein CAPTCHA. Vor der Ausweitung bewerten PO und T
 erneut. Diese Dashboard-Schritte sind keine automatischen Schritte des Deploys.
 
 **Erst nach dem erfolgreichen Deploy von T-094b:** Der Product Owner setzt Betreff und HTML aus
-`docs/T-094b-Ruecksetzvorlage.md` unter Authentication → Email Templates → Reset Password ein.
+der [Rücksetzvorlage](../docs/mail/Passwort_zuruecksetzen.md) unter Authentication → Email Templates → Reset Password ein.
 Der Link führt direkt zu `/passwort-neu`, mit `token_hash` und `type=recovery` im Anker; die Seite
 prüft den Link erst beim Absenden des neuen Passworts. Site URL ohne abschließenden Schrägstrich
 prüfen, **Redirect-Liste unverändert lassen**. Der PO pflegt die Vorlage bei Änderungen und entfernt

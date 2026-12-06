@@ -6,7 +6,7 @@ const root=resolve(import.meta.dirname,'../../..');
 const files=(dir:string):string[]=>readdirSync(dir,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?files(join(dir,entry.name)):/\.(tsx?|html)$/.test(entry.name)?[join(dir,entry.name)]:[]);
 it('D-124 to D-127: no retired terms in application strings or accessibility labels',()=>{
  const paths=['apps/mobile/src','apps/admin-web/src','apps/operator-web/src'].flatMap(dir=>files(join(root,dir)));
- paths.push(...['apps/mobile/app.json','apps/landing-web/index.html','apps/landing-web/tag.html','docs/T-047-Einladungsvorlage.md','docs/T-094b-Ruecksetzvorlage.md'].map(p=>join(root,p)));
+ paths.push(...['apps/mobile/app.json','apps/landing-web/index.html','apps/landing-web/tag.html','docs/mail/Einladung.md','docs/mail/Passwort_zuruecksetzen.md'].map(p=>join(root,p)));
  const failures:string[]=[];
  const retired=/Bitte die Verwaltung, (?:die Erfassung|den Scan) zu prüfen|wird von deiner Verwaltung geprüft|Die Verwaltung prüft (?:deine|diese) Erfassung|noch eine Prüfung offen|Heimatstandort|Erfassungsart|Korrekturstand|Herkunft|Beschäftigt\w*|Abgleich|Prüfungen|Prüfung erforderlich|NFC-Tags?|\bTags\b/u;
  for(const path of paths){

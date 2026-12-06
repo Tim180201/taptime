@@ -37,7 +37,7 @@ Grundlage: [Expo Build-Profile](https://docs.expo.dev/build/eas-json/) und
 Vor einem separat freigegebenen Store-Bau: finalen Namen, Konten, Signierung, Datenschutz-/Support-
 und Impressumsadressen, Apple-unlisted-Antrag, DSA-Angaben und Demo-Zugang durch den PO klären.
 Mit der Play-App-Signatur folgt deren Fingerabdruck in `assetlinks.json` als eigener Schritt.
-Nach dem nächsten Deploy überträgt der PO die Einladungsvorlage aus `docs/T-047-Einladungsvorlage.md`.
+Der PO übernimmt die [Einladungsvorlage](../mail/Einladung.md) in die E-Mail-Einstellungen.
 
 ## Bestandteile
 

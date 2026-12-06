@@ -1,6 +1,2 @@
-# Code Owners
-#
-# Every change requires review from the Human Architect until the team grows
-# beyond a single owner. Update this file when that changes.
-
+# Route review requests to the repository owner.
 * @Tim180201

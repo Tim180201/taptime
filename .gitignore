@@ -8,14 +8,14 @@ Thumbs.db
 *.swp
 *.bak
 
-# Node (once Sprint 2 introduces a JS/TS stack)
+# Node
 node_modules/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# Expo / React Native (anticipated per Tech_Stack.md reference stack)
+# Expo / React Native
 .expo/
 dist/
 build/
@@ -33,7 +33,6 @@ service-account.json
 
 # Logs
 *.log
-firebase-debug.log
 
 # Archives
 *.zip
@@ -41,9 +40,10 @@ firebase-debug.log
 # Local tooling
 .claude/
 
-# Abnahme-Dossier (lokale Ausgaben des Werkzeugs)
+# Local acceptance and review output
 .dossier/
+.t[0-9]*-review/
 
-# Lokale Claude-Ausgaben
+# Local tool output
 Claude outputs/
 junit*.xml
