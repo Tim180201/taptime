@@ -157,7 +157,8 @@ Was nicht mehr gilt, wird gelöscht. Git ist die Historie; das frühere Archiv l
   2. **Pull Request** gegen `main`, sobald die eigenen Prüfungen und, wo Abschnitt 4 es
      verlangt, das unabhängige Review bestanden sind. Sein Text ist der Abschlussbericht
      (Abschnitt 8), ohne Namen, Geheimnisse und Inhalte aus Prüfordnern. Die CI läuft auf dem
-     Pull Request.
+     Pull Request. Jeder Pull Request ergänzt eine Zeile in `CHANGELOG.md` unter
+     „Unveröffentlicht“, aus Nutzersicht und ohne Aufgaben-Kennung (D-180).
   3. **Meldung an den Technical Lead:** Zweig, Commit-SHA, Nummer des Pull Requests sowie
      Lauf-ID und Ergebnis der CI für genau diesen Commit. Die Ausgabe von `gh pr checks` zu
      diesem Commit liegt im Review-Ordner. Der Technical Lead holt den Zweig selbst und prüft

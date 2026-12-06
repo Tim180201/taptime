@@ -1,74 +1,69 @@
 # Aktuelle Aufgabe
 
-> **Stand 06.12.2026:** Produktion läuft seit dem 01.12. auf `a81de55`. T-158 ist auf `main` (`2ffcd34`); der PO baut
-> daraus die Apps. Daneben beginnt die Inventur (D-180). Diese Aufgabe ist ihr erster Schritt.
+> **Stand 06.12.2026:** Produktion läuft seit dem 01.12. auf `a81de55`. Der Name bleibt Taptura, das Produkt zieht
+> auf `taptura.de` um (D-182). Diese Aufgabe ist Stufe 1: Die neuen Adressen kommen dazu, nichts Altes ändert sich.
 
-## T-157a · Einstieg: README, Mitarbeit, Änderungsliste und Reste (D-180)
+## T-159a · Neue Adressen zusätzlich bedienen (D-182, Stufe 1)
 
-**Für:** Development (Astra, Extra High) · **Risiko:** niedrig. Nur Dokumente und Ordnung im Hauptordner, kein
-Produktcode, kein Verhalten · **Zeitbox:** eine Sitzung. Reißt sie, entfällt zuerst Punkt 7 und wird gemeldet.
+**Für:** Development (Astra, Extra High) · **Risiko:** mittel. Auslieferungsweg aller Web-Adressen; kein
+Datenmodell, keine Anmeldung, kein App-Code · **Zeitbox:** eine Sitzung. Reißt sie: melden, nichts weglassen.
 
-**Grundlage:** Prüfbericht von Development vom 06.12. (A-001, A-002, A-003, A-023, A-026 bis A-030) und Prüfung des
-TL. Die Einstiegsdokumente stammen aus der Zeit vor dem ersten Code und widersprechen dem Stand.
-**Maßstab:** Ein fremder Entwickler versteht nach README und CONTRIBUTING, was das Projekt ist, wie es aufgebaut ist,
-wie er es startet und wie hier gearbeitet wird. Jede Aussage stimmt mit dem Stand überein.
+**Ziel:** Nach dem nächsten Deploy antwortet der Server unter `api.taptura.de`, `portal.taptura.de` und `taptura.de`
+genauso wie heute unter `api.tb-infra.de`, `admin.tb-infra.de` und `tb-infra.de`. Die bisherigen Adressen verhalten
+sich unverändert. Noch zeigt nichts auf die neuen Adressen; das folgt mit T-159b.
 
 ### Umfang
 
-1. **`README.md` neu, auf Deutsch, höchstens 150 Zeilen.** In dieser Reihenfolge: was das Produkt ist (Name aus
-   `shared/product.json`, technischer Name `taptime`); Bestandteile als Tabelle (jeder Ordner der obersten Ebene, jede
-   App und jedes Paket mit einem Satz); Voraussetzungen (Node wie in der CI, PostgreSQL für die Server-Tests); erste
-   Schritte mit Befehlen (installieren, Pakete bauen, Typecheck, Tests ohne Datenbank, Tests mit Datenbank an einem
-   Workspace, Web lokal starten, Verweis auf `apps/mobile/README.md`); wo was steht (Architektur, Entscheidungen,
-   Stand, Betrieb). Keine Statuszeile, die veraltet. Der Abschnitt „Reference Projects“ entfällt.
-2. **`CONTRIBUTING.md` neu:** der Ablauf nach AGENTS 7 in Kurzform und die Regeln 1 bis 6 aus D-180. Verbindlich
-   bleibt `AGENTS.md`; nichts wird abweichend wiederholt. Kein Dokument verweist mehr auf `ADO/99_Archive` (D-181).
-3. **`CHANGELOG.md` neu** nach „Keep a Changelog“, auf Deutsch. „Unveröffentlicht“: die fünf Punkte aus #16. Dann
-   „01.12.2026 · `a81de55`“ mit je einer Zeile aus Nutzersicht für das, was dieser Deploy brachte (laut STATUS: T-144,
-   T-055a bis d, T-148a/b, T-149a/b, T-147a/b, T-154, T-156, Migration 077; Inhalt aus den Zeilen in `ADO/PLAN.md`).
-   Die Zeilen nennen keine Aufgaben-Kennung, aber den Pull Request, wo es einen gibt. Ältere Auslieferungen: ein
-   Satz mit Verweis auf Git und `ADO/DECISIONS.md`. Nichts aufschreiben, was nicht belegt ist.
-4. **`.github/pull_request_template.md` neu** (Aufgabe, Änderung, Nachweise, Grenzen) und der Kommentar in
-   `CODEOWNERS` ohne „Human Architect“. Die Regel `* @Tim180201` bleibt.
-5. **`.gitignore`:** überholte Kommentare und die Zeile `firebase-debug.log` entfernen, `.t[0-9]*-review/` ergänzen.
-   Kein anderes Muster entfällt. `.easignore` und `.dockerignore` bleiben unverändert.
-6. **Tote Verweise:** `package.json` (Beschreibung) und beide Dateien unter `.codex/agents/` verweisen auf
-   `ADO/README.md` und einen „Adaptive Verification Standard“; beides gibt es nicht. `name` und `sandbox_mode`
-   bleiben. Die Anweisungen nennen künftig nur Rolle, Grenzen (Reviewer: unabhängig und nur lesend) und die
-   Lesereihenfolge (`AGENTS.md`, `ADO/STATUS.md`, `ADO/ARCHITECTURE.md`, `ADO/TASK.md`). Sie wiederholen keine Regel
-   aus `AGENTS.md`. Der Satz zu `research/` bleibt.
-7. **`docs/`:** `docs/README.md` neu (was hier liegt). Umbenennen: `T-047-Einladungsvorlage.md` in
-   `mail/Einladung.md`, `T-094b-Ruecksetzvorlage.md` in `mail/Passwort_zuruecksetzen.md`; alle Verweise nachziehen
-   (`DEPLOY.md`, `docs/store/README.md`, zwei Tests in `apps/admin-web/tests`: dort nur der Pfad).
-   `T-047-Inbetriebnahme.md`: jeden noch gültigen Schritt in `infrastructure/SMTP.md` oder `DEPLOY.md` nachweisen
-   oder dort ergänzen, dann löschen. `T-047-Verifikation.md` löschen (Protokoll vom 17.09., bleibt in Git).
-8. **Reste:** die sechs `.gitkeep` außerhalb von `ADO/` löschen. Die bestehenden Root-Skripte bleiben unverändert
-   (die CI nutzt sie); README sagt, was sie abdecken. Neu erlaubt: `typecheck:all` über alle Workspaces.
+1. **`infrastructure/caddy/Caddyfile`:** Der Block der API bedient zusätzlich `api.taptura.de`, der Block der
+   Verwaltung zusätzlich `portal.taptura.de`, der Block der Startseite zusätzlich `taptura.de`. `www.taptura.de`
+   leitet wie `www.tb-infra.de` auf seine Hauptadresse um. HTTP leitet je Adresse auf HTTPS derselben Adresse um.
+   Inhalt der Blöcke, Header, Content-Security-Policy, Pfade und Reihenfolge bleiben gleich.
+2. **Betreiber-Bereich:** Der Block `betreiber.tb-infra.de` bleibt Zeichen für Zeichen unverändert. Die
+   Betreiber-Pfade antworten auf den neuen Adressen mit 404 wie auf den bisherigen. Es gibt keine Betreiber-Adresse
+   unter `taptura.de`.
+3. **Keine Weiterleitung** von einer bisherigen auf eine neue Adresse oder umgekehrt.
+4. **Tests:** Alle Tests und Hilfen, die die Adresszeilen der Caddy-Datei lesen (`infrastructure/caddy/tests`,
+   `infrastructure/tests`, `apps/admin-web/tests/PasswordResetCaddy.test.ts`, `scripts/browser/harness.mjs`), werden
+   angepasst und erweitert: Jede Antwort, die ein Test heute für eine bisherige Adresse prüft, wird auch für die
+   neue geprüft (Status, Sicherheits-Header, Content-Security-Policy, Inhalt, Passwortschutz der Startseite, `/tag`,
+   `/app`, `assetlinks.json`). Dazu: `www.taptura.de` leitet mit 301 auf `https://taptura.de` samt Pfad um; HTTP
+   leitet auf dieselbe Adresse um; eine unbekannte Adresse verhält sich wie heute.
+5. **Unverändert bleiben** `infrastructure/deploy`, Überwachung und Betriebswerkzeuge. Sie prüfen weiter die
+   bisherigen Adressen, damit ein Fehler der neuen Adressen diesen Deploy nicht zurückrollt. Prüft eines davon den
+   Wortlaut der Caddy-Datei, wird nur diese Prüfung angepasst und im Bericht genannt.
+6. **`infrastructure/DEPLOY.md`:** neuer Abschnitt „Umzug auf taptura.de, Stufe 1“ mit den Schritten des PO. Vor dem
+   Deploy: vier DNS-A-Einträge (`taptura.de`, `www`, `portal`, `api`) auf den Produktionsserver, kein AAAA ohne
+   eingerichtetes IPv6, Prüfung der Auflösung. Nach dem Deploy: drei Abrufe vom Mac mit erwarteter Antwort
+   (`/health`, zweimal `/version.txt`) und die Startseite mit Passwort. Hinweise: Caddy holt die Zertifikate beim
+   Start selbst und versucht es bei fehlendem DNS erneut; die bisherigen Adressen berührt das nicht; künftige
+   Unteradressen von `taptura.de` müssen HTTPS können (HSTS mit `includeSubDomains`).
+7. **`CHANGELOG.md`:** eine Zeile unter „Unveröffentlicht“. Dabei die Zeile zu mehr als 50 Wiederaufnahmefällen
+   berichtigen: Die App nennt, für wie viele offene Fälle der Server keine Details liefert (Nachzug aus T-157a).
 
 ### Tests und Nachweis
 
-- **Frischer Klon:** Jeder Befehl aus README läuft in einem frischen Klon des Zweigs außerhalb des Hauptordners
-  (`npm ci` dort ist erlaubt); Ausgabe in `.t157a-review/readme-befehle.log`. Was nicht läuft, steht nicht in README.
-- **Verweise:** Liste aller Pfade und Links aus den geänderten Dokumenten mit dem Beleg, dass jedes Ziel existiert.
-- **`.gitignore`:** Die Listen der ignorierten und der unversionierten Dateien im Hauptordner sind vorher und
-  nachher gleich (`git status --short --ignored`).
-- **Kein Testname ändert sich, kein Test entfällt.** Volle CI auf dem Pull Request, unabhängiges Review (AGENTS 4),
-  die Ausgabe von `gh pr checks` in `.t157a-review/`. **Bericht:** `.t157a-review/bericht.md` nach AGENTS 8, mit
-  Quelle zu jeder Entscheidung.
+- **Gleichheit:** Für jede bisherige Adresse und eine feste Liste von Pfaden (im Bericht) sind Status, Header und
+  Inhalt mit der Caddy-Datei von `main` und mit der neuen gleich. Der Vergleich liegt in `.t159a-review/`.
+- **Schwächungsproben** nach AGENTS 4 aus dem Diff, mindestens: Eine neue Adresse fehlt in einem Block; `www` leitet
+  auf die falsche Adresse; ein Betreiber-Pfad ist auf einer neuen Adresse erreichbar; HTTP leitet auf eine andere
+  Adresse.
+- **Kein Testname entfällt.** Volle CI auf dem Pull Request, unabhängiges Review (AGENTS 4), die Ausgabe von
+  `gh pr checks` in `.t159a-review/`. **Bericht:** `.t159a-review/bericht.md` nach AGENTS 8, mit Quelle zu jeder
+  Entscheidung.
 
 ### Ablauf (AGENTS 7)
 
-Zweig `task/t157a` vom aktuellen `main`, Commits dort, Pull Request gegen `main`. Die Meldung an den TL nennt Zweig,
+Zweig `task/t159a` vom aktuellen `main`, Commits dort, Pull Request gegen `main`. Die Meldung an den TL nennt Zweig,
 Commit-SHA, Pull Request und den CI-Lauf zu genau diesem Commit. Kein Merge vor `APPROVED`.
 
 ### Grenzen
 
+- Nicht in dieser Stufe (das ist T-159b): App (`eas.json`, `tagHosts.json`), `shared/product.json`, Mailvorlagen,
+  Supabase, die Standardadressen in Deploy und Überwachung, die Android-Kennung, Inhalte der Startseite.
 - Keine Datei unter `apps/*/src`, `packages/*/src` oder `shared/`, keine Migration, keine Änderung an einem
-  Workflow, kein Lockfile, keine neue Abhängigkeit, nichts unter `ADO/`. In `infrastructure/` nur die Verweise und
-  Schritte aus Punkt 7.
-- Keine Kundennamen, keine Server-Adressen und keine Preise in README, CONTRIBUTING oder CHANGELOG.
+  Workflow, kein Lockfile, keine neue Abhängigkeit, nichts unter `ADO/`.
 - Passt eine Vorgabe nicht zum Stand oder fehlt etwas: melden statt erweitern.
-- Kein Deploy, kein Server, kein Supabase, kein EAS-Build, keine GHCR-Paketaktion, kein manueller Workflow-Start,
-  keine Image-Pulls, nichts installieren.
+- Kein Deploy, kein Server, kein DNS, kein Supabase, kein EAS-Build, keine GHCR-Paketaktion, kein manueller
+  Workflow-Start, keine Image-Pulls, nichts installieren.
 - `acceptance.yml`, `.dossier/`, die `junit-*.xml` im Hauptordner und `Claude outputs/` gehören dem PO: nicht
   ändern, nicht committen, nicht löschen.

@@ -2327,3 +2327,15 @@ Nummern bleiben auffindbar, weil Code und Migrationen sie nennen. Bis die neue F
 weiter. (5) Die großen Dateien werden erst nach dem Pilotstart aufgeteilt.
 **Offen:** ob `tb-infra.de` auf Dauer die Tag-Domain bleibt (D-119) und D-061 damit entfällt; die Android-Kennung
 vor dem ersten Play-Upload (die Play-App ist noch nicht angelegt). **Warum:** Im Projekt steht nur, was gilt.
+
+## D-182 · Name Taptura; Kundenadressen auf taptura.de, Betreiber bleibt auf tb-infra.de · 06.12.2026 · Tim (PO)
+Der Produktname ist Taptura. `taptura.de` ist registriert (INWX, 06.12.). Alles, was Kunden sehen, zieht dorthin:
+`taptura.de` (Website, „App laden“, Adresse auf neuen Karten), `portal.taptura.de` (Web für alle Rollen, bisher
+`admin.`), `api.taptura.de` (Apps) und der Absender der Mails. Der Betreiber-Bereich bleibt auf
+`betreiber.tb-infra.de`, getrennt vom Kunden-Web. Die bisherigen Adressen gelten im Übergang weiter, Karten mit
+`tb-infra.de` auch (D-050, D-119). Damit ist D-061 erfüllt. Ablauf: T-159a neue Adressen zusätzlich; T-159b Apps,
+Links, Mails und Standardadressen mit neuen App-Builds; T-159c nach dem Pilotstart Weiterleitung der alten
+Kundenadressen. Die Website wird erst mit Impressum und Datenschutzerklärung öffentlich, die Pflichtseiten für die
+Stores zuerst (T-161). Die Android-Kennung für den Play Store wird vor dem ersten Upload neu festgelegt (T-160).
+**Warum:** Vor dem ersten Kunden kostet der Umzug am wenigsten. Die Markenrecherche bleibt beim PO (PLAN, Phase 2);
+eine Websuche des TL fand keinen gleichnamigen Anbieter, das ersetzt die Recherche nicht.
