@@ -30,7 +30,7 @@ export async function buildWeb(app, fixture = false, storageProbe = false) {
     },
     build: { outDir: output, emptyOutDir: true } });
   const caddy = readFileSync(resolve('infrastructure/caddy/Caddyfile'), 'utf8');
-  const host = app === 'admin-web' ? 'admin.tb-infra.de' : 'betreiber.tb-infra.de';
+  const host = app === 'admin-web' ? 'portal.taptura.de' : 'betreiber.tb-infra.de';
   const csp = siteBlock(caddy, host).match(/Content-Security-Policy "([^"]+)"/)[1];
   const server = createServer((req, res) => {
     const path = new URL(req.url, 'http://local').pathname;

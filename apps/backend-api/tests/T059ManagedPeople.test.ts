@@ -107,7 +107,7 @@ beforeAll(async () => {
   const database=process.env.C2_DATABASE_URL ?? 'postgresql://timbartz@127.0.0.1:5432/taptime_c2';
   invitations=new Pool({connectionString:c3e1RuntimeConnectionString(database,C3E1_INVITATION_RUNTIME_LOGIN,password)});
   enrollment=new Pool({connectionString:c3e1RuntimeConnectionString(database,C3E1_ENROLLMENT_RUNTIME_LOGIN,password)});
-  const provider=new SupabaseAccountInviter('https://synthetic.invalid/auth/v1','synthetic-local-only','https://admin.example.test/willkommen',()=>{},async(input,init)=>{
+  const provider=new SupabaseAccountInviter('https://synthetic.invalid/auth/v1','synthetic-local-only','https://portal.taptura.de/willkommen',()=>{},async(input,init)=>{
     if (new URL(String(input)).pathname.endsWith('/settings')) return Response.json({disable_signup:true,mailer_autoconfirm:false});
     if (new URL(String(input)).pathname.endsWith('/admin/users')) return Response.json({users:[]});
     return Response.json({id:randomUUID(),email:JSON.parse(String(init?.body)).email});

@@ -63,7 +63,7 @@ describe('T-094b real application entry', () => {
     submit();
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(
       'Ihr Passwort ist eingerichtet. Laden Sie jetzt die App und melden Sie sich dort mit Ihrer E-Mail-Adresse und diesem Passwort an.'));
-    expect(screen.getByRole('link', { name: 'App laden' })).toHaveAttribute('href', 'https://tb-infra.de/app');
+    expect(screen.getByRole('link', { name: 'App laden' })).toHaveAttribute('href', 'https://taptura.de/app');
     expect(sdk.verifyOtp).toHaveBeenCalledExactlyOnceWith({ token_hash: token, type: 'recovery' });
     expect(sdk.updateUser).toHaveBeenCalledExactlyOnceWith({ password: 'new-test-password' });
     expect(sdk.signOut).toHaveBeenCalledExactlyOnceWith({ scope: 'local' });
@@ -149,7 +149,7 @@ describe('T-094b real application entry', () => {
     submit();
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(
       'Ihr Passwort ist eingerichtet. Laden Sie jetzt die App und melden Sie sich dort mit Ihrer E-Mail-Adresse und diesem Passwort an.'));
-    expect(screen.getByRole('link', { name: 'App laden' })).toHaveAttribute('href', 'https://tb-infra.de/app');
+    expect(screen.getByRole('link', { name: 'App laden' })).toHaveAttribute('href', 'https://taptura.de/app');
     expect(screen.getByRole('link', { name: 'Im Browser anmelden' })).toHaveAttribute('href', '/');
     expect(sdk.updateUser).toHaveBeenCalledExactlyOnceWith({ password: 'new-test-password' });
     expect(sdk.audit).toHaveBeenCalledExactlyOnceWith('memory-only-session');

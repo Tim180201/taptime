@@ -4,6 +4,7 @@
 
 ### Geändert
 
+- Neue App-Versionen und Einladungen verwenden die Taptura-Adressen. Die App schreibt `taptura.de` auf neue Karten und liest auch bisherige Karten.
 - Startseite, Verwaltung und API sind zusätzlich unter `taptura.de`, `portal.taptura.de` und `api.taptura.de` erreichbar.
 - Die Anleitung für Entwickler führt vom frischen Klon bis zur lokal gestarteten Weboberfläche.
 - Beim Ändern einer eigenen Zeit lässt sich ein ausgewählter Kunde oder ein Projekt durch erneutes Antippen abwählen. ([#16](https://github.com/Tim180201/taptime/pull/16))

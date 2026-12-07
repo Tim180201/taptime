@@ -37,7 +37,7 @@ it('uses one product-name source and detects literal spellings in visible applic
 
 it('adds the token-free app download after the invitation link', () => {
   const template = read('docs/mail/Einladung.md');
-  expect(template).toContain('<a href="https://tb-infra.de/app">App laden</a>');
+  expect(template).toContain('<a href="https://taptura.de/app">App laden</a>');
   expect(template.indexOf('>App laden</a>')).toBeGreaterThan(template.indexOf('>Passwort setzen</a>'));
   expect(template).not.toContain('Der einzige Link');
 });

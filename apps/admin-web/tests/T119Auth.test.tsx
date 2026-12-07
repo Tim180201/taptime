@@ -45,9 +45,9 @@ it.each(paths)('T119 rejects nine and accepts ten characters in the real new-pas
 });
 
 it.each(['invite', 'recovery', 'legacy'] as const)('T119 also validates new passwords at the %s capability boundary', async kind => {
-  const auth = kind === 'invite' ? new SupabaseInviteAuth(config.supabaseUrl, config.supabasePublishableKey, 'https://admin.example.test' + paths[0])
-    : kind === 'recovery' ? new SupabaseRecoveryAuth(config.supabaseUrl, config.supabasePublishableKey, 'https://admin.example.test' + paths[1])
-    : new SupabaseMemoryAuth(config.supabaseUrl, config.supabasePublishableKey, { recoveryUrl: () => 'https://admin.example.test' + paths[2], clearRecoveryUrl: () => {} });
+  const auth = kind === 'invite' ? new SupabaseInviteAuth(config.supabaseUrl, config.supabasePublishableKey, 'https://portal.taptura.de' + paths[0])
+    : kind === 'recovery' ? new SupabaseRecoveryAuth(config.supabaseUrl, config.supabasePublishableKey, 'https://portal.taptura.de' + paths[1])
+    : new SupabaseMemoryAuth(config.supabaseUrl, config.supabasePublishableKey, { recoveryUrl: () => 'https://portal.taptura.de' + paths[2], clearRecoveryUrl: () => {} });
   await Promise.resolve();
   const change = (password: string) => auth instanceof SupabaseMemoryAuth ? auth.updateRecoveredPassword(password) : auth.setPassword(password);
   await change('123456789');

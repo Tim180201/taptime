@@ -18,8 +18,8 @@ readonly ENV_FILE="${TAPTIME_RUNTIME_ENV_FILE:-/opt/taptime/.env}"
 readonly PROJECT="${TAPTIME_RUNTIME_PROJECT:-taptime-prod}"
 readonly COMPOSE_FILE="${TAPTIME_RUNTIME_COMPOSE_FILE:-/opt/taptime/source/infrastructure/docker-compose.server.yml}"
 readonly LOGINS_FILE="${TAPTIME_RUNTIME_LOGINS_FILE:-/opt/taptime/source/infrastructure/postgres/server-runtime-logins.sql}"
-readonly HEALTH_URL="${TAPTIME_RUNTIME_HEALTH_URL:-https://api.tb-infra.de/health}"
-readonly ADMIN_VERSION_URL="${TAPTIME_RUNTIME_ADMIN_VERSION_URL:-https://admin.tb-infra.de/version.txt}"
+readonly HEALTH_URL="${TAPTIME_RUNTIME_HEALTH_URL:-https://api.taptura.de/health}"
+readonly ADMIN_VERSION_URL="${TAPTIME_RUNTIME_ADMIN_VERSION_URL:-https://portal.taptura.de/version.txt}"
 readonly CURSOR_KEY=TAPTIME_MOBILE_OWN_TIME_CURSOR_HMAC_KEY
 [[ "$PROJECT" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || fail 'Ungültiges Compose-Projekt.'
 [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" && "$(stat -c '%u:%g:%a' "$ENV_FILE")" == 0:0:600 ]] ||

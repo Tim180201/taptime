@@ -60,7 +60,7 @@ it('has a separate 30/min budget and returns 404 for other forwarded hosts', asy
   await listen(server); const address=server.address();
   if (!address || typeof address==='string') throw new Error('No address');
   try {
-    for (const host of ['admin.tb-infra.de','api.tb-infra.de','betreiber.tb-infra.de.evil','']) {
+    for (const host of ['portal.taptura.de','api.taptura.de','betreiber.tb-infra.de.evil','']) {
       const response=await fetch(`http://127.0.0.1:${address.port}/v1/operator/session`,{headers:{'x-forwarded-host':host,authorization:'Bearer a.b.c'}});
       expect(response.status).toBe(404); await response.text();
     }

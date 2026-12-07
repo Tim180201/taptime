@@ -80,7 +80,7 @@ describe('production validation build configuration', () => {
       APP_VARIANT: 'production-validation',
       EXPO_PUBLIC_TAPTIME_RUNTIME_VARIANT: 'production-validation',
       EXPO_PUBLIC_TAPTIME_DEMO_MODE: 'false',
-      EXPO_PUBLIC_TAPTIME_API_BASE_URL: 'https://api.tb-infra.de',
+      EXPO_PUBLIC_TAPTIME_API_BASE_URL: 'https://api.taptura.de',
     });
     expect(profile.env.EXPO_PUBLIC_SUPABASE_URL).toMatch(/^https:\/\/[a-z]+\.supabase\.co$/u);
     expect(profile.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY).toMatch(/^sb_publishable_[\w-]+$/u);
@@ -123,6 +123,7 @@ describe('production validation build configuration', () => {
       extra: {
         eas: { projectId: 'a585d394-130a-41d9-af16-53038ce2e7ff' },
         taptimeBuild: { sourceCommit: commit },
+        nfcTagHosts: ['taptura.de', 'tb-infra.de'],
       },
       name: `${APP_NAME} Produktionstest`,
       packageName: 'com.tim180201.mobile.productionvalidation',

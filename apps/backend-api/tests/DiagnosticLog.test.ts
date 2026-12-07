@@ -70,7 +70,7 @@ describe('T-047 invitation diagnostics', () => {
     const context = { correlationId: randomUUID(), organizationId: randomUUID(),
       administratorMembershipId: randomUUID(), deadlineEpochMilliseconds: Date.now() + 8_000 };
     const inviter = new SupabaseAccountInviter('https://synthetic.invalid/auth/v1', key,
-      'https://admin.example.test/willkommen', sink, async input => {
+      'https://portal.taptura.de/willkommen', sink, async input => {
         if (String(input).endsWith('/settings')) return Response.json({disable_signup:true,mailer_autoconfirm:false});
         throw new Error(`${key} ${email}`);
       },'synthetic-public-key');

@@ -73,7 +73,7 @@ describe('RnNfcScanAdapter (Block D)', () => {
 
   it('captures identical UID evidence with absent, own or foreign NDEF URI', async () => {
     const evidence = [];
-    for (const uri of [null, 'https://tb-infra.de/tag', 'https://foreign.example/tag']) {
+    for (const uri of [null, 'https://taptura.de/tag', 'https://tb-infra.de/tag', 'https://foreign.example/tag']) {
       const { result, listener } = await beginCapture();
       listener({ id: '04A1B2C3', ...(uri === null ? {} : {
         ndefMessage: [{ tnf: 1, type: [0x55], payload: [0, ...new TextEncoder().encode(uri)], id: [] }],

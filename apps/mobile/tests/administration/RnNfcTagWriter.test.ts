@@ -42,7 +42,7 @@ describe('RnNfcTagWriter', () => {
   it('writes one URI record inside an already connected iOS tag session', async () => {
     manager.getTag.mockResolvedValue({ id: tag.id, type: 'mifare' });
     await expect(new RnNfcTagWriter(packageName, 'ios').write(payload, TAG_URI)).resolves.toEqual({ status: 'written' });
-    expect(writtenUri(manager.ndefHandler.writeNdefMessage.mock.calls[0]![0])).toBe(TAG_URI);
+    expect(writtenUri(manager.ndefHandler.writeNdefMessage.mock.calls[0]![0])).toBe('https://taptura.de/tag');
     expect(manager.connect).not.toHaveBeenCalled();
     expect(manager.cancelTechnologyRequest).not.toHaveBeenCalled();
     expect(manager.ndefFormatableHandlerAndroid.formatNdef).not.toHaveBeenCalled();
