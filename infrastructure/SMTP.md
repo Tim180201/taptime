@@ -10,7 +10,7 @@ Für Brevo eintragen:
 | Feld | Wert |
 |---|---|
 | Custom SMTP | aktiviert |
-| Sender email | `no-reply@tb-infra.de` |
+| Sender email | `no-reply@taptura.de` |
 | Sender name | `Taptura` |
 | Host | `smtp-relay.brevo.com` |
 | Port | `587` |
@@ -21,18 +21,21 @@ SMTP-Key und Login werden nur zwischen Brevo und Supabase übertragen. Nicht in 
 Shell-Historie oder Git kopieren. Nach dem Speichern unter `Authentication → Rate Limits` die
 projektweite E-Mail-Grenze prüfen. In Brevo das Link-Tracking für Auth-Mails abschalten.
 
-## DNS für `tb-infra.de`
+## DNS für `taptura.de`
 
 In Brevo die Absenderdomain hinzufügen und die dort für dieses Konto erzeugten SPF- und
-DKIM-Werte **wortgetreu** beim DNS-Provider setzen. Keine Schlüsselwerte aus Beispielen
+DKIM-Werte **wortgetreu** bei INWX setzen. Keine Schlüsselwerte aus Beispielen
 übernehmen. Bestehende SPF-Einträge berücksichtigen, damit es je Domain nur einen gibt. Zusätzlich genau
-einen DMARC-TXT-Record auf `_dmarc.tb-infra.de` setzen. Für die Einführung genügt `p=none`, bis reale Zustellberichte eine strengere Policy erlauben.
+einen DMARC-TXT-Record auf `_dmarc.taptura.de` setzen. Für die Einführung genügt `p=none`, bis reale Zustellberichte eine strengere Policy erlauben.
+
+Für Antworten und Zustellberichte braucht `taptura.de` einen MX-Eintrag mit zuständigem
+Postfach oder eine eingerichtete Mailweiterleitung.
 
 Abschlussprüfung:
 
 1. Brevo zeigt Domain, SPF und DKIM als authentifiziert.
-2. `dig +short TXT tb-infra.de`, `dig +short TXT <brevo-dkim-host>` und
-   `dig +short TXT _dmarc.tb-infra.de` liefern die veröffentlichten Werte.
+2. `dig +short TXT taptura.de`, `dig +short TXT <brevo-dkim-host>` und
+   `dig +short TXT _dmarc.taptura.de` liefern die veröffentlichten Werte.
 3. Eine echte Passwortzurücksetzung erreicht ein fremdes Postfach und liegt nicht im Spam.
 4. Die Nachrichtenkopfzeilen zeigen `spf=pass`, `dkim=pass` und `dmarc=pass`.
 

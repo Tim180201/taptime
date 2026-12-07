@@ -42,11 +42,11 @@ beforeEach(async () => {
     expect(url.origin).toBe('https://synthetic.invalid');
     if (url.pathname.endsWith('/admin/users')) return Response.json({ users: [] });
     expect(url.pathname).toBe('/auth/v1/invite');
-    expect(url.searchParams.get('redirect_to')).toBe('https://admin.example.test/willkommen');
+    expect(url.searchParams.get('redirect_to')).toBe('https://portal.taptura.de/willkommen');
     return Response.json({ id: subject, email, invited_at:'2026-10-03T10:00:00Z' });
   });
   coordinator = new EmployeeMembershipEnrollmentCoordinator(invitations, enrollment, fixtureAccessTokenVerifier,
-    new SupabaseAccountInviter(issuer, key, 'https://admin.example.test/willkommen', (d) => diagnostics.push(d), async(input,init)=>new URL(String(input)).pathname.endsWith('/settings')?Response.json({disable_signup:true,mailer_autoconfirm:false}):remote(input,init), 'synthetic-public-key'));
+    new SupabaseAccountInviter(issuer, key, 'https://portal.taptura.de/willkommen', (d) => diagnostics.push(d), async(input,init)=>new URL(String(input)).pathname.endsWith('/settings')?Response.json({disable_signup:true,mailer_autoconfirm:false}):remote(input,init), 'synthetic-public-key'));
 });
 afterAll(async () => {
   await invitations?.end(); await enrollment?.end();

@@ -20,7 +20,7 @@ const token = 'a'.repeat(64);
 const configuration = {
   supabaseUrl: 'https://example.supabase.co', supabasePublishableKey: 'public-test-key',
 };
-const url = `https://admin.example.test/willkommen#token_hash=${token}&type=invite`;
+const url = `https://portal.taptura.de/willkommen#token_hash=${token}&type=invite`;
 
 describe('T-047 standalone welcome route', () => {
   beforeEach(() => {
@@ -53,7 +53,7 @@ describe('T-047 standalone welcome route', () => {
     expect(screen.getByRole('heading',{name:'Passwort gespeichert'})).toHaveAttribute('id','welcome-success-title');
     expect(screen.getByRole('region',{name:'Passwort gespeichert'})).toHaveAttribute('aria-labelledby','welcome-success-title');
     expect(screen.getByRole('link',{name:'Im Browser anmelden'})).toHaveAttribute('href','/');
-    expect(screen.getByRole('link', { name: 'App laden' })).toHaveAttribute('href', 'https://tb-infra.de/app');
+    expect(screen.getByRole('link', { name: 'App laden' })).toHaveAttribute('href', 'https://taptura.de/app');
     expect(screen.getAllByRole('link')).toHaveLength(2);
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();

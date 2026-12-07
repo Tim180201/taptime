@@ -32,7 +32,7 @@ describe('Android NFC Tag Dispatch configuration plugin', () => {
     expect(configSource).toContain("require('./src/nfc/tagHosts.json')");
     expect(config.extra.nfcTagHosts).toEqual(require('../../src/nfc/tagHosts.json'));
     expect(config.extra.nfcTagHosts).toEqual(TAG_HOSTS);
-    expect(TAG_HOSTS).toEqual(['tb-infra.de']);
+    expect(TAG_HOSTS).toEqual(['taptura.de', 'tb-infra.de']);
     expect(TAG_URI).toBe(`https://${TAG_HOSTS[0]}/tag`);
     const manifest = manifestFixture();
     mutateAndroidManifest(manifest, config.extra.nfcTagHosts);

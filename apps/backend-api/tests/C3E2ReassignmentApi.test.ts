@@ -176,7 +176,7 @@ describe('C3E2 reassignment API boundary', () => {
     });
     const preflight = await fetch(`${origin}/v1/administration/nfc-tags/reassign`, {
       method: 'OPTIONS',
-      headers: { origin: 'https://admin.example' },
+      headers: { origin: 'https://portal.taptura.de' },
     });
 
     expect(wrongContentType.status).toBe(400);

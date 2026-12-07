@@ -63,7 +63,7 @@ describe('SupabaseMemoryAuth', () => {
       'https://example.supabase.co',
       'publishable-key',
       {
-        recoveryUrl: () => 'https://admin.tb-infra.de/#access_token=aaaaaaaaaaaaaaaa&refresh_token=bbbbbbbbbbbbbbbb&type=recovery&token_type=bearer',
+        recoveryUrl: () => 'https://portal.taptura.de/#access_token=aaaaaaaaaaaaaaaa&refresh_token=bbbbbbbbbbbbbbbb&type=recovery&token_type=bearer',
         clearRecoveryUrl,
       },
     );
@@ -83,7 +83,7 @@ describe('SupabaseMemoryAuth', () => {
   it('ignores non-recovery and malformed fragments without clearing the address bar', async () => {
     const clearRecoveryUrl = vi.fn();
     new SupabaseMemoryAuth('https://example.supabase.co', 'publishable-key', {
-      recoveryUrl: () => 'https://admin.tb-infra.de/#access_token=aaaaaaaaaaaaaaaa&refresh_token=bbbbbbbbbbbbbbbb&type=signup',
+      recoveryUrl: () => 'https://portal.taptura.de/#access_token=aaaaaaaaaaaaaaaa&refresh_token=bbbbbbbbbbbbbbbb&type=signup',
       clearRecoveryUrl,
     });
     await Promise.resolve();

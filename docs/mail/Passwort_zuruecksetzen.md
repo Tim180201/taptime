@@ -2,7 +2,7 @@
 
 **Erst nach dem Deploy von T-094b** im Supabase-Dashboard unter
 **Authentication → Email Templates → Reset Password** einsetzen. Absendername: **Taptura**.
-Site URL unter URL Configuration: `https://admin.tb-infra.de` **ohne abschließenden Schrägstrich**,
+Site URL unter URL Configuration: `https://portal.taptura.de` **ohne abschließenden Schrägstrich**,
 damit der Link genau `/passwort-neu` enthält. Die Redirect-Liste bleibt unverändert.
 
 **Betreff:** Ihr neues Passwort für Taptura

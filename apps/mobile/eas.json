@@ -38,7 +38,7 @@
         "EXPO_PUBLIC_TAPTIME_DEMO_MODE": "false",
         "EXPO_PUBLIC_SUPABASE_URL": "https://sqgwqelzbyyuggxetfdc.supabase.co",
         "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_djQqPAM3hV85UAcApKdOEg_dEWGAMZa",
-        "EXPO_PUBLIC_TAPTIME_API_BASE_URL": "https://api.tb-infra.de"
+        "EXPO_PUBLIC_TAPTIME_API_BASE_URL": "https://api.taptura.de"
       },
       "ios": {
         "distribution": "store",

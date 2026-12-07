@@ -284,6 +284,47 @@ Versionsdateien der ausgelieferte Ziel-Commit. In einem privaten Browserfenster
 `https://taptura.de/` öffnen. Die Seite muss nach dem Zugang fragen und nach Eingabe von
 `pilot` und dem Startseitenpasswort erscheinen.
 
+## Umzug auf taptura.de, Stufe 2
+
+Der Product Owner führt die Schritte in dieser Reihenfolge aus.
+
+1. **Brevo und INWX.** Die Absenderdomain `taptura.de` in Brevo hinzufügen. Die angezeigten
+   SPF- und DKIM-Werte wortgetreu bei INWX eintragen und genau einen DMARC-Eintrag mit
+   `p=none` setzen. Die Domain in Brevo bestätigen und `no-reply@taptura.de` als Absender
+   einrichten. DNS und Domainstatus nach der [SMTP-Anleitung](SMTP.md) prüfen.
+2. **Supabase.** Unter *Authentication → URL Configuration* die genaue Adresse
+   `https://portal.taptura.de/willkommen` zusätzlich als Redirect erlauben. Den bisherigen
+   Eintrag für bereits verschickte Einladungen beibehalten.
+3. **Hetzner-Konsole als root.** Zuerst den Deploy-Controller aus dem Operations-Abbild des
+   freigegebenen Commits [installieren](#deploy-controller-installieren-oder-aktualisieren).
+   Nach erfolgreicher Versionsprüfung die Einladungsadresse ändern. Der Befehl ersetzt
+   die Zeile nur, wenn der Schlüssel genau einmal vorhanden ist.
+
+   ```sh
+   f=/opt/taptime/.env
+   k=TAPTIME_EMPLOYEE_INVITATION_REDIRECT_URL
+   ziel=https://portal.taptura.de/willkommen
+   test "$(grep -c "^$k=" "$f")" = 1 &&
+     sed -i "s|^$k=.*$|$k=$ziel|" "$f" &&
+     grep -Fxc "$k=$ziel" "$f"
+   ```
+
+   Nur bei erfolgreichem Ersetzen und der Ausgabe `1` weitergehen. Anschließend die
+   [aktualisierte Datei verschlüsselt im Passwortmanager verwahren](#env-verschlüsselt-im-passwortmanager-verwahren).
+4. **Deploy.** Den freigegebenen Commit nach dem Abschnitt [Ausliefern](#ausliefern)
+   aus der interaktiven Terminalsitzung ausliefern und prüfen.
+5. **Supabase nach dem Deploy.** Die Site URL auf `https://portal.taptura.de` setzen.
+   In den SMTP-Einstellungen den Absender auf `no-reply@taptura.de` ändern und die
+   [Einladungsvorlage](../docs/mail/Einladung.md) mit dem neuen Link übernehmen.
+6. **Mit einem eigenen Postfach prüfen.** Die Einladung kommt von `no-reply@taptura.de`.
+   „Passwort setzen“ öffnet `https://portal.taptura.de/willkommen`, „App laden“ öffnet
+   `https://taptura.de/app`. Über „Passwort vergessen“ eine zweite Mail anfordern. Ihr Link
+   öffnet `https://portal.taptura.de/passwort-neu`. In beiden Nachrichtenkopfzeilen
+   `spf=pass`, `dkim=pass` und `dmarc=pass` prüfen.
+7. **Neue Karten.** Ältere App-Builds lesen Karten mit `taptura.de` nicht. Neue Karten
+   erst einrichten, wenn alle Geräte einen Build mit beiden Karten-Adressen haben und die
+   [Mindest-Builds](#po-schritte-für-t-055d-und-den-gemeinsamen-deploy-mit-t-144) wirksam sind.
+
 ## Einmalige Einrichtung
 
 Vor dem ersten T-068b-Deploy muss `betreiber.tb-infra.de` per DNS-A-Eintrag auf
@@ -635,9 +676,9 @@ ssh taptime-deploy@46.225.58.30 'cat /var/lib/taptime-deploy/current-version'
 ssh -i ~/.ssh/taptime-deploy-new taptime-deploy@46.225.58.30 \
   'cat /var/lib/taptime-deploy/current-version'
 
-curl --fail --silent --show-error https://api.tb-infra.de/health
+curl --fail --silent --show-error https://api.taptura.de/health
 curl --fail --silent --show-error \
-  --header 'Cache-Control: no-cache' https://admin.tb-infra.de/version.txt
+  --header 'Cache-Control: no-cache' https://portal.taptura.de/version.txt
 curl --fail --silent --show-error \
   --header 'Cache-Control: no-cache' https://betreiber.tb-infra.de/version.txt
 ```
@@ -657,6 +698,16 @@ Der Ledger-Nachweis steht ebenfalls in der Deploy-Ausgabe: Die Zeile
 angewendet oder vorhanden ausweisen. Fehlt einer dieser Belege, ist die Auslieferung nicht
 erfolgreich nachgewiesen.
 
+Nach den erfolgreichen Prüfungen markiert der PO den ausgelieferten Commit vom lokalen
+Repository aus (D-185). `abcdef0` durch den soeben geprüften siebenstelligen Ziel-Commit
+ersetzen. Als Datum gilt der Tag der Auslieferung.
+
+```sh
+version=abcdef0
+tag="deploy/$(date +%F)-$version"
+git tag "$tag" "$version" && git push origin "refs/tags/$tag"
+```
+
 Schlägt die Operations- oder Abbildprüfung **vor** der ersten `[Archiv]`- beziehungsweise
 Sicherungszeile fehl, sind Datenbank und Anwendung unangetastet. Danach kann der sichere
 Archiv-Cutover das alte Backend bereits gestoppt, die Datenbank mit WAL-Mount neu erzeugt und
@@ -672,7 +723,7 @@ Den gemeinsamen Controller aus T-071 und T-031 **einmal** mit dem Konsolenblock 
 danach den normalen, separat freigegebenen Deploy im interaktiven Terminal des Product Owners
 mit geladenem SSH-Agent, `caffeinate` und Log außerhalb des Repositorys ausführen (Abschnitt
 „Deploy ausführen“). Keine zweite Controllerinstallation zwischen beiden Aufgaben.
-`tb-infra.de` und `www.tb-infra.de` müssen auf denselben Server zeigen. Zertifikate werden beim
+`taptura.de` und `www.taptura.de` müssen auf denselben Server zeigen. Zertifikate werden beim
 Deploy geprüft; läuft allein das Startseitenbudget ab, entfernt der Controller deren `current`-Link
 und beendet sich mit Fehler. API, Verwaltung, Betreiber-Web und Backend bleiben dabei aktiv.
 Die Ursache vorwärts korrigieren und denselben Deploy wiederholen; der Versionszustand wird
@@ -700,8 +751,8 @@ Datei **und** geladenen Zugang wieder her. Meldet auch dieser Rückweg einen Feh
 annehmen; Konsolensitzung offen halten und an den Technical Lead melden. Das Werkzeug teilt
 sich die Auslieferungssperre mit dem Controller.
 
-Browserprüfung: `https://tb-infra.de/` fragt in einem neuen privaten Fenster nach dem Zugang;
-mit `pilot` und Passwort erscheint die Seite. `https://tb-infra.de/tag`, `/robots.txt` und
+Browserprüfung: `https://taptura.de/` fragt in einem neuen privaten Fenster nach dem Zugang;
+mit `pilot` und Passwort erscheint die Seite. `https://taptura.de/tag`, `/robots.txt` und
 `/version.txt` bleiben ohne Zugang erreichbar. `www` leitet mit 301 auf die Hauptdomain um.
 Nach `--disable` muss auch der zuvor gültige Zugang abgewiesen werden. Die Anfrage-Adresse ist
 noch leer; öffentliches Freischalten und Rechtstexte sind T-031b.
@@ -983,7 +1034,7 @@ sichern; keine Geheimnisse in Chat, Fotos, Befehlsargumente oder Deploy-Protokol
 
 ## Supabase-Einladungen und Wiederherstellung (T-094, T-094b)
 
-Vor der separat freigegebenen Auslieferung prüft der Product Owner: Selbstregistrierung aus, E-Mail-Bestätigung an, „Email OTP Expiration“ **3600 s**. Site URL `https://admin.tb-infra.de` ohne abschließenden Schrägstrich; Einladungs-Redirect `https://admin.tb-infra.de/willkommen`, ohne Wildcard. App und Web setzen Passwörter über dieselbe Site URL; keine Recovery-App-Schemata. Der PO legt diese Einstellungen und die Redirect-Liste an, pflegt sie bei Domain-/Projektwechsel und entfernt obsolete Einträge nach Ablösung. Betreff und HTML für neue Zugänge stehen in der [Einladungsvorlage](../docs/mail/Einladung.md).
+Vor der separat freigegebenen Auslieferung prüft der Product Owner: Selbstregistrierung aus, E-Mail-Bestätigung an, „Email OTP Expiration“ **3600 s**. Für den Wechsel auf die Site URL `https://portal.taptura.de` ohne abschließenden Schrägstrich und den Einladungs-Redirect `https://portal.taptura.de/willkommen` ohne Wildcard gilt die [Reihenfolge für Stufe 2](#umzug-auf-tapturade-stufe-2). App und Web setzen Passwörter über dieselbe Site URL; keine Recovery-App-Schemata. Der PO legt diese Einstellungen und die Redirect-Liste an, pflegt sie bei Domain-/Projektwechsel und entfernt obsolete Einträge nach Ablösung. Betreff und HTML für neue Zugänge stehen in der [Einladungsvorlage](../docs/mail/Einladung.md).
 
 **Versand und Einladung einrichten.** Der PO prüft Absenderdomain, DNS, Link-Tracking und Versandgrenze nach
 der [SMTP-Anleitung](SMTP.md). Unter Authentication → Email Templates → Invite user übernimmt er Betreff und
@@ -992,7 +1043,7 @@ HTML mit allen Platzhaltern.
 **Backend anbinden.** Der PO hinterlegt `SUPABASE_SERVICE_ROLE_KEY` ausschließlich in der root-eigenen Datei
 `/opt/taptime/.env` mit Modus `0600`. Der Schlüssel gehört weder in Bauargumente noch in Befehlsargumente,
 Protokolle oder Bildschirmfotos. In derselben Datei setzt er
-`TAPTIME_EMPLOYEE_INVITATION_REDIRECT_URL=https://admin.tb-infra.de/willkommen`. Compose liest die Werte zur
+`TAPTIME_EMPLOYEE_INVITATION_REDIRECT_URL=https://portal.taptura.de/willkommen`. Compose liest die Werte zur
 Laufzeit. Der Redirect muss auch nach einem Domainwechsel genau dem Eintrag bei Supabase entsprechen,
 ohne Query oder Fragment. Der PO rotiert den Schlüssel und entfernt abgelöste Werte.
 

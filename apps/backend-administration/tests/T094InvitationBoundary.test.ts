@@ -13,7 +13,7 @@ it('never exposes an address fingerprint in provider diagnostics', async () => {
   const remote = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({users:[]}))
     .mockResolvedValueOnce(Response.json({id:subject,email,invited_at:'2026-10-03T10:00:00Z'}));
   const inviter = new SupabaseAccountInviter('https://synthetic.invalid/auth/v1', 'synthetic-key',
-    'https://admin.example.test/willkommen', d => diagnostics.push(d), async(input,init)=>new URL(String(input)).pathname.endsWith('/settings')?Response.json({disable_signup:true,mailer_autoconfirm:false}):remote(input,init),'synthetic-public-key');
+    'https://portal.taptura.de/willkommen', d => diagnostics.push(d), async(input,init)=>new URL(String(input)).pathname.endsWith('/settings')?Response.json({disable_signup:true,mailer_autoconfirm:false}):remote(input,init),'synthetic-public-key');
   await inviter.invite(email,context());
   const fingerprint = createHash('sha256').update('taptime:invitation-email:v1\0').update(email).digest('hex');
   expect(JSON.stringify(diagnostics)).not.toContain(fingerprint);
@@ -28,7 +28,7 @@ it.each([{disable_signup:false,mailer_autoconfirm:false},{disable_signup:true,ma
     return Response.json({id:subject,email,invited_at:'2026-10-03T10:00:00Z'});
   });
   const inviter=new SupabaseAccountInviter('https://synthetic.invalid/auth/v1','synthetic-secret',
-    'https://admin.example.test/willkommen',d=>diagnostics.push(d),remote,'synthetic-public');
+    'https://portal.taptura.de/willkommen',d=>diagnostics.push(d),remote,'synthetic-public');
   expect(await inviter.invite(email,context())).toEqual({status:'account_creation_not_configured'});
   expect(remote.mock.calls).toHaveLength(1);
   expect(new Headers(remote.mock.calls[0]![1]?.headers).get('apikey')).toBe('synthetic-public');
@@ -39,7 +39,7 @@ it('bounds public settings at 64 KiB and reports settings_unavailable without pr
   const diagnostics:unknown[]=[];
   const remote=vi.fn<typeof fetch>().mockImplementation(async()=>new Response(JSON.stringify({disable_signup:true,mailer_autoconfirm:false,padding:'x'.repeat(65_536)})));
   const inviter=new SupabaseAccountInviter('https://synthetic.invalid/auth/v1','synthetic-secret',
-    'https://admin.example.test/willkommen',d=>diagnostics.push(d),remote,'synthetic-public');
+    'https://portal.taptura.de/willkommen',d=>diagnostics.push(d),remote,'synthetic-public');
   expect(await inviter.invite(email,context())).toEqual({status:'account_creation_not_configured'});
   expect(remote).toHaveBeenCalledTimes(1);
   expect(diagnostics).toContainEqual(expect.objectContaining({reason:'settings_unavailable'}));

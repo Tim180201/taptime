@@ -22,7 +22,7 @@ it.each(['session', 'scan', 'sync'])('opens the fixed download URL from the %s u
     : surface === 'scan' ? h(ScanScreen, { scan, actor: 'employee', signOut: async () => {}, retryRecovery: async () => {} })
     : h(SynchronizationScreen, { scan }));
   fireEvent.click(screen.getByRole('button', { name: 'App aktualisieren' }));
-  await waitFor(() => expect(native.openURL).toHaveBeenCalledExactlyOnceWith('https://tb-infra.de/app'));
+  await waitFor(() => expect(native.openURL).toHaveBeenCalledExactlyOnceWith('https://taptura.de/app'));
 });
 it('keeps the user informed when opening the browser fails', async () => {
   native.openURL.mockRejectedValueOnce(new Error('synthetic'));

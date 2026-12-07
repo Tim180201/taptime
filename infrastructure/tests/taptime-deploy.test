@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+node --test "$(dirname "$0")/taptime-default-addresses.test.mjs"
+
 TEST_ROOT="$(mktemp -d)"
 readonly TEST_ROOT
 readonly LOG_FILE="$TEST_ROOT/calls.log"
