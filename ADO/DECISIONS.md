@@ -2339,3 +2339,24 @@ Kundenadressen. Die Website wird erst mit Impressum und Datenschutzerklärung ö
 Stores zuerst (T-161). Die Android-Kennung für den Play Store wird vor dem ersten Upload neu festgelegt (T-160).
 **Warum:** Vor dem ersten Kunden kostet der Umzug am wenigsten. Die Markenrecherche bleibt beim PO (PLAN, Phase 2);
 eine Websuche des TL fand keinen gleichnamigen Anbieter, das ersetzt die Recherche nicht.
+
+## D-183 · White Label kostet einmalig 499 €; „Marke Plus“ auf Anfrage · 07.12.2026 · Tim (PO)
+Ersetzt den Preisvorschlag in D-165. „Marke“ (Logo für hellen und dunklen Hintergrund und eine Akzentfarbe) kostet
+einmalig 499 €. „Marke Plus“ (ganze Farbgebung) gibt es auf Anfrage zu einem Preis je Auftrag; gebaut wird sie mit
+dem ersten Auftrag. White Label ist in keinem Paket enthalten. Der Rest von D-165 gilt weiter.
+**Warum:** Ein Einmalpreis passt zur Einmalleistung (D-165) und ist für Kunden einfach zu verstehen.
+
+## D-184 · Neue Website nach dem Entwurf vom 07.12.; Stempelpunkte erst nach dem Pilot · 07.12.2026 · Tim (PO)
+Die Startseite wird neu gebaut (T-161). Die Richtung des Entwurfs ist freigegeben (Artifact „Taptura Website –
+Entwurf“, PO 07.12.: „ungefähr so“): der Ablauf als Animation zum Selbst-Tippen, Funktionen in vier Reitern, White
+Label zum Ausprobieren, ein Preisrechner, Fragen zum Aufklappen. Von der Startseite führt ein Verweis ins Portal.
+Die Website nennt Pakete nach D-087, nie das Modell für frogs (D-170). Ändert D-144: Die Stempelpunkte erscheinen
+erst nach dem abgeschlossenen Pilot auf der Website; der Abschnitt „Bald verfügbar“ (T-129) entfällt mit der neuen
+Seite. **Offen beim PO:** die Paketpreise (Vorschlag TL vom 07.12.: bis 5 Zugänge kostenlos, dann Staffeln von 25 €
+bis 449 € im Monat bis 200 Zugänge), die Kontaktadresse und der Feinschliff der Texte.
+**Warum:** Besucher sollen den Ablauf selbst erleben; angekündigt wird nur, was es schon gibt.
+
+## D-185 · Jede Auslieferung bekommt ein Git-Tag · 07.12.2026 · Claude (TL)
+Nach jedem erfolgreichen Deploy setzt der PO das Tag `deploy/<JJJJ-MM-TT>-<kurzer Commit>` auf den ausgelieferten
+Commit und überträgt es. Erstes Tag: `deploy/2026-12-07-175c223`. Der Befehl kommt mit T-159b in die DEPLOY.md.
+**Warum:** Was wann in Produktion ging, stand bisher nur in STATUS. Ein Tag macht es in Git selbst nachprüfbar.
