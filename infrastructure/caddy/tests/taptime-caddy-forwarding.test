@@ -82,9 +82,13 @@ grep --fixed-strings --ignore-case --quiet 'Cache-Control: no-store' \
 
 # CSP: one truth in the production Caddyfile. Extract it there, require the same value from the
 # real Caddy serving the test config, and refuse the classic weakenings by structure.
-production_csp="$(sed -n \
-  '/^admin\.tb-infra\.de {/,/^}/{s/^\t\tContent-Security-Policy "\(.*\)"$/\1/p;}' \
-  infrastructure/caddy/Caddyfile)"
+production_csp="$(node <<'NODE'
+const { readFileSync } = require('node:fs');
+const { siteBlock } = require('./infrastructure/caddy/tests/localCaddy.mts');
+const admin = siteBlock(readFileSync('infrastructure/caddy/Caddyfile', 'utf8'), 'admin.tb-infra.de');
+for (const match of admin.matchAll(/^\s*Content-Security-Policy "(.*)"$/gm)) console.log(match[1]);
+NODE
+)"
 # grep -c instead of wc -l: macOS pads wc output with spaces (review round 2).
 if [[ "$(printf '%s\n' "$production_csp" | grep -c '')" != '1' || -z "$production_csp" ]]; then
   printf 'production Caddyfile must carry exactly one Admin Web Content-Security-Policy\n' >&2
@@ -170,9 +174,8 @@ docker create --name "$caddy_name" --network "$network_name" \
 node - "$test_directory/forwarding.caddyfile" <<'NODE'
 const fs = require('node:fs');
 const production = fs.readFileSync('infrastructure/caddy/Caddyfile', 'utf8');
-const admin = production.match(/^admin\.tb-infra\.de \{[\s\S]*?^\}/m)?.[0];
-if (!admin) throw new Error('Admin block missing');
-fs.writeFileSync(process.argv[2], admin.replace('admin.tb-infra.de', ':8080')
+const { localListeners, siteBlock } = require('./infrastructure/caddy/tests/localCaddy.mts');
+fs.writeFileSync(process.argv[2], localListeners(siteBlock(production, 'admin.tb-infra.de'))
   .replaceAll('backend-api:3000', 'echo-backend:3000')
   .replaceAll('/run/secrets/taptime_proxy_shared_secret', '/tmp/taptime_proxy_shared_secret'));
 NODE
@@ -183,26 +186,30 @@ docker cp "$test_directory/taptime_proxy_shared_secret" \
 docker start "$caddy_name" >/dev/null
 
 host_port="$(docker inspect --format '{{(index (index .NetworkSettings.Ports "8080/tcp") 0).HostPort}}' "$caddy_name")"
-for _attempt in $(seq 1 30); do
-  if first_response="$(curl --fail --silent --show-error \
-    --header 'X-Forwarded-For: 203.0.113.10' \
-    --header 'X-TapTime-Proxy-Secret: attacker-selected' \
-    "http://127.0.0.1:${host_port}/v3/time-entries/export" 2>/dev/null)"; then
-    break
+check_forwarding() {
+  local host="$1" first_response second_response
+  for _attempt in $(seq 1 30); do
+    if first_response="$(curl --fail --silent --show-error \
+      --header "Host: ${host}" \
+      --header 'X-Forwarded-For: 203.0.113.10' \
+      --header 'X-TapTime-Proxy-Secret: attacker-selected' \
+      "http://127.0.0.1:${host_port}/v3/time-entries/export" 2>/dev/null)"; then
+      break
+    fi
+    sleep 0.2
+  done
+  if [[ -z "${first_response:-}" ]]; then
+    docker logs "$caddy_name"
+    exit 1
   fi
-  sleep 0.2
-done
-if [[ -z "${first_response:-}" ]]; then
-  docker logs "$caddy_name"
-  exit 1
-fi
-second_response="$(curl --fail --silent --show-error \
-  --header 'X-Forwarded-For: 198.51.100.20' \
-  --header 'X-TapTime-Proxy-Secret: another-attacker-value' \
-  "http://127.0.0.1:${host_port}/v3/time-entries/export")"
+  second_response="$(curl --fail --silent --show-error \
+    --header "Host: ${host}" \
+    --header 'X-Forwarded-For: 198.51.100.20' \
+    --header 'X-TapTime-Proxy-Secret: another-attacker-value' \
+    "http://127.0.0.1:${host_port}/v3/time-entries/export")"
 
-FIRST_RESPONSE="$first_response" SECOND_RESPONSE="$second_response" \
-EXPECTED_SECRET="$expected_secret" node <<'NODE'
+  FIRST_RESPONSE="$first_response" SECOND_RESPONSE="$second_response" \
+  EXPECTED_SECRET="$expected_secret" node <<'NODE'
 const first = JSON.parse(process.env.FIRST_RESPONSE);
 const second = JSON.parse(process.env.SECOND_RESPONSE);
 if (first['x-forwarded-for'] === '203.0.113.10') throw new Error('first forged address survived');
@@ -218,3 +225,6 @@ if (second['x-taptime-proxy-secret'] !== process.env.EXPECTED_SECRET) {
 }
 process.stdout.write(`forwarded_address=${first['x-forwarded-for']} forged_headers_replaced=true proxy_proof_replaced=true\n`);
 NODE
+}
+check_forwarding admin.tb-infra.de
+check_forwarding portal.taptura.de
