@@ -126,7 +126,7 @@ describe('production validation build configuration', () => {
         nfcTagHosts: ['taptura.de', 'tb-infra.de'],
       },
       name: `${APP_NAME} Produktionstest`,
-      packageName: 'com.tim180201.mobile.productionvalidation',
+      packageName: 'de.taptura.app.productionvalidation',
       scheme: 'taptime-production-validation',
     });
   });

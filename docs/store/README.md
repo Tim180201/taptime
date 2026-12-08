@@ -27,8 +27,11 @@ kein eigenes Weiterleitungsziel angeben. Unterstützt sind HTTPS-Adressen auf `t
 
 `apps/mobile/eas.json` enthält `store`: erbt die öffentlichen Produktionswerte und die iOS-
 Store-Verteilung von `production-validation`, erzeugt unter Android ein App Bundle und erhöht
-native Build-Nummern automatisch. `APP_VARIANT=store` wählt die bestehenden produktiven IDs
-`com.tim180201.mobile` und das Schema `taptime`; die Prüf-APK behält ihre eigene Identität.
+native Build-Nummern automatisch. `APP_VARIANT=store` wählt auf Android `de.taptura.app`,
+auf iOS `com.tim180201.mobile` und auf beiden Plattformen das Schema `taptime`.
+Die Android-Prüfprofile verwenden `de.taptura.app.productionvalidation` und `de.taptura.app.validation`.
+Schlüssel, Kartenlinks, Build-Nummern und Gerätewechsel sind in der
+[Android-Build-Anleitung für den PO](../../apps/mobile/README.md#android-builds-mit-den-neuen-kennungen) beschrieben.
 `EXPO_PUBLIC_TAPTIME_RUNTIME_VARIANT=production-validation` bezeichnet dabei weiterhin die
 Produktlaufzeit, nicht die Paketidentität. Es werden keine Schlüssel oder Konten hinzugefügt.
 Grundlage: [Expo Build-Profile](https://docs.expo.dev/build/eas-json/) und

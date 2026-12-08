@@ -38,7 +38,7 @@
       ],
       "blockedPermissions": ["android.permission.FOREGROUND_SERVICE"],
       "allowBackup": false,
-      "package": "com.tim180201.mobile"
+      "package": "de.taptura.app"
     },
     "web": {
       "favicon": "../../shared/brand/app/favicon.png"
