@@ -140,7 +140,10 @@ bei der eigenen Zeile unter Zugänge) und „gelöscht“ doppelt bei gelöschte
   Health ohne Cache, alte Caddy-Assets · Caddy-Negativprüfung: EXIT-Trap verliert `holder` · Monitoring-Test braucht
   GNU-Werkzeuge · ShellCheck CI 0.9 gegen lokal 0.11 · DNS-Wildcard nach dem Pilot verengen · MONITORING.md: nach
   `cat ntfy.new` gleich `clear`; für `daily-healthchecks.curl` fehlt eine Befehlsfolge, bewährt hat sich `grep -v '^url'
-  healthchecks.curl >`, `read -rs u` und `printf … >>` (T-024, P3, mit der nächsten Runbook-Änderung).
+  healthchecks.curl >`, `read -rs u` und `printf … >>` (T-024, P3, mit der nächsten Runbook-Änderung) · DEPLOY.md,
+  Stufe 2: Der Befehl für die Einladungsadresse ist an der US-Konsole kaum fehlerfrei zu tippen (Unterstriche,
+  Doppelpunkt); bewährt hat sich `k=$(grep -io "^taptime.emplo.ee.invitation.redirect.url" $f)` und `,` als
+  Trennzeichen in `sed` (T-162) · `T068aOperatorApi.test.ts` nennt als abgewiesene Kundenadressen nur die neuen (P3).
 - **Sicherheit:** in T-119 (CSP, SECURITY DEFINER, Policies, Anmeldung nach D-139).
 - **Entwicklung:** Root-Build mit veralteten Workspace-Deklarationen (Reihenfolge Identity → Administration → API) ·
   Swift-Tests der iOS-Uhr nur auf macOS · Landing-Workflow-Tests nur unter Linux · PostgreSQL-Suiten seriell · PITR-Test braucht Linux-Werkzeuge und

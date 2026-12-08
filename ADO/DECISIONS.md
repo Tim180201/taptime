@@ -2360,3 +2360,36 @@ bis 449 € im Monat bis 200 Zugänge), die Kontaktadresse und der Feinschliff d
 Nach jedem erfolgreichen Deploy setzt der PO das Tag `deploy/<JJJJ-MM-TT>-<kurzer Commit>` auf den ausgelieferten
 Commit und überträgt es. Erstes Tag: `deploy/2026-12-07-175c223`. Der Befehl kommt mit T-159b in die DEPLOY.md.
 **Warum:** Was wann in Produktion ging, stand bisher nur in STATUS. Ein Tag macht es in Git selbst nachprüfbar.
+
+## D-186 · Website: Preise, Kontaktweg und Darstellung · 07.12.2026 · Tim (PO)
+Entscheidungen zum Prüfbericht von Development (T-161a) und zum Entwurf, Fassung 14. **Preise (ergänzt D-184, dort
+nicht mehr offen):** bis 5 aktive Zugänge 0 €, bis 10: 25 €, bis 20: 49 €, bis 35: 85 €, bis 50: 119 €, bis 75: 175 €,
+bis 100: 229 €, bis 150: 339 €, bis 200: 449 € im Monat, darüber auf Anfrage. Jedes Paket enthält alle Funktionen;
+die Pakete unterscheiden sich nur in der Zahl der Zugänge (D-087). Die Steuerangabe zu den Preisen folgt mit der
+Gewerbe-Bestätigung. **Kontakt:** Demo-Anfragen laufen über einen E-Mail-Knopf mit sichtbarer Adresse
+`kontakt@taptura.de`, kein Formular. **Darstellung:** Überschrift „Ein Tippen. Zeit erfasst.“; der Ablauf spielt
+einmal von selbst und lässt sich anhalten und neu abspielen; nur dunkel, kein Umschalter; die Demo ist mit „in etwa
+20 Minuten“ angekündigt. Texte folgen dem Faktencheck des Prüfberichts.
+**Warum:** Ein Besucher soll ohne Rückfrage sehen, was sein Betrieb zahlt. Eine sichtbare Adresse funktioniert auch
+ohne eingerichtetes Mail-Programm und braucht keinen Formulardienst.
+
+## D-187 · White Label „Marke“: Logo und zwei Farben · 07.12.2026 · Tim (PO)
+Berichtigt den Wortlaut von D-183. „Marke“ umfasst das Logo für hellen und dunklen Hintergrund und zwei frei
+wählbare Farben, eine für die helle und eine für die dunkle Ansicht (`light_accent` und `dark_accent`, Migration
+073). Preis und alles Übrige aus D-183 gelten.
+**Warum:** So ist es gebaut (T-149a) und mit dem PO besprochen. „Eine Akzentfarbe“ in D-183 war missverständlich.
+
+## D-188 · Anbindung an bestehende Systeme nur auf Anfrage · 07.12.2026 · Tim (PO)
+Die Website nennt die Anbindung an ein bestehendes System des Kunden als Leistung auf Anfrage, ohne Zusage:
+„Anbindung an Ihr bestehendes System: auf Anfrage. Wir prüfen gemeinsam, was möglich ist.“ Stand im Code: Es gibt
+keine Schnittstelle für Kunden, nur den CSV-Export. Die erste Anbindung ist T-124 (Business Central für frogs).
+Gebaut und bepreist wird je Auftrag.
+**Warum:** Interessenten fragen danach. Versprochen wird nur, was es gibt (D-184).
+
+## D-189 · Android-Kennung `de.taptura.app` · 08.12.2026 · Tim (PO)
+Die Android-App heißt technisch `de.taptura.app`, die Prüf-Varianten `de.taptura.app.productionvalidation` und
+`de.taptura.app.validation` (bisher `com.tim180201.mobile` mit denselben Endungen). Das iPhone behält seine Kennung:
+Sie erscheint in keinem Link, und ein Wechsel hieße eine neue App bei Apple. Umsetzung in T-160 vor den App-Builds
+für den Pilot; `assetlinks.json` nennt im Übergang alte und neue Kennungen (D-119, T-160b).
+**Warum:** Die Kennung steht im Play-Store-Link und in der Geräteverwaltung von Kunden und ist nach dem ersten Upload
+fest. Die Play-App ist noch nicht angelegt, und die Apps werden ohnehin neu gebaut.

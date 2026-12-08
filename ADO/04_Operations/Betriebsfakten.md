@@ -3,21 +3,23 @@
 Dauerhafte Fakten zu Orten, Werkzeugen und Einstellungen, die der Betrieb und die Entwicklung brauchen. Überschreiben,
 nicht anhängen. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
 
-- „Taptura“ ist der Arbeitsname; Code, Pakete und Abbilder heißen weiter `taptime`, der sichtbare Name kommt aus
-  `shared/product.json`.
+- Taptura ist der Produktname (D-182); Code, Pakete und Abbilder heißen weiter `taptime`, der sichtbare Name kommt
+  aus `shared/product.json`.
 - Server-Betriebssystem (PO 29.11.): Ubuntu 24.04.4 LTS mit GNU coreutils. Die CI läuft fest auf `ubuntu-24.04`. Vor
   einem Upgrade auf 26.04 erst T-153 (anderes `timeout`).
 - Orte (PO 22.10.): Server `taptime-prod` (CX23) in Nürnberg, Storage Box in Falkenstein, Supabase Central EU
   (Frankfurt). Hetzner Cloud Backups aktiv: täglich gegen 10:45 UTC, sieben Plätze, je etwa 2,5 GB, ganze Platte samt
-  Zugangsdaten (D-151); keine Hetzner Cloud Snapshots. AVV mit Hetzner und Brevo offen; bei Supabase ist der Vertrag zur
-  Auftragsverarbeitung mit EU-Standardvertragsklauseln Teil der Nutzungsbedingungen (TL 26.10.), eine Kopie verwahren.
+  Zugangsdaten (D-151); keine Hetzner Cloud Snapshots. AVV mit Hetzner, Brevo und INWX offen; bei Supabase ist der
+  Vertrag zur Auftragsverarbeitung mit EU-Standardvertragsklauseln Teil der Nutzungsbedingungen (TL 26.10.), eine
+  Kopie verwahren.
 - Mac des PO (21.10.): Xcode 26.5 (die aktive Auswahl zeigt auf die Command Line Tools, deshalb je Befehl
   `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`), CocoaPods 1.17.0 über Homebrew, iOS-26.5-Simulator
   (8,5 GB, von Codex ohne Rückfrage geladen; in Xcode unter Einstellungen → Components entfernbar). Damit baut Codex die
   iPhone-App samt Erweiterung lokal unsigniert.
 - Jeder Image-Lauf warnt einmal: 74 fehlende Kind-Manifeste von 16 alten Ständen aus dem September. Gewollt (T-098c);
   die Stände bleiben in `known_versions`, ihre Indizes bleiben erhalten.
-- Supabase (PO): Registrierung aus, E-Mail-Bestätigung an, Linkdauer 1 h (D-113), Site URL `https://admin.tb-infra.de`.
+- Supabase (PO): Registrierung aus, E-Mail-Bestätigung an, Linkdauer 1 h (D-113). Seit dem 08.12. Site URL
+  `https://portal.taptura.de`, Absender `no-reply@taptura.de`, in der Redirect-Liste beide Willkommen-Adressen.
   Grenzen je 5 min und IP: „sign-ups and sign-ins“ 30 (Passwort setzen, Zurücksetzen, Codes) und „token
   verifications“ 30 (Einladungs- und Rücksetzlinks), beide hebt D-139 auf 100; die Anmeldung mit Passwort zählt unter
   „token refreshes“, 150 samt Sitzungserneuerungen (Quellcode supabase/auth, TL 22.10.). Dazu 30 Mails je Stunde; mit eigenem
@@ -36,5 +38,22 @@ nicht anhängen. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
   führt immer dorthin. Unter iOS teilen sich beide Profile eine App.
 - Lokale Prüfordner, nie committen: UI/UX-Durchsicht und Persona-Walkthrough vom 06.10. in `.audit-ux-2026-10/`,
   Einordnung der 191 Befunde in `.audit-2026-09/`, Reviews in `.tXXX-review/`.
-- Hetzner-Konsole: US-Tastatur ohne Einfügen. Auf einer deutschen Mac-Tastatur: `=` ist ´, `-` ist ß, `/` ist -, `:`
-  ist Umschalt+ö, `$` ist Umschalt+4, y und z sind vertauscht. Vor jedem Konsolenfoto `clear`.
+- Hetzner-Konsole: US-Tastatur ohne Einfügen. Auf einer deutschen Mac-Tastatur: `=` ist ´, `-` ist ß, `_` ist
+  Umschalt+ß, `/` ist -, `:` ist Umschalt+ö, `$` ist Umschalt+4, `"` ist Umschalt+ä, `^` ist Umschalt+6, `*` ist
+  Umschalt+8, `(` und `)` sind Umschalt+9 und Umschalt+0, `>` ist Umschalt+Punkt, y und z sind vertauscht. Die
+  Feststelltaste stört die Umschalt-Kombinationen und bleibt aus. Lange Namen in Großbuchstaben sucht besser der
+  Server heraus (`grep -io` mit Punkten statt Unterstrichen). Pfeil nach oben holt frühere Befehle. Der PO bekommt
+  zu jedem Konsolenbefehl die Tastenfolge (Wunsch 07.12.). Vor jedem Konsolenfoto `clear`.
+- Domain und Post (07.12.): `taptura.de` liegt bei INWX. DNS: vier A-Einträge auf `46.225.58.30` (Apex, `www`,
+  `portal`, `api`); für Brevo ein TXT am Apex (`brevo-code`), die CNAME `brevo1._domainkey` und `brevo2._domainkey`
+  und genau ein `_dmarc` (`p=none`, Berichte an Brevo); für das Postfach zwei MX auf `smtp-in0.prod0.webspace.bz` und
+  `smtp-in1.prod0.webspace.bz`, der TXT `prod0.webspacebz._domainkey` und SPF `v=spf1 a mx include:_spf.webspace.bz
+  ~all`. Paket „Mail Starter“ (Server in Berlin, Laufzeit 6 Monate, kündbar frühestens zum 07.06.2027), Verwaltung
+  über INWX → Hosting → verwalten (Froxlor), Webmail `webmail.webspace.bz`. Postfach `kontakt@taptura.de`;
+  `no-reply@taptura.de` leitet dorthin weiter. Eine Domain wird über Domainliste → Weiterleitung → Hosting
+  („Mailspace verknüpfen“) verbunden; INWX legt dabei einen zweiten `_dmarc`-Eintrag an, der wieder zu löschen ist.
+- Brevo (07.12.): Domain `taptura.de` bestätigt (manueller Weg, ohne gebrandete Subdomain), Absender `Taptura` mit
+  `no-reply@taptura.de`. Der bisherige Absender unter `tb-infra.de` besteht noch.
+- Passwortmanager des PO: Die vollständige Kopie der `/opt/taptime/.env` (26 Zeilen) wurde am 08.12. neu verwahrt,
+  Namensvorschlag „Taptura Produktions-.env Stand 08.12.2026“. Die Transport-Passphrase heißt „Taptura
+  env-Transport“. Die Einträge „Taptime Produktions-.env“ und „Taptura.env Stand 22.10.2026“ sind überholt.
