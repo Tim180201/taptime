@@ -9,7 +9,7 @@ const eas = require('../../eas.json');
 
 describe('T-072 iOS configuration', () => {
   it('uses the chosen bundle ID and a TestFlight store profile without changing Android distribution', () => {
-    expect(config.ios.bundleIdentifier).toBe(config.android.package);
+    expect(config.android.package).toBe('de.taptura.app');
     expect(config.ios.bundleIdentifier).toBe('com.tim180201.mobile');
     expect(eas.build['production-validation'].ios).toMatchObject({ distribution: 'store', simulator: false });
     expect(eas.build['production-validation'].distribution).toBe('internal');

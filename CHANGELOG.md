@@ -4,6 +4,7 @@
 
 ### Geändert
 
+- Die Android-App trägt jetzt die Paketkennung `de.taptura.app`. In der Geräteverwaltung lassen sich die beiden Prüf-Apps an ihren eigenen Kennungen erkennen.
 - Neue App-Versionen und Einladungen verwenden die Taptura-Adressen. Die App schreibt `taptura.de` auf neue Karten und liest auch bisherige Karten.
 - Startseite, Verwaltung und API sind zusätzlich unter `taptura.de`, `portal.taptura.de` und `api.taptura.de` erreichbar.
 - Die Anleitung für Entwickler führt vom frischen Klon bis zur lokal gestarteten Weboberfläche.

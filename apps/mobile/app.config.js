@@ -61,9 +61,9 @@ const configuration = {
   android: {
     ...base.expo.android,
     package: productionValidation
-      ? 'com.tim180201.mobile.productionvalidation'
+      ? 'de.taptura.app.productionvalidation'
       : physicalValidation
-        ? 'com.tim180201.mobile.validation'
+        ? 'de.taptura.app.validation'
         : base.expo.android.package,
   },
 };

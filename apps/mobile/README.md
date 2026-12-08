@@ -3,10 +3,53 @@
 Diese Fassung liest NTAG213/215/216 in der geöffneten App: **Erfassen → Tag scannen →
 iPhone an den Tag halten**. Das Apple-Scanfenster erscheint erst nach dem Antippen.
 Start und Stopp entscheidet derselbe Server wie bei Android. Beim Zuordnen eines Tags
-bleibt das iPhone am Tag, bis Lesen und Schreiben abgeschlossen sind. Die Adresse und
-Android-App-Kennung werden zusammen geschrieben; die Seriennummer bleibt die Identität.
+bleibt das iPhone am Tag, bis Lesen und Schreiben abgeschlossen sind. Auf neuen Karten
+steht die Tag-Adresse. Die Seriennummer bleibt die Identität.
 Nicht beschreibbare bzw. nicht NDEF-fähige Tags werden mit einem Hinweis abgewiesen.
 Hintergrund-NFC und Universal Links folgen in T-073.
+
+## Android-Builds mit den neuen Kennungen
+
+| EAS-Profil | Android-Kennung | Ausgabe |
+|---|---|---|
+| `store` | `de.taptura.app` | App Bundle für Google Play |
+| `production-validation` | `de.taptura.app.productionvalidation` | Prüf-APK mit Produktionsanbindung |
+| `physical-validation` | `de.taptura.app.validation` | APK für den NFC-Gerätetest |
+
+Nach dem Merge führt der PO die Schritte im Verzeichnis `apps/mobile` aus.
+
+1. **Schlüssel anlegen.** Rufe für jedes Profil `eas credentials -p android` auf. Wähle das Profil und
+   prüfe die angezeigte Kennung anhand der Tabelle. Lass EAS unter *Keystore* für diese Kennung einen
+   neuen Signaturschlüssel erzeugen. Lies in der Übersicht den Wert *SHA256 Fingerprint* ab. Das geht vor dem Build.
+2. **Kartenlinks vorbereiten.** Gib dem Technical Lead je Kennung den zugehörigen SHA-256-Fingerabdruck.
+   In T-160b ergänzt Development die Zuordnungen in `assetlinks.json`. Warte den freigegebenen Deploy ab.
+   Die bisherigen Einträge gelten weiter, solange Geräte mit alter Kennung im Einsatz sind.
+   Für eine spätere Verteilung über Google Play wird zusätzlich der Fingerabdruck des Play-App-Signaturzertifikats benötigt.
+3. **Build-Nummern fortsetzen.** Ermittle in der EAS-Buildhistorie den höchsten bisherigen Android-`versionCode`
+   über alle Kennungen. Setze vor dem ersten Build für jedes der drei Profile den Remote-Zähler
+   auf einen Wert über diesem Höchststand und mindestens auf die Android-Grenze aus
+   [minimumAppBuilds.json](../backend-api/src/minimumAppBuilds.json) (aktuell 12).
+
+   ```sh
+   eas build:version:set -p android --profile store
+   eas build:version:set -p android --profile production-validation
+   eas build:version:set -p android --profile physical-validation
+   ```
+
+   Kontrolliere vor der Eingabe jeweils die angezeigte Android-Kennung. EAS führt den Zähler je Projekt,
+   Plattform und Kennung. Expo nennt ohne lokalen `versionCode` den Startwert 1. Die für die Prüf-APK
+   verwendete CLI 23.0.0 erhöht im Managed-Projekt mit `autoIncrement` den Standardwert beim ersten Build
+   bereits auf 2. Beides liegt unter der Servergrenze. Ein gesetzter Remote-Wert wird beim nächsten Build um eins erhöht.
+   [Expo zur Versionsverwaltung](https://docs.expo.dev/build-reference/app-versions/#remote-version-source) ·
+   [Android-Versionsauflösung in EAS CLI 23.0.0](https://github.com/expo/eas-cli/blob/v23.0.0/packages/eas-cli/src/build/android/version.ts#L168-L256)
+4. **Freigegebene Builds erstellen.** Für die Produktions-Prüf-APK verwende
+   `npm run android:production-validation:build`. Für den NFC-Gerätetest oder das Store-Bundle wähle beim
+   separat freigegebenen Build `eas build -p android --profile physical-validation` bzw.
+   `eas build -p android --profile store`.
+5. **Prüf-App am Gerät wechseln.** Öffne die bisherige Prüf-App mit Netz. Synchronisiere alle erfassten
+   Zeiten und kläre ausstehende Übertragungen und Archivbestätigungen vor der Deinstallation.
+   Entferne erst dann die bisherige Prüf-App und installiere die neue. Bei paralleler Installation
+   melden sich beide Apps für dieselbe Karte.
 
 ## Erster TestFlight-Build — Tim führt diese Schritte selbst aus
 
