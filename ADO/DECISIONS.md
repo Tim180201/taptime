@@ -2458,3 +2458,13 @@ Speicherung. Mistral erfüllt das mit Zero Data Retention; Sitz in Frankreich, R
 der EU und im EWR (Liste der Unterauftragsverarbeiter, 09.12.2026). Einzelne Dienstleister von Mistral sitzen in den
 USA; das DPA erlaubt Übermittlungen nur mit Angemessenheitsbeschluss oder geeigneten Garantien (Ziffer 8.1).
 Grundlage sind die Vorlagen des TL der Company AI Platform, vom TL am DPA, an der Liste und an der Konsole geprüft.
+
+## D-196 · Betreibername „Tim Bartz - Software Solutions“ · 09.12.2026 · Tim (PO)
+Taptura ist ein Angebot von „Tim Bartz - Software Solutions“, dem Einzelunternehmen von Tim Bartz, Hauptstraße 94, 56727 Mayen-Kürrenberg. So lautet der Name
+laut PO in der Gewerbeanmeldung; der PO hat die Schreibweise mit Bindestrich am 09.12. bestätigt. Das Mistral-Konto
+trägt denselben Namen. AVV-Entwurf samt Anlagen, Verzeichnis, Beschäftigten-Information und Store-Datenschutztext
+nennen ihn ab heute, Impressum und Datenschutzerklärung mit T-167 (Text und Seiten zusammen). „Inhaltlich
+verantwortlich“ im Impressum und die Unterschrift im AVV bleiben „Tim Bartz“. Nicht anwaltlich geprüft.
+**Warum:** ein Name in allen Unterlagen. Bei einem Einzelunternehmen ohne Handelsregister muss der volle Vor- und
+Nachname erkennbar sein; die Geschäftsbezeichnung ergänzt ihn (allgemeine Hinweise der IHK, nicht geprüft).
+Vorschlag vom TL der Company AI Platform, vom TL gegen `main` geprüft und um die Website-Seiten ergänzt.

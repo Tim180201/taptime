@@ -12,7 +12,7 @@
 
 | | Angabe |
 |---|---|
-| Auftragsverarbeiter | Einzelunternehmen des Product Owners Tim Bartz (D-116); Geschäftsbezeichnung `[ergänzen]` |
+| Auftragsverarbeiter | Tim Bartz - Software Solutions, Einzelunternehmen (D-116) |
 | Anschrift und Kontakt | `[Anschrift, E-Mail, Telefon ergänzen]` |
 | Datenschutzbeauftragte Person | `[Bestellungspflicht und gegebenenfalls Kontakt fachanwaltlich klären]` |
 | Verantwortliche | Jeweiliges Kundenunternehmen; dessen Betrieb ist im System eine Organisation |

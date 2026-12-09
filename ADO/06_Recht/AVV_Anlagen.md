@@ -7,8 +7,8 @@
 > Die Fassung für den Kunden steht in [AVV_Vertrag_Entwurf.md](AVV_Vertrag_Entwurf.md). Noch offene Maßnahmen
 > werden ausdrücklich benannt.
 
-Auftragsverarbeiter: Einzelunternehmen des PO Tim Bartz (D-116), `[Geschäftsbezeichnung,
-Anschrift und Kontakt ergänzen]`. Verantwortlicher: `[Kundenunternehmen, Anschrift, Kontakt]`.
+Auftragsverarbeiter: Tim Bartz - Software Solutions, Einzelunternehmen (D-116), Hauptstraße 94, 56727 Mayen-Kürrenberg,
+kontakt@taptura.de. Verantwortlicher: `[Kundenunternehmen, Anschrift, Kontakt]`.
 Betroffen sind Beschäftigte und, soweit identifizierbar, Kunden des Verantwortlichen,
 gegebenenfalls minderjährige Schüler. Freitext ist nicht auf unsensible Inhalte begrenzt.
 

@@ -1,8 +1,8 @@
 # Vertrag zur Auftragsverarbeitung (Art. 28 DSGVO) – Entwurf
 
 > **Entwurf des Technical Lead, keine Rechtsberatung.** Zur Prüfung durch einen Fachanwalt empfohlen.
-> **Stand 09.12.2026 (KI-Support ergänzt, D-195) · Systemstand: Migration 077, ausgeliefert als `a81de55` am
-> 01.12.2026**
+> **Stand 09.12.2026 (KI-Support ergänzt, D-195; Betreibername, D-196) · Systemstand: Migration 077, ausgeliefert als
+> `a81de55` am 01.12.2026**
 > Fassung für den Pilot mit frogs. Dieselbe Fassung liegt als Dokument zum Bearbeiten und Verschicken bei
 > Claude („AVV Taptura – frogs (Entwurf)“). Wer hier ändert, zieht dort nach, und umgekehrt.
 > Die ausführliche Grundlage für Anhang III steht in [AVV_Anlagen.md](AVV_Anlagen.md), die für Anhang II und IV in
@@ -31,7 +31,7 @@ frogs ist für die Daten verantwortlich, Taptura verarbeitet sie im Auftrag.
 | Rolle | Partei |
 | --- | --- |
 | Verantwortlicher | [frogs: Firma, Rechtsform, Anschrift] |
-| Auftragsverarbeiter | Tim Bartz, Einzelunternehmen, [Geschäftsbezeichnung „Taptura“, Anschrift] |
+| Auftragsverarbeiter | Tim Bartz - Software Solutions, Einzelunternehmen, Hauptstraße 94, 56727 Mayen-Kürrenberg; Produkt: Taptura |
 
 Die Kontaktpersonen beider Seiten stehen in Anhang I.
 
@@ -150,7 +150,7 @@ bis IV.
 
 | Angabe | Inhalt |
 | --- | --- |
-| Name | Tim Bartz, Einzelunternehmen, [Geschäftsbezeichnung „Taptura“] |
+| Name | Tim Bartz - Software Solutions, Einzelunternehmen; Produkt: Taptura |
 | Anschrift | [ ] |
 | Kontaktperson: Name, Funktion, Kontaktdaten | Tim Bartz, Inhaber, [E-Mail, Telefon] |
 | Datenschutzbeauftragte Person | [nicht bestellt; ob eine Pflicht besteht, ist anwaltlich zu klären] |

@@ -127,7 +127,7 @@ nicht die Stellenbezeichnung „Geschäftsführung“.
 
 ## Wer die Software und die Speicherung betreibt
 
-Anbieter: Einzelunternehmen Tim Bartz, [Geschäftsbezeichnung, Anschrift, Kontakt].
+Anbieter: Tim Bartz - Software Solutions, Einzelunternehmen, Hauptstraße 94, 56727 Mayen-Kürrenberg, kontakt@taptura.de.
 Er verarbeitet die Daten in unserem Auftrag.
 
 Hetzner betreibt Anwendung und Datenbank in **Nürnberg, Deutschland**. Dort liegen auch tägliche
