@@ -2442,3 +2442,19 @@ und Englisch. Nie bestätigen, ob es zu einer Adresse ein Konto gibt. App-Links 
 Handy: neues Passwort, nie „Zugang entziehen“. Echte Kundenmails erst mit benanntem KI-Dienst (EU, AV-Vertrag,
 kein Training, höchstens 30 Tage Speicherung) samt Eintrag in AVV und Datenschutzerklärung. Daraus T-165.
 **Warum:** Empfehlungen des TL zu den 20 offenen Fragen des Katalogs, vom PO am 09.12. alle übernommen.
+
+## D-195 · KI-Dienst im Support: Mistral AI, in AVV und Datenschutzerklärung · 09.12.2026 · Tim (PO)
+Ergänzt D-194. Der KI-Dienst ist Mistral AI, Paris, nur über `api.mistral.ai` mit Chat Completions, mit Zero Data
+Retention und abgeschaltetem Training (Verwaltungskonsole 09.12.2026, Fotos beim PO unter
+`~/Dokumente/Taptura/Datenschutz/`). Vertrag: DPA vom 27.07.2026, per Verweis Teil der Vertragsbedingungen. Der
+AVV-Entwurf mit frogs nennt Mistral in Anhang IV und beschreibt den Support in Ziffer 1.1, Anhang II und Anhang III
+Abschnitt 10; Hetzner- und INWX-Zeile sind angepasst. Die Datenschutzerklärung bekommt einen Absatz in Abschnitt 4
+und eine Zeile in Abschnitt 11 (T-166, Wortlaut in den Hinweisen der Datei). Der PO hat beide Fassungen am 09.12.
+freigegeben; sie sind nicht anwaltlich geprüft. Vor der Unterschrift des AVV und vor echten Supportmails: Schwärzung
+(C-015) und Löschung im Postfach (C-016) fertig und getestet, Konto unter den Commercial Terms von Mistral bestätigt,
+Anhang III Abschnitt 10 am umgesetzten Ablauf geprüft.
+**Warum:** D-194 verlangt einen benannten KI-Dienst mit AV-Vertrag, ohne Training und mit höchstens 30 Tagen
+Speicherung. Mistral erfüllt das mit Zero Data Retention; Sitz in Frankreich, Rechenzentren für die Schnittstelle in
+der EU und im EWR (Liste der Unterauftragsverarbeiter, 09.12.2026). Einzelne Dienstleister von Mistral sitzen in den
+USA; das DPA erlaubt Übermittlungen nur mit Angemessenheitsbeschluss oder geeigneten Garantien (Ziffer 8.1).
+Grundlage sind die Vorlagen des TL der Company AI Platform, vom TL am DPA, an der Liste und an der Konsole geprüft.

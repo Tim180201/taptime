@@ -41,8 +41,9 @@ Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen 
 
 - **Gewerbe:** Die Anmeldung bei der Stadt Mayen ist eingereicht (29.11.). Die steuerliche Erfassung über ELSTER folgt,
   sobald das Zertifikat erneuert ist. Mit der Bestätigung: Supabase Pro (D-130) und D-U-N-S.
-- **AVV mit frogs:** Entwurf liegt vor (D-178, `ADO/06_Recht/AVV_Vertrag_Entwurf.md`). Platzhalter füllen (Anschrift
-  und Kontakt wie im Impressum, T-134), an frogs schicken.
+- **AVV mit frogs:** Entwurf liegt vor (D-178, `ADO/06_Recht/AVV_Vertrag_Entwurf.md`), seit 09.12. mit Mistral im
+  Support (D-195). Platzhalter füllen (Anschrift und Kontakt wie im Impressum, T-134), an frogs schicken.
+  Unterschreiben erst, wenn C-015 und C-016 fertig sind und Anhang III Abschnitt 10 geprüft ist.
 - **Haftpflicht:** Angebot einholen (Recherche TL 30.11.). Vorher schriftlich bestätigen lassen: SaaS als
   Auftragsverarbeiter mit Daten Minderjähriger, Art. 82 DSGVO und AVV, Inhalt des Cyber-Bausteins.
 - **Umzug (D-182):** Stufe 2 ist erledigt (08.12.). Neue Karten mit `taptura.de` erst nach den Mindest-Builds. Die
@@ -51,7 +52,8 @@ Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen 
 - **Vor dem Deploy von T-164:** AVV Hetzner und INWX abgeschlossen, Supabase über die Nutzungsbedingungen (09.12.).
   Mails über INWX (D-192, geprüft); Brevo-Konto in einigen Tagen schließen, dann DNS aufräumen (Betriebsfakten).
 - **Konten:** neue Abos über `verwaltung@taptura.de`, bestehende Konten einzeln umstellen, INWX nicht (D-193).
-- **Support (D-194):** Übergabepaket fürs Agenten-System fertig; echte Kundenmails erst mit benanntem KI-Dienst.
+- **Support (D-194, D-195):** KI-Dienst Mistral AI mit Zero Data Retention; AVV und Datenschutzerklärung
+  freigegeben (nicht anwaltlich geprüft). Echte Kundenmails erst nach C-015, C-016 und T-166.
 - **Karten:** Musterset NTAG 424 DNA bestellt; nach Eingang an beiden Geräten mit den heutigen Apps prüfen (TL).
 - **Inventur (D-181):** Offen ist `acceptance.yml` (60 Testnamen, drei Texte; der TL legt sie erneut vor), dazu der
   Rechte-Hinweis nach dem Gewerbe. Die Löschliste ist ausgeführt (07.12., Sicherung in `~/taptime-archiv/`).

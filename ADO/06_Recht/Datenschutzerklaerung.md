@@ -20,6 +20,32 @@
 >    Hetzner-Kopien der ganzen Platte (sieben Plätze, D-151) enthalten das Journal; daher „spätestens sieben Tage
 >    später“. Abschnitte 3, 5, 6, 8 und 10 am 09.12. nach den Befunden von Development zu T-164 präzisiert.
 >
+> 4. **KI-Support (Mistral AI), Abschnitte 4 und 11, nicht anwaltlich geprüft (D-195, T-166).** Ergänzt am
+>    09.12.2026 aus Teil D der Vorlagen des Technical Lead der Company AI Platform, Angaben zu Mistral am Vertrag
+>    (DPA vom 27.07.2026), an der Liste der Unterauftragsverarbeiter und an der Verwaltungskonsole (09.12.2026)
+>    geprüft, vom PO am 09.12.2026 freigegeben. Veröffentlichen spätestens, bevor echte Supportmails an Mistral
+>    gehen, und erst wenn die Schwärzung fertig ist (C-015) und das Postfach nach den genannten Fristen löscht
+>    (C-016). Noch nicht unter der Linie: T-166 setzt den folgenden Wortlaut unverändert als letzten Absatz in
+>    Abschnitt 4 und die Zeile in die Tabelle von Abschnitt 11, zusammen mit `apps/landing-web/datenschutz.html`.
+>
+>    **Kundensupport mit KI-Unterstützung.** Mails an support@taptura.de bearbeiten wir mit Unterstützung eines
+>    KI-Assistenten. Er ordnet Ihre Anfrage ein und schreibt einen Antwortentwurf aus unseren Hilfetexten. Vorher
+>    entfernen wir Namen, Kontaktdaten und Nummern aus dem Text, soweit das automatisch möglich ist; Anhänge geben
+>    wir nicht weiter. Jeden Entwurf prüfen wir vor dem Versand und geben ihn selbst frei. Der KI-Dienst ist
+>    Mistral AI, Paris, Frankreich. Mistral verarbeitet die Daten in unserem Auftrag in Rechenzentren in der EU und
+>    im EWR, speichert sie nicht über die Erstellung der Antwort hinaus und nutzt sie nicht zum Training. Einzelne
+>    Dienstleister von Mistral, etwa für Netzwerk und Sicherheit, sitzen auch in den USA. Übermittlungen dorthin
+>    erlaubt der Vertrag mit Mistral nur auf Grundlage eines Angemessenheitsbeschlusses der EU-Kommission oder
+>    geeigneter Garantien wie der EU-Standardvertragsklauseln (Art. 45 und 46 DSGVO). In unserem Support-System
+>    speichern wir Ihre Anfrage und unseren Entwurf verschlüsselt und löschen sie 30 Tage nach der letzten
+>    Bearbeitung. Im Postfach löschen wir Ihre Anfrage 30 Tage nach ihrer Erledigung; unsere Antworten bewahren
+>    wir als Geschäftsbriefe sechs Jahre auf. Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO, sonst Art. 6 Abs. 1
+>    lit. f DSGVO mit unserem Interesse, Anfragen schnell und einheitlich zu beantworten. Wenn Sie mit einem
+>    Menschen sprechen möchten, schreiben Sie „Bitte Rückruf“ in Ihre Mail.
+>
+>    Zeile für Abschnitt 11: Mistral AI, Paris | KI-Unterstützung im Kundensupport | EU und EWR; Sitz Frankreich;
+>    einzelne Dienstleister in den USA
+>
 > **Belege im Code:** Caddy ohne Zugriffsprotokoll (keine `log`-Direktive in `infrastructure/caddy/Caddyfile`);
 > Backend hält je Anfrage einen HMAC der IP-Adresse mit zufälligem Schlüssel je Prozess, Fenster 60 s
 > (`RequestRateLimiter.ts`, `BackendHttpServer.ts`); Nutzungszahl je Monat aus den wirksamen Zeiten (D-170, D-176,
