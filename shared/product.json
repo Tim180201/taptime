@@ -1,4 +1,6 @@
 {
   "name": "Taptura",
-  "appUrl": "https://taptura.de/app"
+  "appUrl": "https://taptura.de/app",
+  "imprintUrl": "https://taptura.de/impressum",
+  "privacyUrl": "https://taptura.de/datenschutz"
 }

@@ -1,3 +1,4 @@
+import { LegalLinks } from '../design/LegalLinks';
 import { MOBILE_AUTH_RATE_LIMIT_MESSAGE } from '../../../../shared/authPolicy';
 import { APP_NAME } from '../../../../shared/product';
 import { BrandMark } from '../design/BrandMark';
@@ -126,6 +127,7 @@ export function LoginScreen({ signIn, signInForEmployeeEnrollment, requestPasswo
         disabled={disabled || submitting}
         testID="password-reset-button" />
       <OutcomeNotice message={message} error={messageIsError}/>
+      <LegalLinks />
       <AppBuildIdentity style={styles.buildIdentity} />
     </ScrollView></Screen>
   );

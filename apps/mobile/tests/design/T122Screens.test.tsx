@@ -10,6 +10,7 @@ import { customerSearch, setupSearch } from '../search/fixtures';
 import { mobileThemes, type MobileTheme } from '../../src/design/tokens';
 import { MobileThemeContext } from '../../src/design/useMobileTheme';
 vi.mock('react-native', async () => ({ ...await vi.importActual<typeof import('react-native')>('react-native-web'),
+  Linking: { openURL: vi.fn().mockResolvedValue(undefined) },
   AccessibilityInfo: { announceForAccessibility: vi.fn(), isReduceMotionEnabled: async () => true, addEventListener: () => ({ remove() {} }) },
 }));
 vi.mock('react-native-safe-area-context', async () => {
@@ -75,6 +76,15 @@ for (const [name, fixture] of Object.entries(fixtures)) it.each(['dark', 'light'
   const elements = Array.from(container.querySelectorAll<HTMLElement>('*'));
   expect(elements.some(e => getComputedStyle(e).backgroundColor === rgb(mobileThemes[theme].color.ground)), name).toBe(true);
   expect(elements.some(e => getComputedStyle(e).color === rgb(mobileThemes[theme].color.text)), name).toBe(true);
+});
+it.each(['LoginScreen', 'SynchronizationScreen'])('%s opens both legal pages in the browser', async name => {
+  const { Linking } = await import('react-native');
+  render(themed('dark', fixtures[name]!()));
+  for (const [label, url] of [['Impressum', 'https://taptura.de/impressum'], ['Datenschutzerklärung', 'https://taptura.de/datenschutz']] as const) {
+    vi.mocked(Linking.openURL).mockClear();
+    fireEvent.click(screen.getByRole('link', { name: label }));
+    expect(Linking.openURL).toHaveBeenCalledExactlyOnceWith(url);
+  }
 });
 it('changes the visible screen without resetting a form or issuing work', () => {
   const login = fixtures.LoginScreen!(); const view = render(themed('dark', login));

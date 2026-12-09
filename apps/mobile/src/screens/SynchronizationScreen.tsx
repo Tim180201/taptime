@@ -1,3 +1,4 @@
+import { LegalLinks } from '../design/LegalLinks';
 import { RestoreReviewNotice } from './RestoreReviewNotice';
 import type { LockScreenCapability, LockScreenTapDiagnostic } from '../lockScreen/contracts';
 import { ThemeSwitch } from '../design/ThemeSwitch';
@@ -57,7 +58,7 @@ export function SynchronizationScreen({ scan, indicator, signOut, lockScreen }: 
     <Text style={{ color: mobileTokens.color.textMuted, fontSize: 13 }}>
       Nichts löschen, nichts neu installieren. Wenn hier etwas hängt, hilft dir der Support.
     </Text>
-    {signOut ? <Card><Text accessibilityRole="header" style={{fontWeight:'800'}}>Konto</Text><ActionButton title="Abmelden" tone="secondary" onPress={signOut} /></Card> : null}
+    {signOut ? <Card><Text accessibilityRole="header" style={{fontWeight:'800'}}>Konto</Text><ActionButton title="Abmelden" tone="secondary" onPress={signOut} /><LegalLinks /></Card> : null}
     {lockScreenState?.notificationsDenied ? <Card><Text>{Platform.OS==='ios'
       ? 'Die laufende Zeit kann auf deinem Sperrbildschirm erscheinen. Erlaube dafür Live-Aktivitäten in den Einstellungen.'
       : 'Die laufende Zeit kann auf deinem Sperrbildschirm erscheinen. Erlaube dafür Benachrichtigungen in den Einstellungen.'}</Text><ActionButton title="Einstellungen öffnen" onPress={()=>lockScreen?.openSettings()}/></Card> : null}

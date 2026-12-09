@@ -451,6 +451,7 @@ p { margin: 0; }
 /* ---------- Footer ---------- */
 footer { border-top: 1px solid var(--line-soft); padding-block: 40px 56px; color: var(--dim); font-size: 14px; }
 footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 28px; align-items: center; }
+footer .legal a { display: inline-flex; align-items: center; min-height: 44px; }
 footer .legal { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-left: auto; }
 
 /* ---------- Scroll-driven reveals (progressive, visible at rest) ---------- */

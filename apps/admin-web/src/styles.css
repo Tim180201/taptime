@@ -745,6 +745,8 @@ button.quiet:hover:not(:disabled), button.text-button:hover:not(:disabled) { col
 .header-actions { align-items: center; justify-content: flex-end; max-width: 100%; }
 .header-actions > label { min-width: 0; max-width: 100%; }
 
+.legal-links { display: flex; flex-wrap: wrap; gap: 0 1rem; }
+.legal-links a { display: inline-flex; align-items: center; min-height: 44px; }
 .workspace-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; margin-top: auto; padding-top: 2rem; color: var(--color-text-muted); font-size: .71875rem; }
 .metric-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
 .metric-card { grid-template-columns: minmax(0,1fr); min-width: 0; min-height: 7.375rem; padding: 1rem 1.125rem; gap: .375rem; }

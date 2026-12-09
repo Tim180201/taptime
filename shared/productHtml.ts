@@ -8,7 +8,9 @@ export function productHtml() {
       const escaped = product.name.replace(/[&<>"']/g, character => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
       })[character]!);
-      return html.replaceAll('%APP_NAME%', escaped);
+      return html.replaceAll('%APP_NAME%', escaped)
+        .replaceAll('%IMPRINT_PATH%', new URL(product.imprintUrl).pathname)
+        .replaceAll('%PRIVACY_PATH%', new URL(product.privacyUrl).pathname);
     },
   };
 }

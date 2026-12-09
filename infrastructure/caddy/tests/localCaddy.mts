@@ -3,7 +3,7 @@ import { get as httpsGet } from 'node:https';
 
 // Production site addresses select the routes in tests too. Only the transport and ports change.
 export function localListeners(source: string): string {
-  return source.replace(/^((?:http:\/\/)?[\w.-]+(?:, (?:http:\/\/)?[\w.-]+)*) \{$/gm, (_, addresses: string) => {
+  return source.replace(/^((?:http:\/\/)?[\w.-]+(?:, (?:http:\/\/)?[\w.-]+)*)[ \t]+\{(?=[ \t]*(?:#[^\r\n]*)?\r?$)/gm, (_, addresses: string) => {
     const local = addresses.split(', ').map(address => address.startsWith('http://')
       ? address + ':8081'
       : 'http://' + address + ':8080');
@@ -12,8 +12,8 @@ export function localListeners(source: string): string {
 }
 
 // Read top-level site headers, skipping the global options and named snippets.
-function* siteBlocks(source: string) {
-  for (const [block, header] of source.matchAll(/^([^\s(#{}][^{}#]*?)\s+\{\r?\n[\s\S]*?^\}/gm)) {
+export function* siteBlocks(source: string) {
+  for (const [block, header] of source.matchAll(/^([^\s(#{}][^{}#\r\n]*?)[ \t]+\{[ \t]*(?:#[^\r\n]*)?\r?\n[\s\S]*?^\}/gm)) {
     yield { block, addresses: header!.split(/[,\s]+/) };
   }
 }

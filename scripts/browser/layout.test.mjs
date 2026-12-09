@@ -306,7 +306,6 @@ for(const width of [390,1440])layoutTest('admin-web', `T116b manual start stays 
 });
 
 // Runs synchronously after all registrations, before builds or Chrome startup.
-shard.assertNotEmpty();
 
 layoutTest('admin-web', 'T148a requires a keyboard-accessible choice on a narrow manual start', {skip:!!process.env.TAPTIME_LAYOUT_SOURCE},async()=>{
   const page=await browser.newPage({viewport:{width:360,height:900}});
@@ -326,3 +325,26 @@ layoutTest('admin-web', 'T148a requires a keyboard-accessible choice on a narrow
     assert.deepEqual(geometry,[]);assert.deepEqual(axe,[]);
   } finally {await page.close();}
 });
+
+layoutTest('admin-web', 'login and workspace open each legal page in a separate browser tab', async () => {
+  const context = await browser.newContext();
+  try {
+    await context.route('https://taptura.de/**', route => route.fulfill({ contentType: 'text/html', body: 'Testseite' }));
+    const page = await context.newPage();
+    for (const [view, scope] of [['/#login', 'main'], ['/#ready', 'footer']]) {
+      await page.goto(webs['admin-web'].origin + view);
+      // The fixture picks its state at startup, also when only the hash changes.
+      await page.reload();
+      for (const [name, path] of [['Impressum', '/impressum'], ['Datenschutzerklärung', '/datenschutz']]) {
+        const [opened] = await Promise.all([
+          context.waitForEvent('page'),
+          page.locator(scope).getByRole('link', { name, exact: true }).click(),
+        ]);
+        await opened.waitForURL('https://taptura.de' + path);
+        await opened.close();
+      }
+    }
+  } finally { await context.close(); }
+});
+
+shard.assertNotEmpty();

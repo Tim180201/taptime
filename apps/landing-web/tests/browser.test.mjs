@@ -16,7 +16,7 @@ const screenshots = process.env.TAPTIME_SCREENSHOTS;
 const caddy = readFileSync(resolve(root, '../../infrastructure/caddy/Caddyfile'), 'utf8');
 const csp = caddy.split('(landing_headers)')[1].match(/Content-Security-Policy "([^"]+)"/)[1];
 let browser, server, origin;
-for (const width of [390, 1440]) for (const route of ['/', '/app', '/tag']) test(`T120 ${route}/${width}: icons, doubled text and axe`, async () => {
+for (const width of [390, 1440]) for (const route of ['/', '/app', '/tag', '/impressum', '/datenschutz']) test(`T120 ${route}/${width}: icons, doubled text and axe`, async () => {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   try {
     await page.goto(origin + route);
@@ -55,6 +55,7 @@ before(async () => {
     if (path === '/') path = '/index.html';
     if (path === '/tag') path = '/tag.html';
     if (path === '/app') path = '/app.html';
+    if (path === '/impressum' || path === '/datenschutz') path += '.html';
     // Assets have content-derived names; locate them across all fixture builds.
     let file = join(output, variant, path);
     if (!existsSync(file) && /^\/(assets|app-assets)\//.test(path)) {
@@ -83,7 +84,7 @@ for (const width of [320,360,390,1440]) for (const route of ['/', '/tag', '/app'
   assert.deepEqual(results.violations.map(v => ({id:v.id,nodes:v.nodes.map(n=>n.target)})), []);
   assert.deepEqual(foreign, []); assert.deepEqual(errors, []);
   if (route === '/tag') {
-    assert.equal(await page.locator('script, a').count(), 0);
+    assert.equal(await page.locator('script, a:not(footer a)').count(), 0);
     const before = await page.locator('main').innerText();
     await page.goto(origin+'/tag?tag=must-not-be-read#private');
     assert.equal(await page.locator('main').innerText(), before);
@@ -243,4 +244,57 @@ test('a configured build renders the mailto button and purpose sentence', async 
   assert.equal(await page.locator('#contact a').getAttribute('href'),'mailto:pilot@example.invalid');
   assert.match(await page.locator('#contact').innerText(),/Wir verwenden Ihre Angaben nur, um Ihre Anfrage zu beantworten\./);
   await page.close();
+});
+
+const legalPages = [
+  { path: '/impressum', title: 'Impressum', source: 'Impressum.md' },
+  { path: '/datenschutz', title: 'Datenschutzerklärung', source: 'Datenschutzerklaerung.md' },
+];
+const normalize = text => text.replace(/\s+/gu, ' ').trim();
+
+for (const width of [320, 1440]) test(`legal pages at ${width}px are readable without scripts and all links work`, async () => {
+  const page = await browser.newPage({ viewport: { width, height: 900 }, javaScriptEnabled: false });
+  const contactPage = await browser.newPage({ viewport: { width, height: 900 } });
+  const foreign = [];
+  page.on('request', request => { if (!request.url().startsWith(origin + '/')) foreign.push(request.url()); });
+  try {
+    for (const { path, title, source } of legalPages) {
+      await page.goto(origin + path);
+      const article = page.getByRole('article');
+      const markdown = readFileSync(resolve(root, '../../ADO/06_Recht', source), 'utf8').split('\n---\n')[1];
+      const plain = markdown.replace(/^\|[-|]+\|$/gm, '').replace(/^#+ |^- |\*\*|\|/gm, ' ');
+      assert.equal(normalize(await article.innerText()), normalize(plain));
+      assert.ok(await article.getByRole('heading', { name: title, level: 1 }).isVisible());
+      assert.equal(await page.locator('script').count(), 0);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      assert.equal(await article.getByRole('table').count(), path === '/datenschutz' ? 1 : 0);
+      // Exercise protocol links without opening an external phone or mail application.
+      await contactPage.goto(origin + path);
+      for (const link of await contactPage.getByRole('article').getByRole('link').all()) {
+        const label = await link.innerText();
+        const expected = label.includes('@') ? 'mailto:' + label : 'tel:' + label.replace(/\s+/g, '');
+        await link.evaluate(el => el.addEventListener('click', event => {
+          event.preventDefault();
+          el.dataset.activated = el.href;
+        }, { once: true }));
+        await link.click();
+        assert.equal(await link.getAttribute('data-activated'), expected);
+      }
+      assert.equal(await article.locator('a[href^="tel:"]').count(), 1);
+      assert.equal(await article.locator('a[href^="mailto:"]').count(), markdown.split('kontakt@taptura.de').length - 1);
+      if (screenshots) {
+        mkdirSync(screenshots, { recursive: true });
+        await page.screenshot({ path: join(screenshots, `${path.slice(1)}-${width}.png`), fullPage: true });
+      }
+    }
+    for (const from of ['/', '/app', '/tag', ...legalPages.map(page => page.path)]) {
+      for (const { path, title } of legalPages) {
+        await page.goto(origin + from);
+        await page.getByRole('contentinfo').getByRole('link', { name: title, exact: true }).click();
+        assert.equal(page.url(), origin + path);
+        assert.ok(await page.getByRole('heading', { name: title, level: 1 }).isVisible());
+      }
+    }
+    assert.deepEqual(foreign, []);
+  } finally { await contactPage.close(); await page.close(); }
 });
