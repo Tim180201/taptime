@@ -2393,3 +2393,23 @@ Sie erscheint in keinem Link, und ein Wechsel hieße eine neue App bei Apple. Um
 für den Pilot; `assetlinks.json` nennt im Übergang alte und neue Kennungen (D-119, T-160b).
 **Warum:** Die Kennung steht im Play-Store-Link und in der Geräteverwaltung von Kunden und ist nach dem ersten Upload
 fest. Die Play-App ist noch nicht angelegt, und die Apps werden ohnehin neu gebaut.
+
+## D-190 · iPhone: Erfassen über die Mitteilung erst mit den neuen Karten · 08.12.2026 · Tim (PO)
+Eine Zwischenstufe mit den heutigen Karten (die Mitteilung öffnet die App, die App scannt sofort selbst) wird nicht
+gebaut. Das Erfassen ohne geöffnete App kommt mit T-073: NTAG 424 DNA mit einer einmaligen Adresse je Berührung; die
+Person tippt auf die Mitteilung, die App öffnet sich und erfasst (D-037). Ein Musterset ist bestellt. Zuerst prüfen
+TL und PO, ob die neuen Karten mit den heutigen Apps als gewöhnliche Karten funktionieren (BEKANNTE). Für T-073
+schreibt der TL vor der Umsetzung einen Entwurf, unter anderem zum Fall ohne Netz.
+**Warum:** Mit den heutigen Karten liefert das iPhone im Hintergrund nur die gemeinsame Adresse, nie die
+Seriennummer. Die Zwischenstufe wäre ungetestet und mit T-073 wieder zu ersetzen.
+
+## D-191 · Impressum und Datenschutzerklärung vor den App-Builds · 08.12.2026 · Tim (PO)
+Impressum (§ 5 DDG) und Datenschutzerklärung erscheinen öffentlich unter `taptura.de/impressum` und
+`taptura.de/datenschutz`, vor der neuen Startseite, die hinter dem Passwort bleibt. App, Portal und die öffentlichen
+Seiten verlinken beide (T-164). Die Angaben fürs Impressum hat der PO am 08.12. genannt (Name, Anschrift, Telefon,
+`kontakt@taptura.de`); eine Umsatzsteuer-ID folgt, falls vorhanden. Die Datenschutzerklärung entwirft der TL aus dem
+Code und den Unterlagen in `ADO/06_Recht/`; vor echten Daten prüft sie ein Anwalt. Präzisiert D-182: Die
+Pflichtseiten warten nicht auf die Gewerbe-Bestätigung.
+**Warum:** Die Pflicht hängt am geschäftlichen Angebot, nicht an der Bestätigung (IHK Düsseldorf, Stand Januar
+2026). Apple verlangt einen Link zur Datenschutzerklärung. Mit den Links in der App muss der Store-Build dafür nicht
+mehr geändert werden.
