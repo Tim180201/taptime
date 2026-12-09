@@ -11,9 +11,27 @@ export function localListeners(source: string): string {
   });
 }
 
+// Read top-level site headers, skipping the global options and named snippets.
+function* siteBlocks(source: string) {
+  for (const [block, header] of source.matchAll(/^([^\s(#{}][^{}#]*?)\s+\{\r?\n[\s\S]*?^\}/gm)) {
+    yield { block, addresses: header!.split(/[,\s]+/) };
+  }
+}
+
+export function httpsSiteNames(source: string): string[] {
+  const names = new Set<string>();
+  for (const { addresses } of siteBlocks(source)) {
+    for (const address of addresses) {
+      const url = new URL(address.includes('://') ? address : 'https://' + address);
+      if (url.protocol === 'https:') names.add(url.hostname);
+    }
+  }
+  return [...names];
+}
+
 export function siteBlock(source: string, address: string): string {
-  for (const match of source.matchAll(/^([^\s(][^\n]*?) \{\n[\s\S]*?^\}/gm)) {
-    if (match[1]!.split(', ').includes(address)) return match[0];
+  for (const { block, addresses } of siteBlocks(source)) {
+    if (addresses.includes(address)) return block;
   }
   throw new Error('Missing production Caddy site: ' + address);
 }

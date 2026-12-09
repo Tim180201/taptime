@@ -4,6 +4,7 @@
 
 ### Geändert
 
+- Die automatische Prüfung der Webadressen wartet auf alle HTTPS-Zertifikate und nennt beim Startfehler die noch fehlenden Adressen.
 - Die Android-App trägt jetzt die Paketkennung `de.taptura.app`. In der Geräteverwaltung lassen sich die beiden Prüf-Apps an ihren eigenen Kennungen erkennen.
 - Neue App-Versionen und Einladungen verwenden die Taptura-Adressen. Die App schreibt `taptura.de` auf neue Karten und liest auch bisherige Karten.
 - Startseite, Verwaltung und API sind zusätzlich unter `taptura.de`, `portal.taptura.de` und `api.taptura.de` erreichbar.
