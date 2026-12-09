@@ -2413,3 +2413,22 @@ Pflichtseiten warten nicht auf die Gewerbe-Bestätigung.
 **Warum:** Die Pflicht hängt am geschäftlichen Angebot, nicht an der Bestätigung (IHK Düsseldorf, Stand Januar
 2026). Apple verlangt einen Link zur Datenschutzerklärung. Mit den Links in der App muss der Store-Build dafür nicht
 mehr geändert werden.
+
+## D-192 · Anmelde-Mails über das INWX-Postfach statt über Brevo · 09.12.2026 · Tim (PO)
+Ersetzt: den Versandweg aus D-057; der Grundsatz bleibt (Supabase verschickt, unser Backend hat keinen Mailcode).
+Supabase verschickt Einladungen und Passwort-Mails seit dem 09.12. über `smtp.webspace.bz:587` mit dem Postfach
+`no-reply@taptura.de`. Dessen Passwort liegt nur im Supabase-Dashboard und im Passwortmanager des PO; Fehlermeldungen
+gehen an `verwaltung@taptura.de` (D-193). Geprüft an einer Passwort-Mail: SPF, DKIM und DMARC bestanden, Link ohne
+Umleitung. Brevo: Schlüssel gelöscht, das Konto schließt der PO nach einigen stabilen Tagen.
+**Warum:** Brevo schaltet das Verfolgen von Klicks und Öffnungen bei Transaktionsmails nur im Enterprise-Tarif auf
+Anfrage ab (im Konto des PO nur „anonym“) und leitet alle Links über eigene Server, auch Einladungs- und
+Rücksetzlinks. INWX verfolgt nichts, steht in Berlin, der AVV ist unterschrieben, das Paket erlaubt 500 Mails je
+Stunde und Domain. Nachteil: keine Zustellübersicht; Fehlermeldungen kommen als Mail an `verwaltung@`.
+
+## D-193 · Eigenes Postfach `verwaltung@taptura.de` für Konten und Abos · 09.12.2026 · Tim (PO)
+Konten und Abos von Taptura laufen künftig über `verwaltung@taptura.de`, ein eigenes Postfach getrennt von
+`kontakt@` und `support@`. Kein Agent und kein Werkzeug des Agenten-Systems bekommt Zugriff darauf. Bestehende Konten
+stellt der PO einzeln um, nicht alle auf einmal. Ausnahme: Das INWX-Konto bleibt auf der privaten Adresse des PO.
+**Warum:** Mails zum Zurücksetzen von Passwörtern für Hetzner, GitHub oder Supabase dürfen nie in einem Postfach
+liegen, das Agenten lesen. Bei INWX liegen Domain und Postfächer; fiele dort etwas aus, wäre das Konto sonst nur über
+eben diese Postfächer zu retten.
