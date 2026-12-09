@@ -1,45 +1,35 @@
-# Custom SMTP für Supabase Auth
+# Anmelde-Mails über INWX
 
-Supabase versendet Auth-E-Mails direkt. SMTP-Zugangsdaten gehören deshalb **nicht** in die
-Taptura-Serverkonfiguration und nicht ins Repository, sondern ausschließlich in Supabase:
-
-`Dashboard → Authentication → SMTP Settings`
-
-Für Brevo eintragen:
+Supabase Auth verschickt Einladungen und Passwort-Mails über das INWX-Postfach
+`no-reply@taptura.de` (D-192). Im Supabase-Dashboard unter
+*Authentication → SMTP Settings* gelten diese Einstellungen.
 
 | Feld | Wert |
 |---|---|
 | Custom SMTP | aktiviert |
 | Sender email | `no-reply@taptura.de` |
 | Sender name | `Taptura` |
-| Host | `smtp-relay.brevo.com` |
+| Host | `smtp.webspace.bz` |
 | Port | `587` |
-| Username | Brevo **SMTP login** |
-| Password | neu erzeugter Brevo **SMTP key** |
+| Username | `no-reply@taptura.de` |
+| Password | Passwort dieses INWX-Postfachs |
 
-SMTP-Key und Login werden nur zwischen Brevo und Supabase übertragen. Nicht in Chat, `.env`,
-Shell-Historie oder Git kopieren. Nach dem Speichern unter `Authentication → Rate Limits` die
-projektweite E-Mail-Grenze prüfen. In Brevo das Link-Tracking für Auth-Mails abschalten.
+Der Product Owner verwahrt das Postfachpasswort im Passwortmanager und trägt es ausschließlich
+im Supabase-Dashboard ein. Es gehört nie in Chat, `.env`, Shell-Historie oder Git.
 
-## DNS für `taptura.de`
+INWX verfolgt weder Öffnungen noch Klicks. Fehlermeldungen gehen an `verwaltung@taptura.de`.
+INWX erlaubt 500 Mails je Stunde und Domain. Die projektweite E-Mail-Grenze in Supabase steht
+unter *Authentication → Rate Limits*. Die DNS-Einträge für den Mailversand stehen in den
+[Betriebsfakten](../ADO/04_Operations/Betriebsfakten.md).
 
-In Brevo die Absenderdomain hinzufügen und die dort für dieses Konto erzeugten SPF- und
-DKIM-Werte **wortgetreu** bei INWX setzen. Keine Schlüsselwerte aus Beispielen
-übernehmen. Bestehende SPF-Einträge berücksichtigen, damit es je Domain nur einen gibt. Zusätzlich genau
-einen DMARC-TXT-Record auf `_dmarc.taptura.de` setzen. Für die Einführung genügt `p=none`, bis reale Zustellberichte eine strengere Policy erlauben.
+## Versand prüfen
 
-Für Antworten und Zustellberichte braucht `taptura.de` einen MX-Eintrag mit zuständigem
-Postfach oder eine eingerichtete Mailweiterleitung.
+Der PO fordert über „Passwort vergessen“ eine echte Passwort-Mail für ein eigenes Konto an.
+Im empfangenen Original prüft er `spf=pass`, `dkim=pass` und `dmarc=pass`. Der
+Passwort-Link führt direkt zum vorgesehenen Ziel, ohne Umleitung über einen Tracking-Dienst.
+Der PO bestätigte diese Ergebnisse am 09.12.2026 an einer echten Passwort-Mail (D-192).
 
-Abschlussprüfung:
-
-1. Brevo zeigt Domain, SPF und DKIM als authentifiziert.
-2. `dig +short TXT taptura.de`, `dig +short TXT <brevo-dkim-host>` und
-   `dig +short TXT _dmarc.taptura.de` liefern die veröffentlichten Werte.
-3. Eine echte Passwortzurücksetzung erreicht ein fremdes Postfach und liegt nicht im Spam.
-4. Die Nachrichtenkopfzeilen zeigen `spf=pass`, `dkim=pass` und `dmarc=pass`.
-
-Der Product Owner richtet DNS, SMTP und die Mailvorlagen ein, pflegt sie bei Änderungen und entfernt
-abgelöste Einstellungen. Bei einem Wechsel der Absenderdomain passt er DNS und Supabase-Sender gemeinsam an.
-Betreff und HTML stehen in den Vorlagen für [Einladung](../docs/mail/Einladung.md) und
-[Passwort zurücksetzen](../docs/mail/Passwort_zuruecksetzen.md).
+Der PO richtet Postfach, DNS, SMTP und Mailvorlagen ein, pflegt sie bei Änderungen und entfernt
+abgelöste Einstellungen. Bei einem Wechsel der Absenderdomain passt er DNS und Supabase-Absender
+gemeinsam an. Betreff und HTML stehen in den Vorlagen für
+[Einladung](../docs/mail/Einladung.md) und [Passwort zurücksetzen](../docs/mail/Passwort_zuruecksetzen.md).

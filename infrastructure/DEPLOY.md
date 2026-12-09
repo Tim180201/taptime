@@ -288,10 +288,9 @@ Versionsdateien der ausgelieferte Ziel-Commit. In einem privaten Browserfenster
 
 Der Product Owner führt die Schritte in dieser Reihenfolge aus.
 
-1. **Brevo und INWX.** Die Absenderdomain `taptura.de` in Brevo hinzufügen. Die angezeigten
-   SPF- und DKIM-Werte wortgetreu bei INWX eintragen und genau einen DMARC-Eintrag mit
-   `p=none` setzen. Die Domain in Brevo bestätigen und `no-reply@taptura.de` als Absender
-   einrichten. DNS und Domainstatus nach der [SMTP-Anleitung](SMTP.md) prüfen.
+1. **Absenderdomain eingerichtet (erledigt).** D-192 hat den damaligen Versand über Brevo am
+   09.12.2026 abgelöst. Supabase verschickt die Anmelde-Mails über das INWX-Postfach
+   `no-reply@taptura.de`. Einstellungen und Zustellprüfung stehen in der [SMTP-Anleitung](SMTP.md).
 2. **Supabase.** Unter *Authentication → URL Configuration* die genaue Adresse
    `https://portal.taptura.de/willkommen` zusätzlich als Redirect erlauben. Den bisherigen
    Eintrag für bereits verschickte Einladungen beibehalten.
