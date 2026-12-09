@@ -1,13 +1,25 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { siteBlock } from '../caddy/tests/localCaddy.mts';
+import { httpsSiteNames, siteBlock } from '../caddy/tests/localCaddy.mts';
 
 const infrastructure = new URL('../', import.meta.url);
 const caddy = readFileSync(new URL('caddy/Caddyfile', infrastructure), 'utf8');
 const health = 'https://api.taptura.de/health';
 const portalVersion = 'https://portal.taptura.de/version.txt';
 const landing = 'https://taptura.de';
+
+test('certificate readiness covers every HTTPS name in the production Caddyfile', () => {
+  assert.deepEqual(httpsSiteNames(caddy).sort(), [
+    'admin.tb-infra.de', 'api.taptura.de', 'api.tb-infra.de', 'betreiber.tb-infra.de',
+    'portal.taptura.de', 'taptura.de', 'tb-infra.de', 'www.taptura.de', 'www.tb-infra.de',
+  ]);
+});
+
+test('a new HTTPS alias is discovered alongside an HTTP-only address', () => {
+  const extraSite = 'http://cleartext.invalid, https://new-alias.invalid {\n}\n';
+  assert.deepEqual(httpsSiteNames(caddy + extraSite), [...httpsSiteNames(caddy), 'new-alias.invalid']);
+});
 
 const defaults = {
   deploy: {
