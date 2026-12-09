@@ -34,5 +34,41 @@
         "C8:41:AB:86:31:99:E6:00:6A:23:A0:B4:96:D4:FB:56:3C:70:F1:AA:A3:79:65:FA:A7:2C:C0:AE:29:D2:FA:F9"
       ]
     }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "de.taptura.app",
+      "sha256_cert_fingerprints": [
+        "F8:EA:70:A0:18:13:73:6B:AA:D1:EC:2A:60:FE:77:B2:98:32:52:77:D6:C9:FF:12:E6:FF:52:B7:82:1B:C7:B9"
+      ]
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "de.taptura.app.productionvalidation",
+      "sha256_cert_fingerprints": [
+        "29:51:92:C3:80:A7:D1:DA:9A:57:A8:6F:FC:3E:46:2D:77:41:7B:C1:37:F7:B5:6F:51:E9:A8:BC:15:DC:D7:77"
+      ]
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "de.taptura.app.validation",
+      "sha256_cert_fingerprints": [
+        "4F:4B:1D:0E:22:D5:8F:EF:D4:C1:FA:7A:90:91:6B:8B:4B:39:D1:C5:5B:44:2D:68:26:F9:A7:A1:67:75:D2:8E"
+      ]
+    }
   }
 ]

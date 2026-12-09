@@ -1,7 +1,7 @@
 import {HeaderOutlet,PageHeader} from './PageHeader';
 import {ThemeSwitch} from './ThemeSwitch';
 import { MIN_PASSWORD_LENGTH } from '../../../shared/authPolicy';
-import { APP_NAME } from '../../../shared/product';
+import { APP_NAME, LEGAL_LINKS } from '../../../shared/product';
 import { BrandMark } from '../../../shared/BrandMark';
 import { AppDownloadSuccess } from './AppDownloadSuccess';
 import { RequiredForm } from './RequiredForm';
@@ -53,6 +53,12 @@ const ReviewsView=lazy(()=>import('./views/ReviewsView'));
 const CustomersView=lazy(()=>import('./views/CustomersView'));
 const OwnTimeView=lazy(()=>import('./views/OwnTimeView'));
 const ManualView=lazy(()=>import('./views/ManualView'));
+
+function LegalLinks() {
+  return <nav className="legal-links" aria-label="Rechtliches">
+    {LEGAL_LINKS.map(({ label, url }) => <a key={url} href={url} target="_blank" rel="noreferrer">{label}</a>)}
+  </nav>;
+}
 
 export function App({
   administration,
@@ -181,6 +187,7 @@ export function App({
           >
           Passwort vergessen
         </button></RequiredForm><p className="supporting">Noch keinen Zugang? Ihre Verwaltung lädt Sie per E-Mail ein.</p>
+        <LegalLinks />
       </section>
     </main>;
   }
@@ -269,7 +276,7 @@ function ReadyAdministration({state,administration,accountInvitations,route,navi
         {activeRoute.view==='manuell'?<ManualView state={state} administration={administration}/>:null}
       </Suspense>
       </AdministrationErrorBoundary>
-      <footer className="workspace-footer"><span>Deutsche Ortszeit{state.managedPeople?.status==='ready'?` · Stand ${new Intl.DateTimeFormat('de-DE',{timeZone:BUSINESS_TIME_ZONE,hour:'2-digit',minute:'2-digit'}).format(new Date(state.managedPeople.value.serverTime))}`:''}</span>{version?<span>Version {version}</span>:null}</footer>
+      <footer className="workspace-footer"><LegalLinks /><span>Deutsche Ortszeit{state.managedPeople?.status==='ready'?` · Stand ${new Intl.DateTimeFormat('de-DE',{timeZone:BUSINESS_TIME_ZONE,hour:'2-digit',minute:'2-digit'}).format(new Date(state.managedPeople.value.serverTime))}`:''}</span>{version?<span>Version {version}</span>:null}</footer>
     </main>
     {compact?<nav className="mobile-navigation" aria-label="Hauptnavigation">{directViews.map(item=><a key={item.slug} href={canonicalRoutePath(defaultRoute(item.slug,state.selectedLocation?.id??null))} aria-current={item.slug===activeRoute.view?'page':undefined} onClick={event=>navigateFromLink(event,defaultRoute(item.slug,state.selectedLocation?.id??null),navigate)}><SectionIcon view={item.slug}/><span>{item.label}</span></a>)}
       <button className="quiet" aria-haspopup="dialog" aria-expanded={moreOpen} onClick={()=>setMoreOpen(true)}><svg className="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg><span>Mehr</span></button>

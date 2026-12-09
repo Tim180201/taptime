@@ -2,7 +2,7 @@
 
 > **Entwurf, rechtliche Prüfung mit B15** (Codeabgleich T-134) und vor Einreichung durch den
 > Fachanwalt. Entwurf des Technical Lead, keine Rechtsberatung.
-> **Stand 22.10.2026 · Systemstand: Migration 062, bis T-104c**
+> **Technischer Stand 22.10.2026 · Migration 062, bis T-104c. Anbieter- und Vertragsstand 09.12.2026.**
 > Technische Vorlage einschließlich noch auszuliefernder Server-/App-Funktionen; keine
 > veröffentlichte Datenschutzerklärung und keine bereits eingereichten Store-Antworten.
 
@@ -91,16 +91,16 @@ Erforderlichkeit müssen je Datenart angegeben werden, nicht pauschal für die g
 
 | Weg | Stand / Bestätigung |
 |---|---|
-| Produkt-API und Datenbank bei Hetzner | Nürnberg, Deutschland; AVV noch nicht abgeschlossen (PO, 22.10.2026) |
-| Hetzner Cloud Backups der ganzen Server-Systemplatte einschließlich Datenbank, Konfiguration und Zugangsdaten | Nürnberg, meist anderes Rechenzentrum am selben Standort; sieben rotierende Plätze, bei fortlaufend täglicher Erstellung höchstens sieben Tage; AVV noch nicht abgeschlossen (PO, 22.10.2026) |
-| Borg-/WAL-Sicherungen auf Hetzner Storage Box | Falkenstein, Deutschland; AVV noch nicht abgeschlossen (PO, 22.10.2026) |
-| Supabase für Anmeldung/Sitzung | Central EU (Frankfurt), `eu-central-1`; US-Mutter, D-006 offen; AVV noch nicht abgeschlossen (PO, 22.10.2026) |
-| Supabase → Brevo für Anmelde-/Einladungs-/Rücksetzmails | Versand nach D-057; AVV noch nicht abgeschlossen (PO, 22.10.2026); Orte/Unterauftragnehmer prüfen |
-| ntfy.sh / healthchecks.io | Feste Störungstexte bzw. HEAD-Lebenszeichen ohne Nutzdatenrumpf; Verbindungs-/Betreibermetadaten, keine fachlichen Endnutzerinhalte im Meldeweg |
+| Produkt-API und Datenbank bei Hetzner | Nürnberg, Deutschland. AVV abgeschlossen am 09.12.2026. |
+| Hetzner Cloud Backups der ganzen Server-Systemplatte einschließlich Datenbank, Konfiguration und Zugangsdaten | Nürnberg, meist anderes Rechenzentrum am selben Standort. Sieben rotierende Plätze, bei fortlaufend täglicher Erstellung höchstens sieben Tage. AVV abgeschlossen am 09.12.2026. |
+| Borg-/WAL-Sicherungen auf Hetzner Storage Box | Falkenstein, Deutschland. AVV abgeschlossen am 09.12.2026. |
+| Supabase für Anmeldung/Sitzung | Central EU (Frankfurt), `eu-central-1`. US-Mutter, Drittlandfrage D-006 offen. Der AVV mit EU-Standardvertragsklauseln ist Teil der Nutzungsbedingungen. Eine Kopie liegt beim PO (09.12.2026). |
+| Supabase → INWX für Anmelde-/Einladungs-/Rücksetzmails | SMTP-Versand über ein Postfach in Berlin, Deutschland (D-192). INWX erhält Empfängeradresse und Mailinhalt einschließlich Link. Öffnungen und Klicks werden nicht verfolgt. AVV abgeschlossen am 09.12.2026. |
+| ntfy.sh / healthchecks.io | Feste Störungstexte bzw. HEAD-Lebenszeichen ohne fachliche Endnutzerinhalte. Betreiberkonto, Verbindungsmetadaten, Ort und Vertragsbedarf sind zu prüfen. |
 | GitHub / GHCR | Quelltext, CI und Abbilder ohne Endnutzerdaten im vorgesehenen Ablauf |
 
-Die drei Standorte und der ausstehende Abschluss aller drei AVV sind vom PO am 22.10.2026
-bestätigt. Die AVV müssen vor den ersten echten Daten abgeschlossen sein (D-116).
+Die Standorte von Produkt-API, Storage Box und Anmeldung hat der PO am 22.10.2026 bestätigt.
+Die AVV sind Voraussetzung vor den ersten echten Daten (D-116).
 Netz-Endpunkte verarbeiten IP-Adressen. Eigene Diagnoseprotokolle übernehmen keine IP, E-Mail
 im Klartext, Token oder Anfragekörper; Anbieterprotokolle und Fristen lassen sich aus dem
 Repository nicht vollständig belegen. Keine pauschale Aussage zu rein deutscher/europäischer

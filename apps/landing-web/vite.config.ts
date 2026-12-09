@@ -14,6 +14,8 @@ export default defineConfig({
     rollupOptions: {
       input: {
         index: fileURLToPath(new URL('./index.html', import.meta.url)),
+        impressum: fileURLToPath(new URL('./impressum.html', import.meta.url)),
+        datenschutz: fileURLToPath(new URL('./datenschutz.html', import.meta.url)),
         tag: fileURLToPath(new URL('./tag.html', import.meta.url)),
         app: fileURLToPath(new URL('./app.html', import.meta.url)),
       },

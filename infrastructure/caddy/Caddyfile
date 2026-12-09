@@ -211,6 +211,12 @@ tb-infra.de, taptura.de {
 		handle /tag/ {
 			redir * /tag 308
 		}
+		handle /impressum/ {
+			redir * /impressum 308
+		}
+		handle /datenschutz/ {
+			redir * /datenschutz 308
+		}
 		handle /.well-known/assetlinks.json {
 			root * /srv/landing-web/current
 			header Content-Type "application/json"
@@ -220,13 +226,17 @@ tb-infra.de, taptura.de {
 		handle @landingApi {
 			respond 404
 		}
-		@landingPublic path /tag /app /robots.txt /version.txt /favicon.svg /favicon.ico /apple-touch-icon.png /brand/app-icon.png
+		@landingPublic path /tag /app /impressum /datenschutz /robots.txt /version.txt /favicon.svg /favicon.ico /apple-touch-icon.png /brand/app-icon.png
 		handle @landingPublic {
 			root * /srv/landing-web/current
 			@tag path /tag
 			rewrite @tag /tag.html
 			@app path /app
 			rewrite @app /app.html
+			@impressum path /impressum
+			rewrite @impressum /impressum.html
+			@datenschutz path /datenschutz
+			rewrite @datenschutz /datenschutz.html
 			file_server
 		}
 		# The download page has its own bundle; private homepage assets stay protected.

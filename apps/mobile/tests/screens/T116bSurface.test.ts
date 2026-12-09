@@ -7,9 +7,10 @@ import type { AdminSetupCapability } from '../../src/administration/contracts';
 import type { MobileWorkCapability } from '../../src/work/contracts';
 import type { OfflineManualCaptureCapability } from '../../src/offline/OfflineCaptureCoordinator';
 const native=vi.hoisted(()=>({announce:vi.fn(),focus:vi.fn()}));
-vi.mock('react-native',()=>{
+vi.mock('react-native',async()=>{
+ const { Pressable } = await vi.importActual<typeof import('react-native')>('react-native-web');
  const view=({children,ref,style,focusable,accessible,accessibilityLabel,onLayout}:{children?:ReactNode;onLayout?:(event:unknown)=>void;ref?:Ref<HTMLDivElement>;style?:unknown;focusable?:boolean;accessible?:boolean;accessibilityLabel?:string})=>{useEffect(()=>{onLayout?.({nativeEvent:{layout:{height:844}}});},[]);return h('div',{ref,tabIndex:focusable?0:undefined,'aria-label':accessibilityLabel,'data-accessible':accessible,'data-style':JSON.stringify(style)},children);};
- return {Modal:view,RefreshControl:()=>null,View:view,ScrollView:(props:Parameters<typeof view>[0])=>h('div',{'data-scroll':true},view(props)),Keyboard: { dismiss: vi.fn() }, StyleSheet:{create:(v:unknown)=>v},Platform:{OS:'android'},BackHandler:{addEventListener:()=>({remove(){}})},findNodeHandle:(node:unknown)=>node,AccessibilityInfo:{isReduceMotionEnabled:async()=>true,addEventListener:()=>({remove(){}}),announceForAccessibility:native.announce,setAccessibilityFocus:native.focus}};
+ return {Pressable,Modal:view,RefreshControl:()=>null,View:view,ScrollView:(props:Parameters<typeof view>[0])=>h('div',{'data-scroll':true},view(props)),Keyboard: { dismiss: vi.fn() }, StyleSheet:{create:(v:unknown)=>v},Platform:{OS:'android'},BackHandler:{addEventListener:()=>({remove(){}})},findNodeHandle:(node:unknown)=>node,AccessibilityInfo:{isReduceMotionEnabled:async()=>true,addEventListener:()=>({remove(){}}),announceForAccessibility:native.announce,setAccessibilityFocus:native.focus}};
 });
 vi.mock('../../src/design/LineIcon',()=>({LineIcon:()=>null}));
 vi.mock('../../src/design/AppBuildIdentity',()=>({AppBuildIdentity:()=>null}));

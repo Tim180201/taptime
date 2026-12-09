@@ -83,6 +83,10 @@ services:
       - no-new-privileges:true
 
   caddy:
+    logging:
+      driver: journald
+      options:
+        tag: taptime-caddy
     image: caddy:2.10.2-alpine
     depends_on:
       backend-api:

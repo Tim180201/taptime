@@ -11,7 +11,7 @@ it.each(['admin-web', 'operator-web', 'landing-web'])('T120 %s ships linked sour
   const output = mkdtempSync(join(tmpdir(), 't120-brand-'));
   try {
     await build({ root: resolve(repository, 'apps', app), envDir: false, logLevel: 'silent', base: '/releases/abcdef0/', build: { outDir: output, emptyOutDir: true } });
-    for (const page of app === 'landing-web' ? ['index.html', 'app.html', 'tag.html'] : ['index.html']) {
+    for (const page of app === 'landing-web' ? ['index.html', 'app.html', 'tag.html', 'impressum.html', 'datenschutz.html'] : ['index.html']) {
       const document = new DOMParser().parseFromString(readFileSync(join(output, page), 'utf8'), 'text/html');
       const icons = [...document.querySelectorAll('link[rel="icon"],link[rel="apple-touch-icon"]')];
       expect(icons.map(icon => icon.getAttribute('href')).sort()).toEqual(['/releases/abcdef0/favicon.svg', '/releases/abcdef0/favicon.ico', '/releases/abcdef0/apple-touch-icon.png'].sort());

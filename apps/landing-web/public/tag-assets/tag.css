@@ -74,3 +74,14 @@ main { width: 100%; max-width: 720px; min-width: 0; margin: auto; padding-block:
 h1 { font-size: clamp(36px, 6vw, 68px); line-height: 1.08; letter-spacing: -.035em; text-wrap: balance; }
 p { font-size: clamp(18px, 2vw, 22px); line-height: 1.6; color: var(--color-text-muted); }
 footer { font-size: 14px; color: var(--color-text-muted); text-align: center; }
+
+.legal { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 1.25rem; }
+.legal a { display: inline-flex; align-items: center; min-height: 44px; color: var(--color-accent); }
+.legal-page { padding-block: 1.5rem 3rem; }
+.legal-page h1 { font-size: clamp(2rem, 5vw, 3.5rem); }
+.legal-page h2 { margin-block: 2rem .5rem; font-size: 1.375rem; }
+.legal-page p, .legal-page li { font-size: 1rem; line-height: 1.65; color: var(--color-text); }
+.legal-page ul { padding-inline-start: 1.5rem; }
+.legal-page a { color: var(--color-accent); }
+.legal-page table { border-collapse: collapse; width: 100%; }
+.legal-page th, .legal-page td { padding: .5em; border-bottom: 1px solid var(--color-text-muted); text-align: left; vertical-align: top; }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { httpsSiteNames, siteBlock } from '../caddy/tests/localCaddy.mts';
+import { httpsSiteNames, localListeners, siteBlock, siteBlocks } from '../caddy/tests/localCaddy.mts';
 
 const infrastructure = new URL('../', import.meta.url);
 const caddy = readFileSync(new URL('caddy/Caddyfile', infrastructure), 'utf8');
@@ -19,6 +19,17 @@ test('certificate readiness covers every HTTPS name in the production Caddyfile'
 test('a new HTTPS alias is discovered alongside an HTTP-only address', () => {
   const extraSite = 'http://cleartext.invalid, https://new-alias.invalid {\n}\n';
   assert.deepEqual(httpsSiteNames(caddy + extraSite), [...httpsSiteNames(caddy), 'new-alias.invalid']);
+});
+
+test('reads every top-level site header, including trailing whitespace and comments', () => {
+  const sources = [caddy, '{\n}\n(example) {\n}\nfirst.invalid {  \n}\nhttp://second.invalid, third.invalid { # alias\n}\n'];
+  for (const source of sources) {
+    const headers = source.split(/\r?\n/).map(line => line.split('#')[0].trimEnd())
+      .filter(line => line.endsWith('{') && !/^[\s({]/.test(line));
+    const addresses = headers.map(line => line.slice(0, -1).trimEnd().split(/[,\s]+/));
+    assert.deepEqual([...siteBlocks(source)].map(site => site.addresses), addresses);
+  }
+  assert.match(localListeners(sources[1]), /http:\/\/second.invalid:8081, http:\/\/third.invalid:8080 \{ # alias/);
 });
 
 const defaults = {
