@@ -15,10 +15,10 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 - **Apps:** in Benutzung iPhone aus `62266b4` (Build 14) und Android aus `5ba70b8`, Geräteprüfung PO 10.11.
   bestanden. Prüf-Builds aus `2ffcd34`: iPhone-Build 16 liegt in TestFlight (06.12.), das Ergebnis für Android ist offen
   (lokales Schema 11: keine ältere App darüber installieren). Die Builds für den Pilot entstehen nach T-160.
-- **Aufgabe:** T-163, Caddy-Test wartet auf alle Zertifikate (Brief in TASK). Auf `main` liegt T-160 (`63664f0`,
-  #20; CI `48111631414` und Image-Lauf `48113386056` laut Development grün, Baum vom TL geprüft), nicht
-  ausgeliefert; es geht mit T-164 aus. T-150 bis T-152 und T-123b warten auf frogs.
-- **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #20. Ein CI-Lauf
+- **Aufgabe:** T-164, Pflichtseiten und Kartenlinks (D-191, Brief in TASK). Auf `main` liegen T-160 (`63664f0`, #20)
+  und T-163 (`9d2aef7`, #22; CI `48273474140` und Image-Lauf `48274974039` laut Development grün, Baum vom TL
+  geprüft), nicht ausgeliefert; beide gehen mit T-164 aus. T-150 bis T-152 und T-123b warten auf frogs.
+- **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #22. Ein CI-Lauf
   verbraucht 49 Minuten Kontingent und läuft fest auf `ubuntu-24.04`, wie der Server (Ubuntu 26.04: T-153). Der TL
   prüft nach Risiko und baut die CI nur vor einem Deploy ganz nach (D-171). Schutz von `main`: T-155.
 - **frogs:** Der Pilot ist zugesagt (CEO, Ende November). Wünsche: nur zugeordnete Schüler, Gruppenstunden, online und
@@ -27,7 +27,7 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Weg zum Pilot
 
-Geräteabnahme der Prüf-Builds → T-163 → T-164 (Pflichtseiten, Kartenlinks) und Deploy → App-Builds und Mindest-Builds
+Geräteabnahme der Prüf-Builds → T-164 (Pflichtseiten, Kartenlinks) und Deploy → App-Builds und Mindest-Builds
 (DEPLOY.md); daneben die Inventur (T-157) und die Website (T-161) → T-150 (strenge Zuordnung) → T-151 (Gruppenstunden,
 Entwurf zuerst) → T-152 (Monatsabschluss) → T-123b (Lohnformat) → Pilot (D-152). Ziel des TL: 1. März 2027.
 Vorschlag an den PO vom 02.12., noch nicht entschieden: Stufe 1 im Januar mit einem Standort, alle zum 1. Februar.
@@ -42,18 +42,20 @@ Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen 
 - **Gewerbe:** Die Anmeldung bei der Stadt Mayen ist eingereicht (29.11.). Die steuerliche Erfassung über ELSTER folgt,
   sobald das Zertifikat erneuert ist. Mit der Bestätigung: Supabase Pro (D-130) und D-U-N-S.
 - **AVV mit frogs:** Entwurf liegt vor (D-178, `ADO/06_Recht/AVV_Vertrag_Entwurf.md`). Platzhalter füllen (Anschrift
-  und Kontakt, T-134), an frogs schicken. Vorher die AVV mit Hetzner, Supabase, Brevo und INWX (Postfach) abschließen.
+  und Kontakt wie im Impressum, T-134), an frogs schicken.
 - **Haftpflicht:** Angebot einholen (Recherche TL 30.11.). Vorher schriftlich bestätigen lassen: SaaS als
   Auftragsverarbeiter mit Daten Minderjähriger, Art. 82 DSGVO und AVV, Inhalt des Cyber-Bausteins.
 - **Umzug (D-182):** Stufe 2 ist erledigt (08.12.). Neue Karten mit `taptura.de` erst nach den Mindest-Builds. Die
-  zwei veralteten `.env`-Einträge im Passwortmanager löschen. **T-160:** je neuer Kennung den Schlüssel anlegen und
-  die drei Fingerabdrücke nennen (für T-164); nach dem Deploy die Build-Nummer fortsetzen und bauen (der TL führt).
+  zwei veralteten `.env`-Einträge im Passwortmanager löschen. **T-160:** Schlüssel und Fingerabdrücke liegen vor
+  (09.12.); nach dem Deploy von T-164 die Build-Nummern fortsetzen und bauen (der TL führt).
+- **Vor dem Deploy von T-164:** AVV mit Hetzner, Brevo und INWX abschließen, den Supabase-Vertrag verwahren, in Brevo
+  Klick- und Öffnungsverfolgung der Anmelde-Mails ausschalten (`ADO/06_Recht/Datenschutzerklaerung.md`).
 - **Karten:** Das Musterset NTAG 424 DNA ist bestellt (kommt in den nächsten Tagen). Dann an beiden Geräten mit den
   heutigen Apps prüfen (BEKANNTE, der TL führt).
 - **Inventur (D-181):** Offen ist `acceptance.yml` (60 Testnamen, drei Texte; der TL legt sie erneut vor), dazu der
   Rechte-Hinweis nach dem Gewerbe. Die Löschliste ist ausgeführt (07.12., Sicherung in `~/taptime-archiv/`).
-- **Website (D-186 bis D-188, D-191):** Preise, Kontakt und Darstellung entschieden; die Angaben fürs Impressum liegen
-  vor (08.12.), die Datenschutzerklärung entwirft der TL. Offen: Steuerangabe zu den Preisen, Feinschliff der Texte.
+- **Website (D-186 bis D-188, D-191):** Impressum und Datenschutzerklärung vom PO freigegeben (09.12.,
+  `ADO/06_Recht/`). Offen: Steuerangabe zu den Preisen, Feinschliff der Texte der Startseite.
 - **Store-Links:** TestFlight- und Play-Test-Link liefern. Nach Supabase Pro: Schutz vor geleakten Passwörtern (D-130).
 
 ## Restliche Geräteabnahme (PO)
@@ -69,7 +71,6 @@ Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen 
 ## Beobachten
 
 - GHCR-Aufräumen brach am 14.10. und 01.12. ab (Images veröffentlicht), der nächste Lauf räumte nach. Nie von Hand.
-  Der Caddy-Test der Betreiber-Seite war am 08.12. einmal rot (TLS-Alarm 80, erneuter Lauf grün): T-163.
 - Fehlt einem laufenden Eintrag die Projektion 043, scheitert das Lesen eigener Zeiten (T-103): nach Restore prüfen.
 - Android 16 zeigt laufende Benachrichtigungen als „Live Update“, Android 17 meldet Tags mit Web-Adresse (D-037):
   am ersten solchen Gerät prüfen. Bleibt eine Karte nach dem Lesemodus am Handy liegen, könnte Android sie erneut an
