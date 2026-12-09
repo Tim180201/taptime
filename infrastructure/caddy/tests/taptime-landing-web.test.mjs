@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, chmodSync,
 import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { build } from 'vite';
+import YAML from 'yaml';
 import { localListeners, requestSite } from './localCaddy.mts';
 const id=`t031-landing-${process.pid}`;
 const root=mkdtempSync(join(process.cwd(),'.t031-local-'));
@@ -207,10 +208,7 @@ test('missing hash prevents provisioning even when the landing is disabled',()=>
 });
 
 test('Caddy sends its service log to the journal with the 14-day policy', () => {
-  const config = execFileSync('docker', ['compose', '--env-file', '/dev/null', '--file',
-    'infrastructure/docker-compose.server.yml', 'config', '--no-env-resolution', '--format', 'json'], {
-    env: { ...process.env, TAPTIME_VERSION: 'abcdef0' }, encoding: 'utf8',
-  });
-  assert.deepEqual(JSON.parse(config).services.caddy.logging, { driver: 'journald', options: { tag: 'taptime-caddy' } });
+  const compose = YAML.parse(readFileSync('infrastructure/docker-compose.server.yml', 'utf8'));
+  assert.deepEqual(compose.services.caddy.logging, { driver: 'journald', options: { tag: 'taptime-caddy' } });
   assert.match(readFileSync('infrastructure/logging/taptime-journald.conf', 'utf8'), /^MaxRetentionSec=14day$/m);
 });
