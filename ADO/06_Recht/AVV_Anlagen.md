@@ -18,13 +18,15 @@ gegebenenfalls minderjährige Schüler. Freitext ist nicht auf unsensible Inhalt
 
 **Verarbeitungsorte (PO bestätigt 22.10.2026):** Hetzner-Server Nürnberg, Deutschland; Storage Box
 Falkenstein, Deutschland; Supabase Central EU (Frankfurt), `eu-central-1` (US-Mutter; D-006 offen).
-Für Hetzner, Supabase und Brevo gilt jeweils: AVV noch nicht abgeschlossen (PO, 22.10.2026).
-Der Abschluss ist Voraussetzung vor den ersten echten Daten (D-116).
+Versand der E-Mails über INWX in Berlin (D-192). AVV mit Hetzner und INWX abgeschlossen am 09.12.2026;
+bei Supabase ist der AVV Teil der Nutzungsbedingungen (Kopie beim PO). Die AVV sind Voraussetzung vor den ersten
+echten Daten (D-116).
 Verträge, Unterauftragnehmer und mögliche Drittlandzugriffe bleiben vor Nutzung zu prüfen;
 eine pauschale Zusage zur ausschließlichen Verarbeitung in Deutschland/EU wird nicht gemacht.
 
 **Zugang:** Die Anmeldung erfolgt direkt bei Supabase; das Produkt verwahrt keinen
-Passwort-Prüfwert. Einladungen veranlasst das Backend, E-Mails versendet Supabase über Brevo.
+Passwort-Prüfwert. Einladungen veranlasst das Backend, E-Mails versendet Supabase über das
+INWX-Postfach `no-reply@taptura.de`, ohne Verfolgen von Öffnungen und Klicks (D-192).
 Die App nutzt für Refresh-Token und bestätigte Identität den gerätegebundenen SecureStore,
 unter iOS nur bei entsperrtem Gerät. Passwortsetzen und Wiederherstellung laufen über die
 Webseite. Die gemeinsame Client-Mindestlänge ist zehn Zeichen; korrespondierende

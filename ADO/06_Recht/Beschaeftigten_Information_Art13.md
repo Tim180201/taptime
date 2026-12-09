@@ -12,8 +12,8 @@
 > Interessen sowie Widerspruchs- und Widerrufsrechte ergänzen. Eine pauschale Aussage zur
 > Einwilligung ersetzt diese Prüfung nicht. Empfänger, Fristen und Meldeweg festlegen.
 >
-> **Vor echten Daten offen:** AVV mit dem Softwareanbieter vervollständigen; für Hetzner,
-> Supabase und Brevo gilt jeweils: AVV noch nicht abgeschlossen (PO, 22.10.2026).
+> **Vor echten Daten offen:** AVV mit dem Softwareanbieter vervollständigen. Mit Hetzner und
+> INWX sind AVV abgeschlossen (09.12.2026), bei Supabase ist er Teil der Nutzungsbedingungen.
 > Drittlandfrage zu Supabase mit US-Mutter (D-006), tatsächliche Zugriffe, Garantien und deren
 > Bezugsmöglichkeit fachanwaltlich klären. Es gibt noch keinen allgemeinen Lösch-/Auskunftsweg
 > und keine automatische Löschung fachlicher Daten (T-016). Fristen, Löschaufträge, Umgang
@@ -136,7 +136,7 @@ Diese Kopien enthalten Datenbank, Einstellungen und Zugangsdaten für den Betrie
 Weitere **verschlüsselte Sicherungskopien liegen bei Hetzner in Falkenstein, Deutschland**.
 
 **Supabase in Frankfurt** übernimmt die Anmeldung. Das Unternehmen hat eine US-Mutter.
-**Brevo** versendet darüber Anmelde-, Einladungs- und E-Mails zum Zurücksetzen des Passworts.
+Einladungen und E-Mails zum Zurücksetzen des Passworts gehen über ein Postfach bei **INWX in Berlin**.
 Zugriffe außerhalb der EU: [Empfänger, Schutzmaßnahmen, Bezugsquelle].
 
 ntfy.sh erhält feste Störungsmeldungen, healthchecks.io ein Lebenszeichen. Sie erhalten

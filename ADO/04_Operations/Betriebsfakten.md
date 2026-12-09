@@ -9,9 +9,13 @@ nicht anhängen. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
   einem Upgrade auf 26.04 erst T-153 (anderes `timeout`).
 - Orte (PO 22.10.): Server `taptime-prod` (CX23) in Nürnberg, Storage Box in Falkenstein, Supabase Central EU
   (Frankfurt). Hetzner Cloud Backups aktiv: täglich gegen 10:45 UTC, sieben Plätze, je etwa 2,5 GB, ganze Platte samt
-  Zugangsdaten (D-151); keine Hetzner Cloud Snapshots. AVV mit Hetzner, Brevo und INWX offen; bei Supabase ist der
-  Vertrag zur Auftragsverarbeitung mit EU-Standardvertragsklauseln Teil der Nutzungsbedingungen (TL 26.10.), eine
-  Kopie verwahren.
+  Zugangsdaten (D-151); keine Hetzner Cloud Snapshots.
+- Verträge zur Auftragsverarbeitung (09.12.): Hetzner online abgeschlossen (Version 1.2, gilt für alle Leistungen,
+  abrufbar unter `accounts.hetzner.com/account/dpa`); INWX unterschrieben und an `datenschutz@inwx.de` geschickt
+  (Vorlage vom 18.5.2018 mit Anlagen 1 und 2, Bestätigung von INWX offen); Supabase: Teil der Nutzungsbedingungen,
+  „No separate signed DPA is needed“ (Dashboard → Organisation → Legal Documents). Ablage beim PO:
+  `~/Dokumente/Taptura/Verträge/AVV/`. Neue Unterauftragnehmer kündigt Hetzner per Mail an; Widerspruch binnen
+  14 Tagen.
 - Mac des PO (21.10.): Xcode 26.5 (die aktive Auswahl zeigt auf die Command Line Tools, deshalb je Befehl
   `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`), CocoaPods 1.17.0 über Homebrew, iOS-26.5-Simulator
   (8,5 GB, von Codex ohne Rückfrage geladen; in Xcode unter Einstellungen → Components entfernbar). Damit baut Codex die
@@ -23,8 +27,8 @@ nicht anhängen. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
   Grenzen je 5 min und IP: „sign-ups and sign-ins“ 30 (Passwort setzen, Zurücksetzen, Codes) und „token
   verifications“ 30 (Einladungs- und Rücksetzlinks), beide hebt D-139 auf 100; die Anmeldung mit Passwort zählt unter
   „token refreshes“, 150 samt Sitzungserneuerungen (Quellcode supabase/auth, TL 22.10.). Dazu 30 Mails je Stunde; mit eigenem
-  SMTP (Brevo, D-057) ist die Grenze in Supabase einstellbar, Brevo kostenlos 300 Mails am Tag (TL 26.10.); vor dem
-  Einladen aller anheben.
+  SMTP (seit 09.12. INWX, D-192) ist die Grenze in Supabase einstellbar, INWX erlaubt 500 Mails je Stunde und Domain;
+  vor dem Einladen aller anheben.
 - frogs (PO 28.09.): etwa 200 Lehrer, 5 Standorte mit je einer Standortleitung, 400–500 Schüler als Kunden; Start
   womöglich mit wenigen Lehrern. Offene Fragen für den CEO-Termin stehen im PLAN.
 - Apps ohne Versionskopf (vor T-096) werden weiter angenommen; Pflicht erst, wenn alle Pilotgeräte einen Build ab T-096
@@ -48,12 +52,18 @@ nicht anhängen. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
   `portal`, `api`); für Brevo ein TXT am Apex (`brevo-code`), die CNAME `brevo1._domainkey` und `brevo2._domainkey`
   und genau ein `_dmarc` (`p=none`, Berichte an Brevo); für das Postfach zwei MX auf `smtp-in0.prod0.webspace.bz` und
   `smtp-in1.prod0.webspace.bz`, der TXT `prod0.webspacebz._domainkey` und SPF `v=spf1 a mx include:_spf.webspace.bz
-  ~all`. Paket „Mail Starter“ (Server in Berlin, Laufzeit 6 Monate, kündbar frühestens zum 07.06.2027), Verwaltung
-  über INWX → Hosting → verwalten (Froxlor), Webmail `webmail.webspace.bz`. Postfach `kontakt@taptura.de`;
-  `no-reply@taptura.de` leitet dorthin weiter. Eine Domain wird über Domainliste → Weiterleitung → Hosting
-  („Mailspace verknüpfen“) verbunden; INWX legt dabei einen zweiten `_dmarc`-Eintrag an, der wieder zu löschen ist.
-- Brevo (07.12.): Domain `taptura.de` bestätigt (manueller Weg, ohne gebrandete Subdomain), Absender `Taptura` mit
-  `no-reply@taptura.de`. Der bisherige Absender unter `tb-infra.de` besteht noch.
+  ~all`. Paket „Mail Starter“ (Server in Berlin, 50 Postfächer, 10 GB, Versand per SMTP bis 500 Mails je Stunde und
+  Domain, Laufzeit 6 Monate, kündbar frühestens zum 07.06.2027), Verwaltung über INWX → Hosting → verwalten
+  (Froxlor), Webmail `webmail.webspace.bz`, am Mac in der App Mail (IMAP `mail.webspace.bz` 993, SMTP
+  `smtp.webspace.bz` 587, Benutzer ist die ganze Adresse). Eine Domain wird über Domainliste → Weiterleitung →
+  Hosting („Mailspace verknüpfen“) verbunden; INWX legt dabei einen zweiten `_dmarc`-Eintrag an, der zu löschen ist.
+- Postfächer (09.12.): `kontakt@` (Anfragen, Impressum), `support@` (für das Agenten-System), `verwaltung@` (Konten
+  und Abos, D-193), `no-reply@` (500 MiB, Versandkonto für Supabase nach D-192, leitet an `verwaltung@` weiter).
+  Passwörter nur im Passwortmanager; das von `no-reply@` zusätzlich im Supabase-Dashboard.
+- Brevo (09.12.): nicht mehr genutzt (D-192), SMTP- und API-Schlüssel gelöscht. Offen beim PO: das Konto nach
+  einigen stabilen Tagen schließen (damit fällt auch der alte Absender unter `tb-infra.de`), danach bei INWX die
+  Einträge `brevo-code`, `brevo1._domainkey` und `brevo2._domainkey` löschen und im `_dmarc` die Berichte an Brevo
+  (`rua=mailto:rua@dmarc.brevo.com`) entfernen.
 - Passwortmanager des PO: Die vollständige Kopie der `/opt/taptime/.env` (26 Zeilen) wurde am 08.12. neu verwahrt,
   Namensvorschlag „Taptura Produktions-.env Stand 08.12.2026“. Die Transport-Passphrase heißt „Taptura
   env-Transport“. Die Einträge „Taptime Produktions-.env“ und „Taptura.env Stand 22.10.2026“ sind überholt.

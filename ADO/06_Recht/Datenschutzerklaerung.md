@@ -2,27 +2,34 @@
 
 > **Hinweise (nicht veröffentlichen)**
 >
-> **Entwurf des Technical Lead, keine Rechtsberatung, vom PO am 09.12.2026 freigegeben.** Geschrieben aus dem Code
-> (Stand `9d2aef7` mit T-164) und den Unterlagen in `ADO/06_Recht/`. Vor den ersten echten Daten prüft ein Anwalt
-> (D-116, D-191).
+> **Entwurf des Technical Lead, keine Rechtsberatung, vom PO am 09.12.2026 freigegeben (Änderungen nach D-192 und
+> den Befunden zu T-164 ebenfalls 09.12.).** Geschrieben aus dem Code (Stand `9d2aef7` mit T-164) und den
+> Unterlagen in `ADO/06_Recht/`. Vor den ersten echten Daten prüft ein Anwalt (D-116, D-191).
 >
 > **Erst veröffentlichen, wenn alles hiervon stimmt (PO, vor dem Deploy von T-164):**
-> 1. Verträge zur Auftragsverarbeitung mit Hetzner, Brevo und INWX sind abgeschlossen; der Vertrag von Supabase
->    mit den EU-Standardvertragsklauseln ist heruntergeladen und verwahrt (Abschnitt 11 sagt das zu).
-> 2. In Brevo sind für die Anmelde-Mails das Verfolgen von Klicks und das Verfolgen von Öffnungen aus
->    (Abschnitt 6 sagt das zu; `infrastructure/SMTP.md` verlangt es, belegt ist es nicht).
-> 3. Der Satz zu 14 Tagen in Abschnitt 3 gilt erst mit T-164: Heute schreibt der Caddy-Container sein Protokoll in
+> 1. ✓ Verträge zur Auftragsverarbeitung (Abschnitt 11): Hetzner online abgeschlossen am 09.12.2026; INWX
+>    unterschrieben und am 09.12.2026 an `datenschutz@inwx.de` geschickt; bei Supabase ist der Vertrag mit den
+>    EU-Standardvertragsklauseln Teil der Nutzungsbedingungen („No separate signed DPA is needed“, Dashboard,
+>    09.12.2026), eine Kopie liegt beim PO. Ablage: `~/Dokumente/Taptura/Verträge/AVV/`.
+> 2. ✓ Anmelde-Mails ohne Verfolgen von Klicks und Öffnungen (Abschnitt 6): Seit dem 09.12.2026 verschickt
+>    Supabase über das INWX-Postfach `no-reply@taptura.de` (D-192); geprüft an einer Passwort-Mail (SPF, DKIM und
+>    DMARC bestanden, Link ohne Umleitung). Brevo wird nicht mehr genutzt.
+> 3. Die zwei Wochen in Abschnitt 3 gelten erst mit T-164: Heute schreibt der Caddy-Container sein Protokoll in
 >    den Standard-Speicher von Docker ohne Frist; T-164 leitet es wie beim Backend nach journald
->    (`MaxRetentionSec=14day`, `infrastructure/logging/taptime-journald.conf`).
+>    (`MaxRetentionSec=14day`, `MaxFileSec=1day`, `infrastructure/logging/taptime-journald.conf`). Die täglichen
+>    Hetzner-Kopien der ganzen Platte (sieben Plätze, D-151) enthalten das Journal; daher „spätestens sieben Tage
+>    später“. Abschnitte 3, 5, 6, 8 und 10 am 09.12. nach den Befunden von Development zu T-164 präzisiert.
 >
 > **Belege im Code:** Caddy ohne Zugriffsprotokoll (keine `log`-Direktive in `infrastructure/caddy/Caddyfile`);
-> Backend speichert IP-Adressen nur im Speicher der Anfragegrenze, Fenster 60 s (`RequestRateLimiter.ts`,
-> `BackendHttpServer.ts`), Diagnosen ohne IP-Adresse (`diagnosticLog.ts`); Portal ohne Cookies, Sitzung nur im
+> Backend hält je Anfrage einen HMAC der IP-Adresse mit zufälligem Schlüssel je Prozess, Fenster 60 s
+> (`RequestRateLimiter.ts`, `BackendHttpServer.ts`); Nutzungszahl je Monat aus den wirksamen Zeiten (D-170, D-176,
+> Migration 077); Diagnosen ohne IP-Adresse (`diagnosticLog.ts`); Portal ohne Cookies, Sitzung nur im
 > Speicher (`persistSession: false` in `SupabaseMemoryAuth.ts`), im Browser nur Erscheinungsbild und ausgeblendete
 > Paket-Hinweise (`theme.ts`, `QuotaNotice.tsx`); keine fremden Skripte, Schriften gebündelt (`@fontsource`,
 > `@expo-google-fonts`); App ohne Analyse-, Absturz-, Update- oder Push-Dienst und ohne Standortrecht
 > (`apps/mobile/package.json`, `app.json`); Sperrbildschirm mit Initialen (D-160, D-161); „App laden“ wählt den
-> Store im Browser (`appDownload.ts`). Orte laut PO vom 22.10.2026 und Betriebsfakten (Postfach 07.12.2026).
+> Store im Browser (`appDownload.ts`). Orte laut PO vom 22.10.2026 und Betriebsfakten (Postfach 07.12.2026,
+> Versand über INWX 09.12.2026).
 > Aufsichtsbehörde laut [BfDI](https://www.bfdi.bund.de/SharedDocs/Adressen/EN/LfD/Rheinland-Pfalz.html).
 >
 > **Bei jeder Änderung an Diensten, Speicherorten, Protokollen oder App-Rechten diese Seite mitziehen.**
@@ -58,12 +65,12 @@ Betrieb. Erreicht uns ein solcher Antrag, leiten wir ihn an den Betrieb weiter.
 Die Website liegt auf einem Server der Hetzner Online GmbH in Nürnberg. Beim Aufruf einer Seite verarbeitet der
 Server technisch notwendige Angaben: Ihre IP-Adresse, die aufgerufene Adresse, den Zeitpunkt und Angaben Ihres
 Browsers. Ohne sie kann die Seite nicht ausgeliefert werden. Wir führen keine Zugriffsprotokolle. Meldet der
-Webserver einen technischen Fehler, kann die Meldung eine IP-Adresse enthalten. Solche Meldungen löschen wir nach
-höchstens 14 Tagen.
+Webserver einen technischen Fehler, kann die Meldung eine IP-Adresse enthalten. Solche Meldungen werden nach etwa
+zwei Wochen gelöscht, in den täglichen Kopien des ganzen Servers spätestens sieben Tage später.
 
 Die Website setzt keine Cookies und nutzt keine Analyse- oder Werbedienste. Schriften und Bilder liegen auf unserem
 Server; Ihr Browser lädt nichts von anderen Anbietern. Die Seite „App laden“ erkennt in Ihrem Browser, ob Sie ein
-iPhone oder ein Android-Gerät nutzen, und zeigt den passenden Store. Diese Angabe verlässt Ihr Gerät nicht.
+iPhone oder ein Android-Gerät nutzen, um den passenden Weg zur App zu zeigen. Wir speichern dazu nichts.
 
 Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO. Unser berechtigtes Interesse ist eine sichere und funktionierende
 Website.
@@ -80,8 +87,9 @@ Anfrage erledigt ist, soweit keine gesetzliche Pflicht zur Aufbewahrung besteht,
 ## 5. Verträge mit Betrieben
 
 Für Angebot, Vertrag und Abrechnung verarbeiten wir die Kontaktdaten der Ansprechpersonen eines Betriebs (Name,
-E-Mail-Adresse, Telefonnummer, Rechnungsangaben) und die Zahl der aktiven Zugänge je Monat, nach der sich der Preis
-richtet. Einzelne Arbeitszeiten verwenden wir dafür nicht.
+E-Mail-Adresse, Telefonnummer, Rechnungsangaben) und die Zahl der Personen, die im jeweiligen Monat Zeiten erfasst
+haben; nach ihr richtet sich der Preis. Diese Zahl berechnet das System aus den erfassten Zeiten. Für die Abrechnung
+sehen und nutzen wir nur die Zahl je Monat, keine einzelnen Arbeitszeiten.
 
 Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO für den Vertrag, Art. 6 Abs. 1 lit. f DSGVO für die
 Ansprechpersonen und Art. 6 Abs. 1 lit. c DSGVO für die gesetzlichen Aufbewahrungsfristen, bei Buchungsbelegen bis
@@ -89,16 +97,17 @@ zu zehn Jahre.
 
 ## 6. Konto, Anmeldung und E-Mails
 
-Zugänge legt Ihr Betrieb an; Sie erhalten dann eine Einladung per E-Mail. Für Anmeldung und Passwort nutzen wir
+Zugänge legt Ihr Betrieb an, den ersten Zugang eines Betriebs legen wir an; Sie erhalten dann eine Einladung per
+E-Mail. Für Anmeldung und Passwort nutzen wir
 Supabase (Supabase Inc.) mit Servern in Frankfurt am Main. App und Browser senden Ihre E-Mail-Adresse und Ihr
 Passwort direkt an Supabase; unser eigener Server sieht Ihr Passwort nicht. Supabase verarbeitet dabei auch Ihre
 IP-Adresse und Angaben zur Sitzung. Supabase Inc. hat ihren Sitz in den USA, Zugriffe aus den USA sind daher nicht
 ausgeschlossen. Grundlage dafür sind die EU-Standardvertragsklauseln im Vertrag mit Supabase (Art. 46 Abs. 2 lit. c
 DSGVO).
 
-Einladungen und Mails zum Zurücksetzen des Passworts verschickt Brevo (Sendinblue SAS, Paris, Frankreich). Brevo
-erhält Ihre E-Mail-Adresse und den Inhalt der Mail. Das Verfolgen von Klicks und Öffnungen ist für diese Mails
-abgeschaltet.
+Einladungen und Mails zum Zurücksetzen des Passworts verschicken wir über unser Postfach bei der INWX GmbH auf
+Servern in Berlin. INWX erhält dafür Ihre E-Mail-Adresse und den Inhalt der Mail. Ob Sie diese Mails öffnen oder
+Links darin anklicken, wird nicht erfasst.
 
 Dies geschieht im Auftrag Ihres Betriebs (Abschnitt 2).
 
@@ -129,7 +138,8 @@ können sie danach noch enthalten sein, bis diese Kopien ersetzt werden; genutzt
 
 - Die App speichert erfasste Zeiten verschlüsselt auf dem Gerät, damit Sie auch ohne Netz erfassen können. Die
   Anmeldung liegt im geschützten Speicher des Geräts.
-- Beim Antippen einer Karte liest die App deren Seriennummer und die Adresse darauf, sonst nichts.
+- Beim Antippen einer Karte liest die App deren Seriennummer, beim Einrichten einer Karte zusätzlich die darauf
+  gespeicherte Adresse und technische Angaben zur Karte, sonst nichts.
 - Während eine Zeit läuft, zeigt die App auf dem Sperrbildschirm eine Mitteilung mit Zustand und Dauer. Kunden
   erscheinen dort nur mit ihren Initialen. Auf Android lassen sich Pause und Ende dort ohne Entsperren auslösen,
   auf dem iPhone nur bei entsperrtem Gerät.
@@ -149,9 +159,11 @@ des Browsers liegen.
 
 ## 10. Sicherheit
 
-Alle Verbindungen sind mit HTTPS verschlüsselt. Damit niemand unseren Dienst mit Anfragen überlastet, zählt der
-Server Anfragen je IP-Adresse; dafür hält er die Adresse höchstens eine Minute im Arbeitsspeicher. Die
-Fehlermeldungen der Anwendung enthalten keine IP-Adressen und werden nach 14 Tagen gelöscht.
+Verbindungen zu Website, Portal und App sind mit HTTPS verschlüsselt; Aufrufe über HTTP leiten wir auf HTTPS um.
+Damit niemand unseren Dienst mit Anfragen überlastet, zählt der Server Anfragen je IP-Adresse; dafür hält er einen
+aus der Adresse berechneten Prüfwert etwa eine Minute im Arbeitsspeicher. Die Fehlermeldungen der Anwendung
+enthalten keine IP-Adressen und werden nach etwa zwei Wochen gelöscht, in den täglichen Kopien des ganzen Servers
+spätestens sieben Tage später.
 
 ## 11. Dienstleister
 
@@ -159,8 +171,7 @@ Fehlermeldungen der Anwendung enthalten keine IP-Adressen und werden nach 14 Tag
 |---|---|---|
 | Hetzner Online GmbH, Gunzenhausen | Server und Sicherungen | Nürnberg und Falkenstein, Deutschland |
 | Supabase Inc. | Anmeldung und Konten | Frankfurt am Main, Deutschland; Sitz USA |
-| Sendinblue SAS (Brevo) | Versand der Anmelde-Mails | Sitz Paris, Frankreich |
-| INWX GmbH | Domain und Postfach | Berlin, Deutschland |
+| INWX GmbH | Domain, Postfach und Versand der Anmelde-Mails | Berlin, Deutschland |
 
 Mit allen bestehen Verträge zur Auftragsverarbeitung nach Art. 28 DSGVO. Wir verkaufen keine Daten und nutzen sie
 nicht für Werbung.

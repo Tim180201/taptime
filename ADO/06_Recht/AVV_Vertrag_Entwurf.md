@@ -216,7 +216,7 @@ Grenzen stehen in Abschnitt 9.
 | Verschlüsselte Sicherungen | Hetzner in Falkenstein |
 | Tägliche Kopie der Serverplatte | Hetzner in Nürnberg |
 | Anmeldung und Einladungen | Supabase, Region EU (Frankfurt) |
-| Versand der E-Mails | Brevo, im Auftrag des Anmeldedienstes |
+| Versand der E-Mails | INWX in Berlin, im Auftrag des Anmeldedienstes |
 
 **2. Zugang zu den Systemen**
 
@@ -336,9 +336,9 @@ eigenen Vertrag zur Auftragsverarbeitung, bevor echte Daten verarbeitet werden.
 
 | Dienstleister | Leistung und Daten | Ort | Vertrag |
 | --- | --- | --- | --- |
-| Hetzner Online GmbH, Industriestr. 25, 91710 Gunzenhausen | Server mit Anwendung und Datenbank: alle Daten aus Anhang II. Verschlüsselte Sicherungen. Tägliche Kopie der Serverplatte. | Nürnberg und Falkenstein, Deutschland | [AVV abgeschlossen am …] |
-| Supabase [Firma und Anschrift laut Vertrag des Anbieters] | Anmeldung, Sitzungen, Einladung, Zurücksetzen des Passworts: E-Mail-Adresse, Prüfwert des Passworts, Verbindungsdaten | Region EU (Frankfurt); Unternehmen mit Sitz in den USA | [AVV abgeschlossen am …; Garantien für den Drittlandbezug: …] |
-| Brevo [Firma und Anschrift laut Vertrag des Anbieters] | Versand der E-Mails für Einladung und Passwort im Auftrag des Anmeldedienstes: E-Mail-Adresse und Inhalt der E-Mail | [laut Vertrag des Anbieters] | [AVV abgeschlossen am …] |
+| Hetzner Online GmbH, Industriestr. 25, 91710 Gunzenhausen | Server mit Anwendung und Datenbank: alle Daten aus Anhang II. Verschlüsselte Sicherungen. Tägliche Kopie der Serverplatte. | Nürnberg und Falkenstein, Deutschland | AVV abgeschlossen am 09.12.2026 |
+| Supabase [Firma und Anschrift laut Vertrag des Anbieters] | Anmeldung, Sitzungen, Einladung, Zurücksetzen des Passworts: E-Mail-Adresse, Prüfwert des Passworts, Verbindungsdaten | Region EU (Frankfurt); Unternehmen mit Sitz in den USA | AVV Teil der Nutzungsbedingungen von Supabase; Garantien für den Drittlandbezug: EU-Standardvertragsklauseln nach Durchführungsbeschluss (EU) 2021/914 |
+| INWX GmbH, Prinzessinnenstr. 30, 10969 Berlin | Versand der E-Mails für Einladung und Passwort im Auftrag des Anmeldedienstes: E-Mail-Adresse und Inhalt der E-Mail | Berlin, Deutschland | AVV abgeschlossen am 09.12.2026 |
 
 Die Kontaktpersonen der Dienstleister ergeben sich aus deren Verträgen.
 

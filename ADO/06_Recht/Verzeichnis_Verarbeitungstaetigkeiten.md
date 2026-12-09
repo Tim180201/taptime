@@ -70,7 +70,8 @@ Die Anmeldung mit E-Mail und Passwort erfolgt direkt zwischen Endgerät und Supa
 und sein Prüfwert werden nicht in der Produktdatenbank gespeichert. Dort werden Anbieteridentität
 und Mitgliedschaft verknüpft. Einladungen verarbeiten Namen und E-Mail; Befehlsbelege enthalten
 unter anderem einen E-Mail-Fingerabdruck und zugeordnete Kennungen. Der Server stößt
-Einladungen über Supabase an; Supabase versendet die Anmelde- und Rücksetzmails über Brevo (D-057).
+Einladungen über Supabase an; Supabase versendet die Anmelde- und Rücksetzmails über das INWX-Postfach
+`no-reply@taptura.de` (D-057, D-192).
 Passwörter werden über die Webseite gesetzt, nicht über ein eigenes Recovery-Schema der App.
 Anbieter verarbeiten auch Verbindungsdaten wie IP-Adressen; ihre tatsächlichen Protokollfristen
 sind vor Vertragsschluss zu klären.
@@ -146,17 +147,17 @@ Datenverkauf oder Modelltraining ist im beschriebenen Produktablauf vorgesehen.
 
 | Anbieter | Leistung und übermittelte Daten | Ort / Vertragsstand |
 |---|---|---|
-| Hetzner Online GmbH | Server mit Anwendung und PostgreSQL, fachliche Daten | Nürnberg, Deutschland (PO bestätigt 22.10.2026); AVV noch nicht abgeschlossen (PO, 22.10.2026) |
-| Hetzner Online GmbH | Aktive Cloud-Backups der gesamten Server-Systemplatte einschließlich Datenbank, Konfiguration und Zugangsdaten; tägliche Rotation, höchstens sieben Tage bei fortlaufend täglicher Erstellung | Nürnberg, Deutschland, meist anderes Rechenzentrum am selben Standort; PO bestätigt 22.10.2026 und Hetzner-FAQ; AVV noch nicht abgeschlossen (PO, 22.10.2026) |
-| Hetzner Online GmbH | Storage Box mit verschlüsselten Datenbank- und WAL-Archiven, gegebenenfalls Schnappschüssen | Falkenstein, Deutschland (PO bestätigt 22.10.2026); AVV noch nicht abgeschlossen (PO, 22.10.2026) |
-| Supabase | Anmeldung, Sitzungen, Einladung/Reset; E-Mail, Authentifizierungs- und Verbindungsdaten | Central EU (Frankfurt), `eu-central-1` (PO bestätigt 22.10.2026); US-Mutter, Drittlandfrage D-006 offen; AVV noch nicht abgeschlossen (PO, 22.10.2026) |
-| Brevo über Supabase | SMTP-Versand von Einladung, Wiederherstellung und weiteren Anmeldemails; Empfängeradresse und Mailinhalt/Link | Versandweg nach D-057; AVV noch nicht abgeschlossen (PO, 22.10.2026); tatsächliche Verarbeitungsorte und Unterauftragnehmer vertraglich prüfen |
+| Hetzner Online GmbH | Server mit Anwendung und PostgreSQL, fachliche Daten | Nürnberg, Deutschland (PO bestätigt 22.10.2026); AVV abgeschlossen am 09.12.2026 |
+| Hetzner Online GmbH | Aktive Cloud-Backups der gesamten Server-Systemplatte einschließlich Datenbank, Konfiguration und Zugangsdaten; tägliche Rotation, höchstens sieben Tage bei fortlaufend täglicher Erstellung | Nürnberg, Deutschland, meist anderes Rechenzentrum am selben Standort; PO bestätigt 22.10.2026 und Hetzner-FAQ; AVV abgeschlossen am 09.12.2026 |
+| Hetzner Online GmbH | Storage Box mit verschlüsselten Datenbank- und WAL-Archiven, gegebenenfalls Schnappschüssen | Falkenstein, Deutschland (PO bestätigt 22.10.2026); AVV abgeschlossen am 09.12.2026 |
+| Supabase | Anmeldung, Sitzungen, Einladung/Reset; E-Mail, Authentifizierungs- und Verbindungsdaten | Central EU (Frankfurt), `eu-central-1` (PO bestätigt 22.10.2026); US-Mutter, Drittlandfrage D-006 offen; AVV Teil der Nutzungsbedingungen, EU-Standardvertragsklauseln (Kopie beim PO, 09.12.2026) |
+| INWX GmbH | Postfach `no-reply@taptura.de` für den SMTP-Versand von Einladung, Wiederherstellung und weiteren Anmeldemails (D-192); Empfängeradresse und Mailinhalt/Link; Postfächer für Anfragen | Berlin, Deutschland; AVV abgeschlossen am 09.12.2026; kein Verfolgen von Öffnungen und Klicks |
 | ntfy.sh | Feste Störungstexte und technische Zustellungsdaten, keine Beschäftigten-/Kundeninhalte im Nachrichtenrumpf | Betreiberkonto, Metadaten, Ort und Vertragsbedarf prüfen |
 | healthchecks.io | Lebenszeichen per HTTP HEAD ohne Nutzdatenrumpf, Verbindungsdaten und Prüfkennung | Betreiberkonto, Metadaten, Ort und Vertragsbedarf prüfen |
 | GitHub / GHCR | Quelltext, CI, Container-Abbilder; im vorgesehenen Ablauf ohne Endnutzerdaten | Entwicklungs-/Lieferdienst; keine fachlichen Produktdaten übertragen |
 
-Die drei Standorte sind vom PO am 22.10.2026 bestätigt. Mit Hetzner, Supabase und Brevo
-ist nach seiner Bestätigung noch kein AVV abgeschlossen; diese Verträge sind Voraussetzung
+Die drei Standorte sind vom PO am 22.10.2026 bestätigt. Mit Hetzner und INWX sind die AVV am 09.12.2026
+abgeschlossen; bei Supabase ist der AVV Teil der Nutzungsbedingungen. Diese Verträge sind Voraussetzung
 vor den ersten echten Daten (D-116). Die Zulässigkeit möglicher Drittlandzugriffe und erforderliche
 Garantien sind vor Vertragsschluss fachanwaltlich zu klären. Es wird keine ausschließlich europäische Verarbeitung
 und keine Abwesenheit von Drittlandübermittlungen zugesagt. Auch reine Betriebsdienste erhalten

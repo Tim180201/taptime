@@ -50,6 +50,26 @@ App führt ein Link zu beiden Seiten. Karten mit `taptura.de/tag` öffnen auch d
    oberster Ebene (ohne globale Optionen und Snippets) gegen die erkannten Blöcke.
 8. **`CHANGELOG.md`:** eine Zeile unter „Unveröffentlicht“.
 
+### Nachtrag 09.12. (D-192, Bericht zu PR #23)
+
+Die Anmelde-Mails gehen seit dem 09.12. über das INWX-Postfach `no-reply@taptura.de` statt über Brevo. Umsetzung im
+bestehenden PR #23 auf `task/t164`: den neuen `main` hineinmergen (kein Rebase), dann:
+
+9. **Datenschutzerklärung neu übernehmen:** In `ADO/06_Recht/Datenschutzerklaerung.md` haben sich die Abschnitte 3,
+   5, 6, 8, 10 und 11 geändert (Brevo entfällt; die Befunde aus Punkt 3 des Berichts sind eingearbeitet). Den Teil
+   unter der Linie aus dem aktuellen `main` wortgetreu übernehmen; die Tests der Seite folgen dem Text.
+10. **Anleitungen zum Mailversand:** `infrastructure/SMTP.md` beschreibt INWX statt Brevo: Host `smtp.webspace.bz`,
+   Port `587`, Benutzer `no-reply@taptura.de`, Passwort dieses Postfachs nur im Supabase-Dashboard (nie in Chat,
+   `.env`, Shell-Historie oder Git); kein Verfolgen von Öffnungen und Klicks; INWX erlaubt 500 Mails je Stunde und
+   Domain. Prüfung: Kopfzeilen einer echten Passwort-Mail mit `spf`, `dkim` und `dmarc` bestanden, Link ohne
+   Umleitung. Die Brevo-Schritte entfallen; die DNS-Einträge von INWX stehen in
+   `ADO/04_Operations/Betriebsfakten.md`. In `infrastructure/DEPLOY.md` Schritt 1 von „Umzug auf taptura.de,
+   Stufe 2“ als erledigt und durch D-192 abgelöst kennzeichnen. In `docs/store/privacy.md` die Zeile
+   „Supabase → Brevo“ durch INWX ersetzen und die Vertragsstände nach
+   `ADO/06_Recht/Verzeichnis_Verarbeitungstaetigkeiten.md` angleichen.
+
+Danach volle CI auf dem neuen Kopf, Review der Änderung, Nachtrag im Bericht und in `gh-pr-checks.txt`.
+
 ### Tests und Nachweis
 
 - Browser-Test der beiden Seiten in großer Breite und in Handy-Breite: lesbar, keine Überbreite, jeder Link bedient.
@@ -68,16 +88,16 @@ Commit-SHA, Pull Request und den CI-Lauf zu genau diesem Commit. Kein Merge vor 
 
 ### Danach (nicht Teil dieser Aufgabe)
 
-Vor dem Deploy erledigt der PO: Verträge zur Auftragsverarbeitung mit Hetzner, Brevo und INWX, den Vertrag von
-Supabase verwahren, in Brevo das Verfolgen von Klicks und Öffnungen für die Anmelde-Mails ausschalten. Erst dann
-stimmt die Datenschutzerklärung. Dann Deploy, Build-Nummern fortsetzen, App-Builds, Mindest-Builds (DEPLOY.md).
+Vor dem Deploy hat der PO am 09.12. die Verträge zur Auftragsverarbeitung mit Hetzner und INWX abgeschlossen und
+den Mailversand auf INWX umgestellt (D-192); damit stimmt die Datenschutzerklärung. Dann Deploy, Build-Nummern
+fortsetzen, App-Builds, Mindest-Builds (DEPLOY.md).
 
 ### Grenzen
 
 - Inhalte der Startseite bleiben bis auf die Fußlinks (T-161). `apps/backend-api/src/minimumAppBuilds.json` bleibt.
 - Keine Migration, kein Lockfile, keine neue Abhängigkeit, nichts unter `ADO/` und `.github/`.
 - Passt eine Vorgabe nicht zum Stand oder fehlt etwas: melden statt erweitern.
-- Kein Deploy, kein Server, kein DNS, kein Supabase, kein Brevo, kein EAS-Build, kein `eas credentials`, keine
+- Kein Deploy, kein Server, kein DNS, kein Supabase, kein Brevo, kein INWX, kein EAS-Build, kein `eas credentials`, keine
   GHCR-Paketaktion, kein manueller Workflow-Start, keine Image-Pulls, nichts installieren. `/opt/taptime/.env` und
   `/etc/taptime-*` liest Development nie.
 - `acceptance.yml`, `.dossier/`, die `junit-*.xml` im Hauptordner und `Claude outputs/` gehören dem PO: nicht
