@@ -2432,3 +2432,13 @@ stellt der PO einzeln um, nicht alle auf einmal. Ausnahme: Das INWX-Konto bleibt
 **Warum:** Mails zum Zurücksetzen von Passwörtern für Hetzner, GitHub oder Supabase dürfen nie in einem Postfach
 liegen, das Agenten lesen. Bei INWX liegen Domain und Postfächer; fiele dort etwas aus, wäre das Konto sonst nur über
 eben diese Postfächer zu retten.
+
+## D-194 · Kundensupport über das Agenten-System: Regeln · 09.12.2026 · Tim (PO)
+Das Agenten-System entwirft Antworten aus `support@taptura.de`; jeder Entwurf geht vor dem Versand an Tim. Maßgeblich
+ist das Übergabepaket `taptura-support-katalog.md` des TL (beim PO, nicht im Repository), 89 Anfragen mit Stufen.
+Preise nennt der Support erst, wenn sie auf der Website stehen und die Steuerangabe geklärt ist. Support-Zeiten
+Mo–Fr 9–17 Uhr, Antwort in der Regel binnen eines Werktags; „sofort“-Fälle erreichen Tim auch außerhalb. Deutsch
+und Englisch. Nie bestätigen, ob es zu einer Adresse ein Konto gibt. App-Links gibt nur Tim heraus. Verlorenes
+Handy: neues Passwort, nie „Zugang entziehen“. Echte Kundenmails erst mit benanntem KI-Dienst (EU, AV-Vertrag,
+kein Training, höchstens 30 Tage Speicherung) samt Eintrag in AVV und Datenschutzerklärung. Daraus T-165.
+**Warum:** Empfehlungen des TL zu den 20 offenen Fragen des Katalogs, vom PO am 09.12. alle übernommen.

@@ -15,7 +15,7 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 - **Apps:** in Benutzung iPhone aus `62266b4` (Build 14) und Android aus `5ba70b8`, Geräteprüfung PO 10.11.
   bestanden. Prüf-Builds aus `2ffcd34`: iPhone-Build 16 liegt in TestFlight (06.12.), das Ergebnis für Android ist offen
   (lokales Schema 11: keine ältere App darüber installieren). Die Builds für den Pilot entstehen nach T-160.
-- **Aufgabe:** T-164 (D-191): PR #23, Kopf `2e4c1c1`, CI und Review grün; Nachtrag D-192 offen. Auf `main`: T-160 (#20)
+- **Aufgabe:** T-164 (D-191): PR #23, Nachtrag D-192 umgesetzt (`7c36347`), Review des TL offen. Auf `main`: T-160 (#20)
   und T-163 (`9d2aef7`, #22; CI `48273474140` und Image-Lauf `48274974039` laut Development grün, Baum vom TL
   geprüft), nicht ausgeliefert; beide gehen mit T-164 aus. T-150 bis T-152 und T-123b warten auf frogs.
 - **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #22. Ein CI-Lauf
@@ -51,8 +51,8 @@ Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen 
 - **Vor dem Deploy von T-164:** AVV Hetzner und INWX abgeschlossen, Supabase über die Nutzungsbedingungen (09.12.).
   Mails über INWX (D-192, geprüft); Brevo-Konto in einigen Tagen schließen, dann DNS aufräumen (Betriebsfakten).
 - **Konten:** neue Abos über `verwaltung@taptura.de`, bestehende Konten einzeln umstellen, INWX nicht (D-193).
-- **Karten:** Das Musterset NTAG 424 DNA ist bestellt (kommt in den nächsten Tagen). Dann an beiden Geräten mit den
-  heutigen Apps prüfen (BEKANNTE, der TL führt).
+- **Support (D-194):** Übergabepaket fürs Agenten-System fertig; echte Kundenmails erst mit benanntem KI-Dienst.
+- **Karten:** Musterset NTAG 424 DNA bestellt; nach Eingang an beiden Geräten mit den heutigen Apps prüfen (TL).
 - **Inventur (D-181):** Offen ist `acceptance.yml` (60 Testnamen, drei Texte; der TL legt sie erneut vor), dazu der
   Rechte-Hinweis nach dem Gewerbe. Die Löschliste ist ausgeführt (07.12., Sicherung in `~/taptime-archiv/`).
 - **Website (D-186 bis D-188, D-191):** Pflichtseiten freigegeben (09.12.). Offen: Steuerangabe zu den Preisen, Texte.
