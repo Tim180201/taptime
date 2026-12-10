@@ -76,10 +76,6 @@ export type AdministrationManagementScope =
       readonly kind: 'locations';
       readonly locations: readonly AdministrationLocation[];
     };
-export interface VolatileInvitationSecret {
-  readonly value: string;
-  readonly expiresAt: string;
-}
 export interface ReassignmentIntent {
   readonly commandId: string;
   readonly nfcTagId: string;
@@ -131,7 +127,7 @@ export interface CursorPage<Value> {
   readonly nextCursor: string | null;
 }
 export type AdminSection = 'setup' | 'employees' | 'timeRecords' | 'reviewItems';
-export type CompletedAdminAction = 'location_created' | 'customer_created' | 'project_created' | 'invitation_created';
+export type CompletedAdminAction = 'location_created' | 'customer_created' | 'project_created';
 export type SectionStatus =
   | { readonly status: 'ready' }
   | { readonly status: 'loading' }
@@ -208,8 +204,6 @@ export type AdminWebState =
       readonly projection: SafeProjection;
       readonly employeeProjection: SafeEmployeeProjection;
       readonly creating: boolean;
-      readonly creatingEmployee: boolean;
-      readonly invitation: VolatileInvitationSecret | null;
       readonly reassignmentIntent: ReassignmentIntent | null;
       readonly reassigning: boolean;
       readonly projects?: readonly SafeProject[];
@@ -253,11 +247,6 @@ export interface AdminWebCapability extends ClientSearchCapability, QuotaAlertsC
   setTimeWindow(fromInclusive: string, toExclusive: string, pinned?: boolean): Promise<void>;
   retrySection(section: AdminSection): Promise<void>;
   createCustomer(displayName: string, locationId?: string): Promise<void>;
-  createEmployeeInvitation(
-    displayName: string,
-    role: 'administrator' | 'standortleitung' | 'employee',
-    locationId?: string | null,
-  ): Promise<void>;
   revokeMembership(membershipId: string, expectedRowVersion: number): Promise<void>;
   readMembershipPayroll?(targetMembershipId: string): Promise<PayrollReadResult<MembershipPayroll>>;
   setPersonnelNumber?(targetMembershipId: string, expectedRowVersion: number, personnelNumber: string | null, commandId: string): Promise<RenameMembershipResult>;
@@ -271,7 +260,6 @@ export interface AdminWebCapability extends ClientSearchCapability, QuotaAlertsC
     role: 'administrator' | 'standortleitung' | 'employee',
   ): Promise<void>;
   loadMoreEmployees(): Promise<void>;
-  dismissInvitation(): void;
   prepareReassignment(nfcTagId: string, targetCustomerId: string): void;
   cancelReassignment(): void;
   confirmReassignment(): Promise<void>;

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {createElement as h} from 'react';
-import {render,screen,fireEvent,cleanup,act,waitFor,within} from '@testing-library/react';
+import {render,screen,fireEvent,cleanup,waitFor,within} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {dayStart,shiftMonth} from '../../src/screens/ownTimeCalendar';
 import type {MobileOwnTimeQueryResponse} from '@taptime/mobile-work-contract';
@@ -13,7 +13,6 @@ const {AccessibilityInfo}=await import('react-native');
 const {ScanScreen}=await import('../../src/screens/ScanScreen');
 const {TimeCalendar}=await import('../../src/screens/TimeCalendar');
 const {LoginScreen}=await import('../../src/screens/LoginScreen');
-const {EmployeeEnrollmentScreen}=await import('../../src/screens/EmployeeEnrollmentScreen');
 const {SynchronizationScreen}=await import('../../src/screens/SynchronizationScreen');
 const active={timeRecordId:'entry',targetId:'target',source:'canonical' as const,targetType:'customer' as const,targetDisplayName:'Kunde X',status:'started' as const,startedAt:'2026-10-04T06:12:00.000Z',stoppedAt:null,startedVia:'manual' as const,stoppedVia:null,breakStartedAt:null};
 const ownTime:MobileOwnTimeQueryResponse={activeRecord:active,records:[],nextCursor:null,windowStartedAt:'2026-09-30T22:00:00.000Z',windowEndedAt:'2026-10-31T23:00:00.000Z'};
@@ -67,30 +66,13 @@ it('keeps reported evidence separate from outstanding transfers',()=>{
  expect(screen.queryByText(/wartet auf Bestätigung/)).toBeNull();
 });
 it('announces reset success once without an alert',async()=>{
- render(h(LoginScreen,{signIn:vi.fn(),signInForEmployeeEnrollment:vi.fn(),disabled:false,requestPasswordReset:async()=> 'requested' as const}));
+ render(h(LoginScreen,{signIn:vi.fn(),disabled:false,requestPasswordReset:async()=> 'requested' as const}));
  fireEvent.change(screen.getByLabelText('E-Mail-Adresse'),{target:{value:'test@example.invalid'}});
  fireEvent.click(screen.getByRole('button',{name:'Passwort vergessen'}));
  await screen.findByText(/Wir haben dir eine E-Mail/);
  // The announcement runs in an effect after the text is committed (flaky CI on 09.10.).
  await waitFor(()=>expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledTimes(1));
  expect(screen.queryByRole('alert')).toBeNull();
-});
-it('retains enrollment input after a temporary failure and announces each result once',async()=>{
- const redeem=vi.fn(async()=>({status:'context_unavailable' as const}));
- const props={notice:null,redeem,signOut:async()=>{}};
- const view=render(h(EmployeeEnrollmentScreen,props));
- fireEvent.change(screen.getByLabelText('Einladungsgeheimnis'),{target:{value:'synthetic-invitation'}});
- await act(async()=>fireEvent.click(screen.getByRole('button',{name:'Einladung sicher einlösen'})));
- view.rerender(h(EmployeeEnrollmentScreen,{...props,notice:'request_failed'}));
- expect((screen.getByLabelText('Einladungsgeheimnis') as HTMLInputElement).value).toBe('synthetic-invitation');
- await waitFor(()=>expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledTimes(1));
- expect(screen.getByText('Die Einladung konnte gerade nicht geprüft werden. Versuche es erneut; deine Eingabe bleibt erhalten.')).toBeDefined();
- let finish!:(value:{status:'context_unavailable'})=>void;
- redeem.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
- fireEvent.click(screen.getByRole('button',{name:'Einladung sicher einlösen'}));
- await screen.findByRole('button',{name:'Einladung wird geprüft …'});
- await act(async()=>finish({status:'context_unavailable'}));
- await waitFor(()=>expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledTimes(2));
 });
 it('offers a direct administrative stop at the person status with its context',async()=>{
  const {PersonTimeScreen}=await import('../../src/screens/PersonTimeScreen');
@@ -126,4 +108,20 @@ it.each([['owner',false],['owner',true],['other',true]] as const)('T147b person 
    for(const name of ['Ändern','Zeit hinzufügen','Zeiteintrag löschen']) expect(!!screen.queryByRole('button',{name})).toBe(who==='owner');
    expect(screen.queryByRole('button',{name:'Beenden'})).toBeNull();
  } finally {clock.mockRestore();}
+});
+
+it('offers sign-in and password reset as the only login actions', () => {
+  render(h(LoginScreen, { signIn: vi.fn(), requestPasswordReset: vi.fn(), disabled: false }));
+  expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Anmelden', 'Passwort vergessen']);
+  expect(screen.queryByText(/Einladung erhalten/)).toBeNull();
+});
+
+it('explains the per-person cooldown when resending an invitation', async () => {
+  const { PersonTimeScreen } = await import('../../src/screens/PersonTimeScreen');
+  const person = { membershipId: 'other', displayName: 'Testperson', role: 'employee' as const,
+    location: null, isRunning: false, runningSince: null, runningTargetDisplayName: null };
+  render(h(PersonTimeScreen, { person, value: null, onBack() {}, onRefresh: async () => {},
+    onResend: async () => 'invitation_rate_limited' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Einladung erneut senden' }));
+  expect(await screen.findByText('Eine Einladung an diese Person kann höchstens alle zehn Minuten verschickt werden. Bitte versuche es später erneut.')).toBeDefined();
 });

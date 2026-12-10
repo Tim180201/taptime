@@ -5,9 +5,6 @@ import { versionedAppFetch } from '../../src/transport/versionedAppFetch';
 import type {
   BackendSessionPort,
   BackendSessionResolution,
-  EmployeeEnrollmentPort,
-  EmployeeEnrollmentRedemption,
-  EphemeralAccessTokenReader,
   ProductSessionContext,
   ProviderAuthEvent,
   ProviderAuthPort,
@@ -172,36 +169,16 @@ class FakeBackendSession implements BackendSessionPort {
   }
 }
 
-class FakeEmployeeEnrollment implements EmployeeEnrollmentPort {
-  readonly calls: Array<{ commandId: string; invitationSecret: string; accessToken: string }> = [];
-  retainedReader: EphemeralAccessTokenReader | null = null;
-  implementation: () => Promise<EmployeeEnrollmentRedemption> =
-    async () => ({ status: 'enrollment_unavailable' });
-
-  async redeem(
-    accessToken: EphemeralAccessTokenReader,
-    commandId: string,
-    invitationSecret: string,
-  ): Promise<EmployeeEnrollmentRedemption> {
-    this.retainedReader = accessToken;
-    this.calls.push({ commandId, invitationSecret, accessToken: accessToken() });
-    return this.implementation();
-  }
-}
-
 function setup(storedRefreshToken: string | null = null) {
   const provider = new FakeProvider();
   const store = new FakeRefreshTokenStore(storedRefreshToken);
   const backend = new FakeBackendSession();
-  const enrollment = new FakeEmployeeEnrollment();
   const coordinator = new MobileSessionCoordinator(
     provider,
     store,
     backend,
-    enrollment,
-    () => 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   );
-  return { provider, store, backend, enrollment, coordinator };
+  return { provider, store, backend, coordinator };
 }
 
 describe('MobileSessionCoordinator', () => {
@@ -231,33 +208,6 @@ describe('MobileSessionCoordinator', () => {
     await coordinator.signIn('synthetic@example.invalid', 'synthetic');
     expect(coordinator.getState()).toMatchObject({status: 'context_unavailable', updateRequired: true});
     expect(store.value).toBe('signed-in-refresh'); expect(provider.signOutCalls).toBe(0);
-  });
-  it('T-096 keeps the update state when invitation redemption returns after 426', async () => {
-    const { coordinator, backend, enrollment, store } = setup();
-    backend.implementation = async () => ({status: 'authority_rejected'});
-    await coordinator.signInForEmployeeEnrollment('employee@example.invalid', 'password');
-    expect(coordinator.getState().status).toBe('enrollment_only');
-    enrollment.implementation = async () => {
-      coordinator.appUpdateRequired('signed-in-access');
-      return {status: 'transient_failure'};
-    };
-    await expect(coordinator.redeemEmployeeInvitation('invitation-secret')).resolves.toEqual({status: 'context_unavailable'});
-    expect(coordinator.getState()).toMatchObject({status: 'context_unavailable', updateRequired: true});
-    expect(store.value).toBe('signed-in-refresh');
-  });
-  it('T-096 does not restore an old invitation shell after a newer update signal during refresh', async () => {
-    const { coordinator, backend, provider, store } = setup();
-    backend.implementation = async () => ({status: 'authority_rejected'});
-    await coordinator.signInForEmployeeEnrollment('employee@example.invalid', 'password');
-    const pending = deferred<ProviderRefreshResult>();
-    provider.refreshImplementation = () => pending.promise;
-    const refresh = coordinator.refresh();
-    await vi.waitFor(() => expect(provider.refreshCalls).toHaveLength(1));
-    coordinator.appUpdateRequired('signed-in-access');
-    pending.resolve({status: 'refreshed', tokens: {accessToken: 'rotated-access', refreshToken: 'rotated-refresh'}});
-    await refresh;
-    expect(coordinator.getState()).toMatchObject({status: 'context_unavailable', updateRequired: true});
-    expect(store.value).toBe('rotated-refresh');
   });
   it('T068a ignores an older successful context response after a newer pause signal', async () => {
     const { coordinator, backend, store, provider } = setup();
@@ -459,7 +409,7 @@ describe('MobileSessionCoordinator', () => {
     expect(backend.accessTokens).toEqual(['signed-in-access']);
   });
 
-  it('keeps normal 401 sign-in fail-closed while explicit enrollment intent opens no product authority', async () => {
+  it('keeps normal 401 sign-in fail-closed', async () => {
     const normal = setup();
     normal.backend.implementation = async () => ({ status: 'authority_rejected' });
     await expect(normal.coordinator.signIn('employee@example.invalid', 'password'))
@@ -469,95 +419,15 @@ describe('MobileSessionCoordinator', () => {
     });
     expect(normal.provider.signOutCalls).toBe(1);
     expect(normal.store.value).toBeNull();
-
-    const enrollment = setup();
-    enrollment.backend.implementation = async () => ({ status: 'authority_rejected' });
-    await expect(enrollment.coordinator.signInForEmployeeEnrollment(
-      'employee@example.invalid',
-      'password',
-    )).resolves.toEqual({ status: 'enrollment_required' });
-    expect(enrollment.coordinator.getState()).toEqual({ status: 'enrollment_only', notice: null });
-    expect(enrollment.provider.signOutCalls).toBe(0);
-    expect(enrollment.store.value).toBe('signed-in-refresh');
-    expect(enrollment.coordinator.captureAuthenticatedSessionSnapshot()).toBeNull();
-    await expect(enrollment.coordinator.executeAuthenticatedRequest(async () => ({
-      status: 'completed', value: 'must-not-run',
-    }))).resolves.toEqual({ status: 'unavailable' });
   });
 
-  it('does not enter enrollment-only after a backend transport failure', async () => {
+  it('keeps context and offline capture unavailable after a sign-in transport failure', async () => {
     const { coordinator, backend } = setup();
     backend.implementation = async () => ({ status: 'unavailable' });
-    await expect(coordinator.signInForEmployeeEnrollment('employee@example.invalid', 'password'))
+    await expect(coordinator.signIn('employee@example.invalid', 'password'))
       .resolves.toEqual({ status: 'context_unavailable' });
     expect(coordinator.getState()).toEqual({ status: 'context_unavailable' });
     expect(coordinator.isOfflineCaptureRestorationAllowed()).toBe(false);
-  });
-
-  it('redeems through an ephemeral token reader, clears input responsibility, and retains only the authority-free shell on 404', async () => {
-    const { coordinator, backend, enrollment } = setup();
-    backend.implementation = async () => ({ status: 'authority_rejected' });
-    await coordinator.signInForEmployeeEnrollment('employee@example.invalid', 'password');
-    enrollment.implementation = async () => ({ status: 'enrollment_unavailable' });
-
-    await expect(coordinator.redeemEmployeeInvitation('canonical-secret'))
-      .resolves.toEqual({ status: 'enrollment_unavailable' });
-    expect(enrollment.calls).toEqual([{
-      commandId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-      invitationSecret: 'canonical-secret',
-      accessToken: 'signed-in-access',
-    }]);
-    expect(coordinator.getState()).toEqual({
-      status: 'enrollment_only', notice: 'enrollment_unavailable',
-    });
-    expect(() => enrollment.retainedReader?.()).toThrow('Employee enrollment access has expired');
-  });
-
-  it('requires the unchanged session endpoint to establish product authority after redemption', async () => {
-    const { coordinator, backend, enrollment } = setup();
-    let sessionAttempt = 0;
-    backend.implementation = async () => (++sessionAttempt === 1
-      ? { status: 'authority_rejected' }
-      : { status: 'resolved', session: productSession });
-    await coordinator.signInForEmployeeEnrollment('employee@example.invalid', 'password');
-    enrollment.implementation = async () => ({ status: 'succeeded' });
-
-    await expect(coordinator.redeemEmployeeInvitation('canonical-secret'))
-      .resolves.toEqual({ status: 'enrolled' });
-    expect(backend.accessTokens).toEqual(['signed-in-access', 'signed-in-access']);
-    expect(coordinator.getState()).toEqual({ status: 'authenticated', session: productSession });
-  });
-
-  it('signs out and clears provider state when redemption rejects the provider token', async () => {
-    const { coordinator, backend, enrollment, provider, store } = setup();
-    backend.implementation = async () => ({ status: 'authority_rejected' });
-    await coordinator.signInForEmployeeEnrollment('employee@example.invalid', 'password');
-    enrollment.implementation = async () => ({ status: 'authority_rejected' });
-
-    await expect(coordinator.redeemEmployeeInvitation('canonical-secret'))
-      .resolves.toEqual({ status: 'authority_rejected' });
-    expect(coordinator.getState()).toEqual({
-      status: 'unauthenticated', reason: 'authority_rejected',
-    });
-    expect(provider.signOutCalls).toBe(1);
-    expect(store.value).toBeNull();
-  });
-
-  it('rotates provider tokens inside the enrollment generation without granting context', async () => {
-    const { coordinator, backend, provider, store } = setup();
-    await coordinator.start();
-    backend.implementation = async () => ({ status: 'authority_rejected' });
-    await coordinator.signInForEmployeeEnrollment('employee@example.invalid', 'password');
-    const backendCalls = backend.accessTokens.length;
-
-    provider.emit({
-      type: 'token_refreshed',
-      tokens: { accessToken: 'enrollment-rotated-access', refreshToken: 'enrollment-rotated-refresh' },
-    });
-    await vi.waitFor(() => expect(store.value).toBe('enrollment-rotated-refresh'));
-    expect(coordinator.getState()).toEqual({ status: 'enrollment_only', notice: null });
-    expect(backend.accessTokens).toHaveLength(backendCalls);
-    expect(coordinator.captureAuthenticatedSessionSnapshot()).toBeNull();
   });
 
   it('prevents duplicate concurrent sign-in submission at the capability boundary', async () => {
@@ -1533,10 +1403,10 @@ it('T119 keeps throttled sign-in retryable without persisting tokens or resolvin
 });
 
 it('T149b starts one background brand read for each successful session resolution and invalidates it on sign-out', async () => {
-  const {provider,store,backend,enrollment} = setup();
+  const {provider,store,backend} = setup();
   const slow = deferred<void>();
   const branding = {refresh:vi.fn((_owner:ProductSessionContext,_token:string,_current:()=>boolean)=>slow.promise),signOut:vi.fn(async()=>{})};
-  const session = new MobileSessionCoordinator(provider,store,backend,enrollment,undefined,undefined,branding);
+  const session = new MobileSessionCoordinator(provider,store,backend,undefined,branding);
   try {
     await session.signIn('member@example.invalid','synthetic');
     expect(branding.refresh).toHaveBeenCalledTimes(1);
@@ -1559,13 +1429,13 @@ it('T147a removes the persisted and visible brand when the provider forces sign-
   const {OfflineCaptureDatabase} = await import('../../src/offline/OfflineCaptureDatabase');
   const {NodeSqliteOfflineConnection} = await import('../support/NodeSqliteOfflineConnection');
   const {brandResponse} = await import('../support/brandingFixture');
-  const {provider,store,backend,enrollment} = setup();
+  const {provider,store,backend} = setup();
   const db = new OfflineCaptureDatabase(async () => new NodeSqliteOfflineConnection(),new Uint8Array(32));
   const branding = new MobileBranding('https://brand.invalid/',async () => new Response(
     JSON.stringify({...brandResponse,organizationId:productSession.organizationId}),
     {headers:{'content-type':'application/json',etag:'"test"'}},
   ), async () => {});
-  const session = new MobileSessionCoordinator(provider,store,backend,enrollment,undefined,undefined,branding);
+  const session = new MobileSessionCoordinator(provider,store,backend,undefined,branding);
   try {
     expect(await db.initialize()).toEqual({status:'ready'});
     await session.start();
@@ -1579,18 +1449,17 @@ it('T147a removes the persisted and visible brand when the provider forces sign-
   } finally {session.stop(); await db.close();}
 });
 
-it.each(['unauthenticated','enrollment_only'] as const)('T147b clears branding when the session enters %s',async status=>{
-  const {provider,store,backend,enrollment}=setup();
+it('T147b clears branding when the session enters unauthenticated',async()=>{
+  const {provider,store,backend}=setup();
   const branding={refresh:vi.fn(async()=>{}),signOut:vi.fn(async()=>{})};
-  const session=new MobileSessionCoordinator(provider,store,backend,enrollment,undefined,undefined,branding);
+  const session=new MobileSessionCoordinator(provider,store,backend,undefined,branding);
   try {
     await session.signIn('member@example.invalid','synthetic');
     expect(session.getState().status).toBe('authenticated');
     expect(branding.signOut).not.toHaveBeenCalled();
     backend.implementation=async()=>({status:'authority_rejected'});
-    if(status==='unauthenticated') await session.refresh();
-    else await session.signInForEmployeeEnrollment('member@example.invalid','synthetic');
-    expect(session.getState().status).toBe(status);
+    await session.refresh();
+    expect(session.getState().status).toBe('unauthenticated');
     expect(branding.signOut).toHaveBeenCalled();
   } finally {session.stop();}
 });

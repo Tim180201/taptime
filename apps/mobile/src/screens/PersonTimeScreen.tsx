@@ -33,7 +33,9 @@ export function PersonTimeScreen({person,value,onBack,onRefresh,busy=false,faile
       {onResend ? <ActionButton title="Einladung erneut senden" disabled={resending} onPress={async()=>{
         setResending(true);
         try { const status=await onResend(); setResendNotice(status==='succeeded'?'Die Einladung wurde per E-Mail versendet.':
-          status==='invitation_already_accepted'?'Bereits angemeldet. Bitte „Passwort vergessen“ nutzen.':invitationMessage(status as InvitationStatus) ?? 'Erneutes Senden ist derzeit nicht erreichbar.'); }
+          status==='invitation_already_accepted'?'Bereits angemeldet. Bitte „Passwort vergessen“ nutzen.':
+          status==='invitation_rate_limited'?'Eine Einladung an diese Person kann höchstens alle zehn Minuten verschickt werden. Bitte versuche es später erneut.':
+          invitationMessage(status as InvitationStatus) ?? 'Erneutes Senden ist derzeit nicht erreichbar.'); }
         catch { setResendNotice('Erneutes Senden ist derzeit nicht erreichbar.'); }
         finally { setResending(false); }
       }} /> : null}

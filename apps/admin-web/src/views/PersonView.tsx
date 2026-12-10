@@ -90,6 +90,7 @@ export default function PersonView({state,administration,route,navigate,accountI
       setResending(true);
       try { const status=await accountInvitations.resend!(personId); setResendNotice(status==='succeeded'?'Einladung verschickt.':
         status==='invitation_already_accepted'?'Bereits angemeldet. Bitte „Passwort vergessen“ nutzen.':
+        status==='invitation_rate_limited'?'Eine Einladung an diese Person kann höchstens alle zehn Minuten verschickt werden. Bitte versuchen Sie es später erneut.':
         ACCOUNT_INVITATION_NOTICES[status as keyof typeof ACCOUNT_INVITATION_NOTICES] ?? 'Erneutes Senden ist derzeit nicht erreichbar.'); }
       catch {setResendNotice('Erneutes Senden ist derzeit nicht erreichbar.');} finally {setResending(false);}
     }}>Einladung erneut senden</button> : null;

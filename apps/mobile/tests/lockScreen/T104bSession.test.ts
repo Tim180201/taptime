@@ -9,7 +9,7 @@ it('two capability 401s keep a real authenticated MobileSessionCoordinator signe
     signOutLocal:vi.fn(async()=>{}),subscribe:()=>()=>{},startAutoRefresh:async()=>{},stopAutoRefresh:async()=>{}};
   const store:RefreshTokenStore={isAvailable:async()=>true,read:async()=>null,write:vi.fn(async()=>{}),clear:vi.fn(async()=>{}),readIdentity:async()=>null,writeIdentity:async()=>{}};
   const session={userId:'10000000-0000-4000-8000-000000000001',membershipId:'12000000-0000-4000-8000-000000000001',organizationId:'00000000-0000-4000-8000-000000000001',role:'employee' as const,nfcSetupAvailable:false};
-  const auth=new MobileSessionCoordinator(provider,store,{resolve:async()=>({status:'resolved',session}),recordPasswordReset:async()=>({status:'recorded'})},{redeem:async()=>({status:'enrollment_unavailable'})},()=> '99000000-0000-4000-8000-000000000001');
+  const auth=new MobileSessionCoordinator(provider,store,{resolve:async()=>({status:'resolved',session}),recordPasswordReset:async()=>({status:'recorded'})});
   await auth.start();await auth.signIn('test@example.invalid','test-password');
   expect(auth.getState().status).toBe('authenticated');
   const clearCalls=vi.mocked(store.clear).mock.calls.length;

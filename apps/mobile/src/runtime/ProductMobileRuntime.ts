@@ -23,7 +23,6 @@ import { MobileSessionCoordinator } from '../auth/MobileSessionCoordinator';
 import type { InternalOfflineRestorationSnapshot } from '../auth/contracts';
 import { createSupabaseEmailPasswordAuthAdapter } from '../auth/SupabaseEmailPasswordAuthAdapter';
 import { TapTimeSessionApiClient } from '../auth/TapTimeSessionApiClient';
-import { TapTimeEmployeeEnrollmentApiClient } from '../auth/TapTimeEmployeeEnrollmentApiClient';
 import { RnNfcScanAdapter } from '../nfc/RnNfcScanAdapter';
 import { ExclusiveNfcCaptureArbiter } from '../nfc/ExclusiveNfcCaptureArbiter';
 import {
@@ -93,11 +92,6 @@ export function createProductMobileRuntime(): ProductMobileRuntimeCreation {
     provider,
     new ExpoRefreshTokenStore(),
     new TapTimeSessionApiClient(configuration.configuration.tapTimeApiBaseUrl, appFetch),
-    new TapTimeEmployeeEnrollmentApiClient(
-      configuration.configuration.tapTimeApiBaseUrl,
-      appFetch,
-    ),
-    randomUUID,
     activity,
     branding,
   );

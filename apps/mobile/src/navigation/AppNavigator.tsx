@@ -25,7 +25,6 @@ import type { ProductScanCapability } from '../scan/contracts';
 import type { AdminSetupCapability } from '../administration/contracts';
 import { AdminSetupScreen } from '../screens/AdminSetupScreen';
 import { LoginScreen } from '../screens/LoginScreen';
-import { EmployeeEnrollmentScreen } from '../screens/EmployeeEnrollmentScreen';
 import { ScanScreen } from '../screens/ScanScreen';
 import { ManualCaptureScreen } from '../screens/ManualCaptureScreen';
 import { OwnTimeScreen } from '../screens/OwnTimeScreen';
@@ -123,13 +122,6 @@ export function AppNavigator({
     return <MobileBrandThemeProvider brand={brand}><SessionWorkMode.Provider value={state.session.workModeEnabled === true}><TimeEditingProvider key={accountKey} capability={timeEditing} workModeEnabled={state.session.workModeEnabled} work={work} membershipId={state.session.membershipId} role={state.session.role} managementScope={state.session.managementScope}><ProductShell key={accountKey} identityLabel={state.identityLabel} role={state.session.role} nfcSetupAvailable={state.session.nfcSetupAvailable} managementScope={state.session.managementScope} locationsEnabled={state.session.locationsEnabled} employees={employees} session={session}
       scan={scan} administration={administration} work={work} customerAuthority={state.session} offlineManual={offlineManual} lockScreen={lockScreen} offlineActive={offlineActive} /></TimeEditingProvider></SessionWorkMode.Provider></MobileBrandThemeProvider>;
   }
-  if (state.status === 'enrollment_only') {
-    return <EmployeeEnrollmentScreen
-      notice={state.notice}
-      redeem={(invitationSecret) => session.redeemEmployeeInvitation(invitationSecret)}
-      signOut={() => session.signOut()}
-    />;
-  }
   if (state.status === 'context_unavailable') {
     if (canPresentOfflineCaptureShell(state, scanState)) {
       return (
@@ -163,9 +155,6 @@ export function AppNavigator({
     <LoginScreen
       unavailable={state.status === 'unauthenticated' && state.reason === 'sign_in_unavailable'}
       signIn={(email, password) => session.signIn(email, password)}
-      signInForEmployeeEnrollment={(email, password) => (
-        session.signInForEmployeeEnrollment(email, password)
-      )}
       disabled={state.status === 'signing_in'}
       requestPasswordReset={(email) => session.requestPasswordReset?.(email)
         ?? Promise.resolve('unavailable')}

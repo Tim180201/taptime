@@ -5,7 +5,7 @@ import { BrandMark } from '../design/BrandMark';
 import { OutcomeNotice } from '../design/OutcomeNotice';
 import { useRequiredForm, RequiredTextField } from '../design/RequiredField';
 import { useRef, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
 import type { SignInResult } from '../auth/contracts';
 import { AppBuildIdentity } from '../design/AppBuildIdentity';
 import { ActionButton, AppText as Text, Screen } from '../design/primitives';
@@ -15,12 +15,11 @@ import type { MobileTokens } from '../design/tokens';
 interface LoginScreenProps {
   readonly unavailable?: boolean;
   readonly signIn: (email: string, password: string) => Promise<SignInResult>;
-  readonly signInForEmployeeEnrollment: (email: string, password: string) => Promise<SignInResult>;
   readonly disabled: boolean;
   readonly requestPasswordReset: (email: string) => Promise<'requested' | 'unavailable' | 'rate_limited'>;
 }
 
-export function LoginScreen({ signIn, signInForEmployeeEnrollment, requestPasswordReset, disabled, unavailable = false }: LoginScreenProps) {
+export function LoginScreen({ signIn, requestPasswordReset, disabled, unavailable = false }: LoginScreenProps) {
   const styles = useThemedStyles(createStyles);
 
   const form = useRequiredForm();
@@ -31,7 +30,7 @@ export function LoginScreen({ signIn, signInForEmployeeEnrollment, requestPasswo
   const [messageIsError,setMessageIsError]=useState(true);
   const [message, setMessage] = useState<string | null>(null);
 
-  async function handleSignIn(employeeEnrollmentIntent = false): Promise<void> {
+  async function handleSignIn(): Promise<void> {
     if (submitInFlight.current || disabled || !form.validate()) {
       return;
     }
@@ -40,9 +39,7 @@ export function LoginScreen({ signIn, signInForEmployeeEnrollment, requestPasswo
     setMessage(null);
     setMessageIsError(true);
     try {
-      const result = await (employeeEnrollmentIntent
-        ? signInForEmployeeEnrollment(email, password)
-        : signIn(email, password));
+      const result = await signIn(email, password);
       if (result.status === 'rate_limited') {
         setMessage(MOBILE_AUTH_RATE_LIMIT_MESSAGE);
       } else if (result.status === 'invalid_credentials') {
@@ -108,21 +105,11 @@ export function LoginScreen({ signIn, signInForEmployeeEnrollment, requestPasswo
       />
       <ActionButton
         title={submitting ? 'Anmeldung läuft …' : 'Anmelden'}
-        onPress={() => handleSignIn(false)}
+        onPress={handleSignIn}
         disabled={disabled || submitting}
         loading={submitting}
         testID="sign-in-button"
       />
-      <View style={styles.enrollmentAction}>
-        <Text>Einladung erhalten? Öffne zuerst den Link aus deiner E-Mail und lege dort dein Passwort fest. Melde dich danach hier an.</Text>
-        <ActionButton
-          title="Mit Einladung beitreten"
-          tone="secondary"
-          onPress={() => handleSignIn(true)}
-          disabled={disabled || submitting}
-          testID="employee-enrollment-sign-in-button"
-        />
-      </View>
       <ActionButton title="Passwort vergessen" tone="quiet" onPress={handlePasswordReset}
         disabled={disabled || submitting}
         testID="password-reset-button" />
@@ -146,6 +133,5 @@ const createStyles = (mobileTokens: MobileTokens) => StyleSheet.create({
     marginTop: mobileTokens.spacing.sm,
     color: mobileTokens.color.notice,
   },
-  enrollmentAction: {},
   buildIdentity: { marginTop: 'auto', paddingVertical: mobileTokens.spacing.lg },
 });

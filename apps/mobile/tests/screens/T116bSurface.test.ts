@@ -74,7 +74,7 @@ it.each(['succeeded','succeeded_existing_account'] as const)('T116b invitation %
 });
 it('T116b retry shows the unavailable login message only once and keeps Code S5',async()=>{
  const signIn=vi.fn(async()=>({status:'infrastructure_error' as const}));
- await mount(h(LoginScreen,{signIn,signInForEmployeeEnrollment:signIn,requestPasswordReset:vi.fn(async()=> 'unavailable' as const),disabled:false,unavailable:true}));
+ await mount(h(LoginScreen,{signIn,requestPasswordReset:vi.fn(async()=> 'unavailable' as const),disabled:false,unavailable:true}));
  await fill('E-Mail-Adresse','test@example.test');await fill('Passwort','secret');await press('Anmelden');
  expect(box.textContent?.match(/Anmeldung gerade nicht möglich/g)).toHaveLength(1);
  expect(box.textContent).toContain('Code S5');
@@ -132,4 +132,14 @@ it.each(calendarCases)('T116b calendar $name keeps sections chronological and co
  for(const line of scenario.lines){const index=group.textContent!.indexOf(line);expect(index,line).toBeGreaterThan(previous);previous=index;}
  if(!scenario.breaks.length){expect(group.textContent).toContain('Kunde X');expect(group.textContent).toContain('4:00 h');expect(group.textContent).not.toContain('Pause');}
  expect(group.textContent!.match(/manuell/g)).toHaveLength(1);
+});
+
+it.each([
+  ['invitation_rate_limited', 'Zu viele Einladungen in kurzer Zeit. Bitte warte und versuche es später erneut.'],
+  ['rate_limited', 'Zu viele Anfragen. Bitte warte eine Minute und versuche es dann erneut.'],
+] as const)('shows the initial invitation notice for %s', async (outcome, message) => {
+  await mount(h(InviteEmployeeScreen, { employees: { invite: vi.fn(), back: vi.fn() } as never,
+    state: { status: 'invite', busy: false, outcome, locationsReady: true, locations: [] },
+    scope: { kind: 'organization' }, locationsEnabled: false }));
+  expect(box.textContent).toContain(message);
 });

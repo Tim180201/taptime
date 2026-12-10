@@ -7,7 +7,7 @@ import {
   type AdminWebAuthPort,
   type AdminWebSignInOutcome,
 } from '../src/AdminWebCoordinator';
-import type { SafeEmployeeProjection, SafeProjection, SafeReviewItem, SafeTimeRecord } from '../src/contracts';
+import type { CursorPage, SafeEmployeeProjection, SafeProjection, SafeReviewItem, SafeTimeRecord } from '../src/contracts';
 
 const membershipId = '20000000-0000-4000-8000-000000000001';
 const administratorSession: Session = {
@@ -136,13 +136,6 @@ class FakeApi implements AdminWebApiPort {
   }));
   readonly employeeProjection = vi.fn<AdminWebApiPort['employeeProjection']>(async () => ({
     status: 'succeeded', value: employeeProjection,
-  }));
-  readonly createEmployeeInvitation = vi.fn<AdminWebApiPort['createEmployeeInvitation']>(async () => ({
-    status: 'succeeded',
-    value: {
-      value: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-      expiresAt: '2099-07-15T12:34:56.789Z',
-    },
   }));
   readonly revokeMembership = vi.fn<AdminWebApiPort['revokeMembership']>(async () => ({
     status: 'succeeded', value: true,
@@ -416,7 +409,7 @@ describe('AdminWebCoordinator', () => {
     expect(coordinator.getState()).toEqual({
       ...readyTimeReviewState,
       status: 'ready', projection, employeeProjection, creating: false,
-      creatingEmployee: false, invitation: null, reassignmentIntent: null,
+      reassignmentIntent: null,
       reassigning: false, notice: null,
     });
   });
@@ -438,7 +431,7 @@ describe('AdminWebCoordinator', () => {
     expect(coordinator.getState()).toEqual({
       ...readyTimeReviewState,
       status: 'ready', projection, employeeProjection, creating: false,
-      creatingEmployee: false, invitation: null, reassignmentIntent: null,
+      reassignmentIntent: null,
       reassigning: false, notice: { kind: 'success', text: 'Kunde wurde sicher angelegt.' },
       completedAction: 'customer_created',
     });
@@ -534,36 +527,6 @@ describe('AdminWebCoordinator', () => {
     });
   });
 
-  it('holds an invitation secret only in the ready generation and clears it on sign-out', async () => {
-    const { auth, api, coordinator } = setup();
-    await coordinator.signIn('administrator@example.test', 'secret');
-
-    await coordinator.createEmployeeInvitation('Employee Alpha', 'employee');
-
-    expect(api.createEmployeeInvitation).toHaveBeenCalledWith(
-      'memory-only-token',
-      membershipId,
-      expect.stringMatching(/^[0-9a-f-]{36}$/i),
-      'Employee Alpha',
-      'employee',
-      undefined,
-    );
-    expect(coordinator.getState()).toMatchObject({
-      status: 'ready',
-      invitation: {
-        value: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-        expiresAt: '2099-07-15T12:34:56.789Z',
-      },
-      creatingEmployee: false,
-      completedAction: 'invitation_created',
-    });
-
-    await coordinator.signOut();
-
-    expect(coordinator.getState()).toEqual({ status: 'signed_out' });
-    expect(auth.active).toBe(false);
-  });
-
   it('loads the complete Location setup before exposing activation gaps', async () => {
     const { api, coordinator } = setup();
     const assignableLocations = vi.fn<NonNullable<AdminWebApiPort['assignableLocations']>>(
@@ -618,26 +581,6 @@ describe('AdminWebCoordinator', () => {
     expect(coordinator.getState()).toMatchObject({locationSetupFailed:false,locationSetupBusy:false});
   });
 
-  it('never restores a once-disclosed secret on refresh or command replay conflict', async () => {
-    const { api, coordinator } = setup();
-    await coordinator.signIn('administrator@example.test', 'secret');
-    await coordinator.createEmployeeInvitation('Employee Alpha', 'employee');
-    expect(coordinator.getState()).toMatchObject({ status: 'ready', invitation: expect.any(Object) });
-
-    await coordinator.refresh();
-
-    expect(coordinator.getState()).toMatchObject({ status: 'ready', invitation: null });
-    api.createEmployeeInvitation.mockResolvedValueOnce({
-      status: 'conflict', code: 'invitation_created_token_unavailable',
-    });
-    await coordinator.createEmployeeInvitation('Employee Alpha', 'employee');
-    expect(coordinator.getState()).toMatchObject({
-      status: 'ready',
-      invitation: null,
-      notice: { kind: 'error', text: 'Der Zugangscode dieser Einladung kann nur einmal angezeigt werden. Erzeugen Sie bei Bedarf eine neue Einladung.' },
-    });
-  });
-
   it('revokes a projected Membership with its row version and refreshes former-member truth', async () => {
     const { api, coordinator } = setup();
     const membership = employeeMemberships(1, 1)[0]!;
@@ -664,37 +607,7 @@ describe('AdminWebCoordinator', () => {
     });
   });
 
-  it('never restores a once-disclosed secret after setup retry leaves the ready screen', async () => {
-    const { api, coordinator } = setup();
-    const cursor = 'v1:c:40000000-0000-4000-8000-000000000001';
-    api.projection.mockResolvedValueOnce({
-      status: 'succeeded', value: { ...projection, nextCursor: cursor },
-    });
-    await coordinator.signIn('administrator@example.test', 'secret');
-    await coordinator.createEmployeeInvitation('Employee Alpha', 'employee');
-    expect(coordinator.getState()).toMatchObject({ status: 'ready', invitation: expect.any(Object) });
-    api.projection.mockResolvedValueOnce({
-      status: 'succeeded',
-      value: {
-        organization: projection.organization,
-        customers: [{
-          id: '40000000-0000-4000-8000-000000000002',
-          displayName: 'Lager',
-          active: true,
-        }],
-        nfcTags: [],
-        nextCursor: null,
-        customersComplete: true,
-        nfcTagsComplete: true,
-      },
-    });
-
-    await coordinator.retrySection('setup');
-
-    expect(coordinator.getState()).toMatchObject({ status: 'ready', invitation: null });
-  });
-
-  it('tombstones a dismissed secret against a later Employee-pagination completion', async () => {
+  it('appends the next employee page after it arrives', async () => {
     const { api, coordinator } = setup();
     const firstPage = employeeMemberships(1, 20);
     const cursor = `v1:m:${firstPage.at(-1)!.id}`;
@@ -707,14 +620,11 @@ describe('AdminWebCoordinator', () => {
       },
     });
     await coordinator.signIn('administrator@example.test', 'secret');
-    await coordinator.createEmployeeInvitation('Employee Alpha', 'employee');
     const pendingPage = deferred<ApiResult<SafeEmployeeProjection>>();
     api.employeeProjection.mockImplementationOnce(() => pendingPage.promise);
 
     const loading = coordinator.loadMoreEmployees();
     await vi.waitFor(() => expect(api.employeeProjection).toHaveBeenCalledTimes(2));
-    coordinator.dismissInvitation();
-    expect(coordinator.getState()).toMatchObject({ status: 'ready', invitation: null });
     pendingPage.resolve({
       status: 'succeeded',
       value: {
@@ -727,58 +637,7 @@ describe('AdminWebCoordinator', () => {
 
     expect(coordinator.getState()).toMatchObject({
       status: 'ready',
-      invitation: null,
       employeeProjection: { employeeMemberships: [...firstPage, ...employeeMemberships(21, 1)] },
-    });
-  });
-
-  it('tombstones a dismissed secret against any later non-disclosure async state write', async () => {
-    const { api, coordinator } = setup();
-    await coordinator.signIn('administrator@example.test', 'secret');
-    await coordinator.createEmployeeInvitation('Employee Alpha', 'employee');
-    const pendingCustomer = deferred<ApiResult<true>>();
-    api.createCustomer.mockImplementationOnce(() => pendingCustomer.promise);
-
-    const creating = coordinator.createCustomer('Werkstatt Zwei');
-    await vi.waitFor(() => expect(api.createCustomer).toHaveBeenCalledTimes(1));
-    coordinator.dismissInvitation();
-    pendingCustomer.resolve({ status: 'unreachable' });
-    await creating;
-
-    expect(coordinator.getState()).toMatchObject({ status: 'ready', invitation: null });
-  });
-
-  it('tombstones a pending invitation before disclosure and never restores it after return', async () => {
-    const { api, coordinator } = setup();
-    await coordinator.signIn('administrator@example.test', 'secret');
-    const pendingInvitation = deferred<ApiResult<{
-      readonly value: string;
-      readonly expiresAt: string;
-    }>>();
-    api.createEmployeeInvitation.mockImplementationOnce(() => pendingInvitation.promise);
-
-    const creating = coordinator.createEmployeeInvitation('Employee Pending', 'employee');
-    await vi.waitFor(() => expect(api.createEmployeeInvitation).toHaveBeenCalledTimes(1));
-    expect(coordinator.getState()).toMatchObject({
-      status: 'ready', creatingEmployee: true, invitation: null,
-    });
-
-    coordinator.dismissInvitation();
-    pendingInvitation.resolve({
-      status: 'succeeded',
-      value: {
-        value: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
-        expiresAt: '2099-07-15T12:34:56.789Z',
-      },
-    });
-    await creating;
-
-    expect(coordinator.getState()).toMatchObject({
-      status: 'ready', creatingEmployee: false, invitation: null,
-    });
-    await coordinator.retrySection('employees');
-    expect(coordinator.getState()).toMatchObject({
-      status: 'ready', invitation: null,
     });
   });
 
@@ -1076,8 +935,8 @@ describe('AdminWebCoordinator', () => {
   });
 
   it.each([
-    ['offline_v2', 'conflict', 'Ein älterer Fall dieser Person muss zuerst entschieden werden. Laden Sie „Zeiten prüfen“ neu.'],
-    ['server_legacy', 'conflict', 'Ein älterer Fall dieser Person muss zuerst entschieden werden. Laden Sie „Zeiten prüfen“ neu.'],
+    ['offline_v2', 'conflict', 'Nicht gespeichert. Entweder ist ein älterer Fall dieser Person noch offen, oder dieser Fall wurde inzwischen geändert. Die Liste ist neu geladen.'],
+    ['server_legacy', 'conflict', 'Nicht gespeichert. Entweder ist ein älterer Fall dieser Person noch offen, oder dieser Fall wurde inzwischen geändert. Die Liste ist neu geladen.'],
     ['offline_skip', 'conflict', 'Der Prüffall wurde inzwischen geändert; Ihre Entscheidung wurde nicht gespeichert. Prüfen Sie die neu geladenen Daten und versuchen Sie es erneut.'],
     ['offline_v2', 'command_id_conflict', 'Die Entscheidung wurde nicht gespeichert, weil dieser Speichervorgang bereits verwendet wurde. Laden Sie „Zeiten prüfen“ neu und versuchen Sie es erneut.'],
   ] as const)('explains HTTP 409 for %s with code %s after reloading the visible cases', async (source, code, text) => {
@@ -1087,9 +946,27 @@ describe('AdminWebCoordinator', () => {
     api.adjudicateReviewItem.mockImplementation(client.adjudicateReviewItem.bind(client));
     await coordinator.signIn('administrator@example.test', 'secret');
     coordinator.prepareAdjudication(reviewItem.reviewItemId, 'no_time_record_change', null, null, null, 'Geprüft');
+    const reloaded = deferred<ApiResult<CursorPage<SafeReviewItem>>>();
+    api.reviewItems.mockImplementationOnce(() => reloaded.promise);
+    const confirmation = coordinator.confirmAdjudication();
+    await vi.waitFor(() => expect(api.reviewItems).toHaveBeenCalledTimes(2));
+    expect(coordinator.getState()).toMatchObject({ notice: null, sections: { reviewItems: { status: 'loading' } } });
+    reloaded.resolve({ status: 'succeeded', value: { items: [], nextCursor: null } });
+    await confirmation;
+    expect(coordinator.getState()).toMatchObject({ reviewItems: [], adjudicationIntent: null, notice: { kind: 'error', text } });
+  });
+
+  it.each(['unreachable', 'location_scope_forbidden'] as const)('reports an unsuccessful list reload after a review conflict (%s)', async failure => {
+    const { api, coordinator } = setup();
+    api.reviewItems.mockResolvedValue({ status: 'succeeded', value: { items: [reviewItem], nextCursor: null } });
+    await coordinator.signIn('administrator@example.test', 'secret');
+    api.adjudicateReviewItem.mockResolvedValueOnce({ status: 'conflict', code: 'time_review_conflict' });
+    if (failure === 'unreachable') api.reviewItems.mockResolvedValueOnce({ status: 'unreachable' });
+    else api.employeeProjection.mockResolvedValueOnce({ status: 'conflict', code: failure });
+    coordinator.prepareAdjudication(reviewItem.reviewItemId, 'no_time_record_change', null, null, null, 'Geprüft');
     await coordinator.confirmAdjudication();
-    expect(api.reviewItems).toHaveBeenCalledTimes(2);
-    expect(coordinator.getState()).toMatchObject({ adjudicationIntent: null, notice: { kind: 'error', text } });
+    expect(coordinator.getState()).toMatchObject({ notice: { kind: 'error',
+      text: 'Nicht gespeichert. Die Liste konnte nicht neu geladen werden. Laden Sie „Zeiten prüfen“ neu.' } });
   });
 
   it('requires an explicit review decision and submits its exact selected evidence', async () => {
@@ -1351,7 +1228,7 @@ describe('AdminWebCoordinator', () => {
     },
   );
 
-  it('drops stale Customer and invitation results after a newer full refresh', async () => {
+  it('drops stale Customer results after a newer full refresh', async () => {
     const { api, coordinator } = setup();
     await coordinator.signIn('administrator@example.test', 'secret');
     const customerResult = deferred<ApiResult<true>>();
@@ -1364,26 +1241,6 @@ describe('AdminWebCoordinator', () => {
     expect(api.projection).toHaveBeenCalledTimes(2);
     expect(coordinator.getState()).toMatchObject({
       status: 'ready', creating: false, notice: null,
-    });
-
-    const invitationResult = deferred<ApiResult<{
-      readonly value: string;
-      readonly expiresAt: string;
-    }>>();
-    api.createEmployeeInvitation.mockImplementationOnce(() => invitationResult.promise);
-    const creatingInvitation = coordinator.createEmployeeInvitation('Veraltete Einladung', 'employee');
-    await vi.waitFor(() => expect(api.createEmployeeInvitation).toHaveBeenCalledTimes(1));
-    await coordinator.refresh();
-    invitationResult.resolve({
-      status: 'succeeded',
-      value: {
-        value: 'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC',
-        expiresAt: '2099-07-15T12:34:56.789Z',
-      },
-    });
-    await creatingInvitation;
-    expect(coordinator.getState()).toMatchObject({
-      status: 'ready', creatingEmployee: false, invitation: null, notice: null,
     });
   });
 
@@ -1647,10 +1504,10 @@ it('T049 b: own-only sessions issue no administration request even through direc
  const coordinator=new AdminWebCoordinator(auth,{...api,assignableLocations,locationSetupPage,mutateLocationSetup},()=>fixedNow);
  await coordinator.signIn('a@example.test','secret');
  await coordinator.refreshLocationSetup();await coordinator.refreshProjects();await coordinator.createLocation('Halle');
- await coordinator.createCustomer('Kunde');await coordinator.createEmployeeInvitation('Name','employee');
+ await coordinator.createCustomer('Kunde');
  await coordinator.refreshManagedPeople();await coordinator.loadPersonTime(membershipId,'2026-07');
  await coordinator.exportTimeRecords();coordinator.prepareReassignment('tag','target');await coordinator.confirmReassignment();
- for(const call of [assignableLocations,locationSetupPage,mutateLocationSetup,api.projection,api.employeeProjection,api.timeRecords,api.reviewItems,api.createCustomer,api.createEmployeeInvitation,api.reassignNfcTag,api.exportTimeEntries]) expect(call).not.toHaveBeenCalled();
+ for(const call of [assignableLocations,locationSetupPage,mutateLocationSetup,api.projection,api.employeeProjection,api.timeRecords,api.reviewItems,api.createCustomer,api.reassignNfcTag,api.exportTimeEntries]) expect(call).not.toHaveBeenCalled();
  expect(coordinator.getState()).toMatchObject({status:'ready',role:'employee',notice:null});
 });
 it('T049 own-time: a changing active record during pagination never yields a complete sum',async()=>{

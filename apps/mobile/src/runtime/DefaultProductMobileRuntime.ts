@@ -162,12 +162,6 @@ export class DefaultProductMobileRuntime implements ProductMobileRuntime {
         return () => { this.recoveryListeners.delete(listener); unsubscribe(); };
       },
       signIn: (email: string, password: string) => this.coordinator.signIn(email, password),
-      signInForEmployeeEnrollment: (email: string, password: string) => (
-        this.coordinator.signInForEmployeeEnrollment(email, password)
-      ),
-      redeemEmployeeInvitation: (invitationSecret: string) => (
-        this.coordinator.redeemEmployeeInvitation(invitationSecret)
-      ),
       retryContext: () => this.retryRecovery(true),
       requestPasswordReset: (email: string) => this.coordinator.requestPasswordReset(email),
       refresh: () => this.coordinator.refresh(),

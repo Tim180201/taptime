@@ -32,7 +32,7 @@ describe('Admin Web address navigation', () => {
       '/record=123',
       '/pruefungen/customer-id',
       '/email@example.test',
-      '/invitation_secret',
+      '/private_token',
       '',
     ]) expect(routeFromLocation(unsafe, '').view).toBe('uebersicht');
   });
