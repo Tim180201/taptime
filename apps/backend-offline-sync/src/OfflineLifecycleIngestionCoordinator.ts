@@ -547,6 +547,8 @@ export class OfflineLifecycleIngestionCoordinator implements OfflineLifecycleIng
         client,
         'SELECT pg_catalog.transaction_timestamp() AS now',
       );
+      const serverNow = serverTime.rows[0]!.now;
+      const reliableCaptureTime = hasReliableCaptureTime(request.command, lease, serverNow);
       const configurationReview = automaticReviewReason({
         actor,
         installationIdentityBindingId: installationRow.identity_binding_id,
@@ -555,14 +557,15 @@ export class OfflineLifecycleIngestionCoordinator implements OfflineLifecycleIng
         cursor,
         hasReviewPredecessor,
         command: request.command,
-        serverNow: serverTime.rows[0]!.now,
+        serverNow,
+        reliableCaptureTime,
       });
       const workEvent = authoritativeWorkEvent(request.command, actor, lease);
       const workEventHash = workEventHashForVersion(workEvent, request.command.provenanceVersion);
 
       await persistWorkEvent(client, workEvent, workEventHash);
       const proofReview = workEvent.nfcTagId === undefined ? null
-        : await sunCaptureReview(client, {...workEvent, nfcTagId: workEvent.nfcTagId}, request.sunProof, true);
+        : await sunCaptureReview(client, {...workEvent, nfcTagId: workEvent.nfcTagId}, request.sunProof, reliableCaptureTime);
       const reviewReason = proofReview ?? configurationReview;
       const locationUnavailable = await workEventLocationUnavailable(client, workEvent.organizationId, workEvent.id);
       let result: LogicalDurableResult;
@@ -968,6 +971,7 @@ function automaticReviewReason(input: {
   readonly hasReviewPredecessor: boolean;
   readonly command: OfflineCommand;
   readonly serverNow: Date;
+  readonly reliableCaptureTime: boolean;
 }): OfflineReviewReason | null {
   const {
     actor,
@@ -994,18 +998,8 @@ function automaticReviewReason(input: {
     return 'identity_or_membership_not_current';
   }
   const occurredAt = Date.parse(command.workEvent.occurredAt);
-  const issuedAt = lease.issued_at.getTime();
   const expiresAt = lease.expires_at.getTime();
-  if (
-    command.clock.clockProofStatus !== 'verified_same_boot'
-    ||
-    occurredAt < issuedAt - OFFLINE_CLOCK_TOLERANCE_MILLISECONDS
-    || occurredAt > expiresAt + OFFLINE_CLOCK_TOLERANCE_MILLISECONDS
-    || occurredAt > serverNow.getTime() + OFFLINE_CLOCK_TOLERANCE_MILLISECONDS
-    || !clockProofIsConsistent(command, issuedAt, occurredAt)
-  ) {
-    return 'capture_time_out_of_bounds';
-  }
+  if (!input.reliableCaptureTime) return 'capture_time_out_of_bounds';
   if (
     serverNow.getTime()
     > expiresAt + OFFLINE_AUTOMATIC_EVALUATION_AFTER_EXPIRY_MILLISECONDS
@@ -1050,6 +1044,18 @@ function automaticReviewReason(input: {
     return 'historical_configuration_not_valid';
   }
   return null;
+}
+
+// A pending predecessor or authority review may decide the review reason before
+// the clock is considered. Counter consumption still needs this independent proof.
+function hasReliableCaptureTime(command: OfflineCommand, lease: LeaseItemRow, serverNow: Date): boolean {
+  const occurredAt = Date.parse(command.workEvent.occurredAt);
+  const issuedAt = lease.issued_at.getTime();
+  return command.clock.clockProofStatus === 'verified_same_boot'
+    && occurredAt >= issuedAt - OFFLINE_CLOCK_TOLERANCE_MILLISECONDS
+    && occurredAt <= lease.expires_at.getTime() + OFFLINE_CLOCK_TOLERANCE_MILLISECONDS
+    && occurredAt <= serverNow.getTime() + OFFLINE_CLOCK_TOLERANCE_MILLISECONDS
+    && clockProofIsConsistent(command, issuedAt, occurredAt);
 }
 
 function clockProofIsConsistent(

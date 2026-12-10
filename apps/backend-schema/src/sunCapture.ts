@@ -5,7 +5,7 @@ import { verifySunProof } from './sunProof.js';
 // hold a shared configuration lock on the card until commit.
 export async function sunCaptureReview(client: PoolClient, event: {
   organizationId: string; id: string; nfcTagId: string; occurredAt: string;
-}, proof: unknown, offline: boolean) {
+}, proof: unknown, allowHistoricalCounter: boolean) {
   const args = [event.organizationId, event.nfcTagId];
   const { rows: [card] } = await client.query<{
     card_kind: 'uid' | 'sun'; sun_key_version: number | null; payload_value: string;
@@ -26,7 +26,7 @@ export async function sunCaptureReview(client: PoolClient, event: {
     `SELECT (NOT $4::boolean OR $5::timestamptz >= accepted_at) AS too_late
      FROM taptime_server.sun_accepted_counters
      WHERE organization_id = $1 AND nfc_tag_id = $2 AND counter > $3
-     ORDER BY counter DESC LIMIT 1`, [...args, verified.counter, offline, event.occurredAt]);
+     ORDER BY counter DESC LIMIT 1`, [...args, verified.counter, allowHistoricalCounter, event.occurredAt]);
   if (highest.rows[0]?.too_late) {
     const used = await client.query(
       `SELECT 1 FROM taptime_server.sun_accepted_counters

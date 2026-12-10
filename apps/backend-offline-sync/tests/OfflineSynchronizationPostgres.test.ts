@@ -2490,6 +2490,33 @@ describe('SUN capture through canonical and offline ingestion', () => {
     expect(await online(higher)).toMatchObject({decision:{reason:'sun_proof_missing'}});
     expect((await installerPool.query('SELECT FROM taptime_server.sun_accepted_counters')).rowCount).toBe(0);
   });
+  it('reserves a lower counter only with reliable offline time, including behind a review predecessor', async () => {
+    const lease = await issueLease();
+    await online(higher);
+    const command = (sequence: number) => eventCommand(lease,lease.items[0]!.itemId,
+      randomUUID(),randomUUID(),sequence,lease.issuedAt);
+    const counters = async () => (await installerPool.query(
+      'SELECT counter FROM taptime_server.sun_accepted_counters ORDER BY counter')).rows;
+    const unverified = command(1);
+    expect(await eventCoordinator.ingest({accessToken:'valid', sunProof:lower, command:{
+      ...unverified, clock:{...unverified.clock,clockProofStatus:'review_only'},
+    }})).toMatchObject({status:'review_pending'});
+    expect(await counters()).toEqual([{counter:2}]);
+
+    // The open predecessor now takes priority in the existing configuration
+    // review. A claimed same-boot timestamp must still pass its own clock checks.
+    const inconsistent = command(2);
+    expect(await eventCoordinator.ingest({accessToken:'valid',sunProof:lower,command:{
+      ...inconsistent,clock:{...inconsistent.clock,wallClockAnchor:'2020-01-01T00:00:00.000Z'},
+    }})).toMatchObject({status:'review_pending'});
+    expect(await counters()).toEqual([{counter:2}]);
+
+    const reliable = command(3);
+    expect(await eventCoordinator.ingest({accessToken:'valid',sunProof:lower,command:reliable}))
+      .toMatchObject({status:'review_pending',reason:'predecessor_requires_review'});
+    const accepted = await installerPool.query('SELECT work_event_id FROM taptime_server.sun_accepted_counters WHERE counter=1');
+    expect(accepted.rows).toEqual([{work_event_id:reliable.workEvent.id}]);
+  });
   it.each([true,false])('a lower offline counter depends on capture before acceptance (%s)', async earlier => {
     const lease = await issueLease();
     await online(higher);
