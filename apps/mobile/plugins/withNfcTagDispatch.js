@@ -51,7 +51,7 @@ function mutateAndroidManifest(manifest, hosts) {
     || hosts.some((host) => typeof host !== 'string'
       || !/^[a-z0-9]+(?:[.-][a-z0-9]+)*\.[a-z]{2,}$/u.test(host))
     || new Set(hosts).size !== hosts.length) {
-    throw new Error('TapTim.e NFC host list is missing or invalid');
+    throw new Error('Taptura NFC host list is missing or invalid');
   }
   const expectedFilters = [
     { action: [{ $: { 'android:name': ACTION } }],
@@ -79,7 +79,7 @@ function mutateAndroidManifest(manifest, hosts) {
     || candidate.$?.['android:name']?.endsWith('.MainActivity')
   ));
   if (mainActivities.length !== 1) {
-    throw new Error('TapTim.e MainActivity manifest entry mismatch');
+    throw new Error('Taptura MainActivity manifest entry mismatch');
   }
   const activity = mainActivities[0];
   const owners = [
@@ -96,7 +96,7 @@ function mutateAndroidManifest(manifest, hosts) {
     const index = expectedFilters.findIndex((expected) => isExactFilter(owner.filter, expected));
     if (owner.kind !== 'activity' || owner.entry !== activity || index < 0
       || presentFilters.has(index)) {
-      throw new Error('TapTim.e NFC intent-filter manifest entry mismatch');
+      throw new Error('Taptura NFC intent-filter manifest entry mismatch');
     }
     presentFilters.add(index);
   }
@@ -115,7 +115,7 @@ function mutateAndroidManifest(manifest, hosts) {
       )
     )
   ) {
-    throw new Error('TapTim.e NFC metadata manifest entry mismatch');
+    throw new Error('Taptura NFC metadata manifest entry mismatch');
   }
 
   const permissions = manifest.manifest['uses-permission'] ?? [];

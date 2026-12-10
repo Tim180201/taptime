@@ -142,7 +142,7 @@ async function seed(pool: Pool): Promise<void> {
     );
     await client.query(
       `INSERT INTO taptime_server.organizations (id, name) VALUES
-        ($1, 'TapTim.e A'), ($2, 'TapTim.e B')`,
+        ($1, 'Taptura A'), ($2, 'Taptura B')`,
       [ids.organizationA, ids.organizationB],
     );
     await client.query(

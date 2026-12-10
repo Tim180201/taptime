@@ -21,7 +21,7 @@
 
 ## 1. Context and repository truth
 
-TapTim.e currently treats an Organization as the hard tenant boundary. The repository has exactly
+Taptura currently treats an Organization as the hard tenant boundary. The repository has exactly
 one Membership per Organization/User through the unique `(organization_id, user_id)` boundary,
 and current Product role values are `administrator` and `employee`. Administrator capabilities
 are Organization-wide. Customers, Projects, WorkTargets, NFC Assignments, time records,
@@ -35,7 +35,7 @@ the described additional Work and Management Location assignment model in Sectio
 remaining ADR-0020/DA6 values are not thereby accepted. No Product code, tests, schema,
 dependencies, workflows, provisioning, hardware or operational action is authorized.
 
-This ADR proposes only a generic TapTim.e capability. Customer-specific Frogs rules for students,
+This ADR proposes only a generic Taptura capability. Customer-specific Frogs rules for students,
 groups, tariffs, cancellations, ERP integration or other customer workflows are not repository
 truth and are not part of this candidate.
 
@@ -404,7 +404,7 @@ This candidate does not include:
 - Product code, tests, schema, migrations, dependencies, lockfile, workflow or UI implementation;
 - cloud/provider selection, cost, accounts, provisioning, legal conclusions or production data;
 - hardware, ADB, installation, deployment, signing or distribution; or
-- any claim based on external pilot or repository documentation as TapTim.e Product truth.
+- any claim based on external pilot or repository documentation as Taptura Product truth.
 
 ## 6. Historical reviews and current authority boundary
 

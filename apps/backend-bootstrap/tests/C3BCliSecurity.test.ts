@@ -27,7 +27,7 @@ describe('strict bootstrap CLI inputs', () => {
     '--profile', '/etc/taptime/bootstrap.json',
     '--operator-login', 'taptime_bootstrap_operator_aaaaaaaaaaaa',
     '--request-id', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-    '--organization-name', 'TapTim.e GmbH',
+    '--organization-name', 'Taptura GmbH',
     '--secrets-stdin',
   ];
 
@@ -36,7 +36,7 @@ describe('strict bootstrap CLI inputs', () => {
       profilePath: '/etc/taptime/bootstrap.json',
       operatorPrincipal: 'taptime_bootstrap_operator_aaaaaaaaaaaa',
       requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-      organizationName: 'TapTim.e GmbH',
+      organizationName: 'Taptura GmbH',
       secretsStdin: true,
     });
   });
@@ -327,7 +327,7 @@ describe('one-shot PostgreSQL capability', () => {
   };
   const request = {
     requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-    canonicalOrganizationName: 'TapTim.e',
+    canonicalOrganizationName: 'Taptura',
     identity: { issuer: 'https://issuer.invalid', subject: 'subject-a' },
   };
 

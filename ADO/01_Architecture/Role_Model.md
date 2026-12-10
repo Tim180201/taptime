@@ -5,7 +5,7 @@ Date: 2026-06-26
 
 ## Purpose
 
-This document defines the initial role model for TapTim.e.
+This document defines the initial role model for Taptura.
 
 The role model must remain simple enough for small and medium-sized businesses while supporting professional permissions and future approval workflows.
 
@@ -43,7 +43,7 @@ The role model must remain simple enough for small and medium-sized businesses w
 
 ## Open Questions
 
-- Does TapTim.e need a customer-facing confirmation role later?
+- Does Taptura need a customer-facing confirmation role later?
 - Should Team Lead exist in v1 or only after approval workflows?
 - Can one user have multiple roles?
 - Are roles organization-specific or global?

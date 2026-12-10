@@ -14,7 +14,7 @@ module.exports = function withOfflineStorageBackupBoundary(config) {
   const withManifest = withAndroidManifest(config, (manifestConfig) => {
     const application = manifestConfig.modResults.manifest.application?.[0];
     if (application === undefined) {
-      throw new Error('TapTim.e Android application manifest is unavailable');
+      throw new Error('Taptura Android application manifest is unavailable');
     }
     application.$['android:allowBackup'] = 'false';
     application.$['android:fullBackupContent'] = `@xml/${backupRulesName}`;

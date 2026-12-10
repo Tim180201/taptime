@@ -93,7 +93,7 @@ async function shutdown(): Promise<void> {
 process.once('SIGINT', () => void shutdown());
 process.once('SIGTERM', () => void shutdown());
 runtime.server.once('error', () => {
-  process.stderr.write('TapTim.e backend API failed to start\n');
+  process.stderr.write('Taptura backend API failed to start\n');
   void shutdown().finally(() => {
     process.exitCode = 1;
   });

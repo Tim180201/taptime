@@ -9,7 +9,7 @@ Related Artifacts: ADR-0001, ADR-0002, ADR-0003, ADR-0004, ADR-0005, ADR-0006, T
 
 ## Context
 
-TapTim.e is a mobile-first professional time tracking product whose core differentiating capability is NFC-based work event capture.
+Taptura is a mobile-first professional time tracking product whose core differentiating capability is NFC-based work event capture.
 
 The current architectural baseline already establishes:
 
@@ -30,7 +30,7 @@ The platform baseline must support:
 - user authentication,
 - auditable persistence,
 - testable domain logic,
-- incremental development inside the TapTim.e monorepo.
+- incremental development inside the Taptura monorepo.
 
 FDOS Rule:
 
@@ -38,7 +38,7 @@ FDOS Rule:
 
 ## Decision
 
-TapTim.e will use a mobile-first platform baseline.
+Taptura will use a mobile-first platform baseline.
 
 The implementation baseline is:
 

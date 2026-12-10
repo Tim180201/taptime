@@ -1,4 +1,4 @@
-# TapTim.e — Smoke-Test am echten Gerät
+# Taptura — Smoke-Test am echten Gerät
 
 > **One Tap. One Decision.**
 > Dieser Test prüft nicht nur, ob etwas funktioniert — sondern ob es sich *richtig anfühlt*.

@@ -104,7 +104,7 @@ send_urgent_notification() {
     --fail \
     --output /dev/null \
     --request POST \
-    --header 'Title: TapTim.e Betrieb' \
+    --header 'Title: Taptura Betrieb' \
     --header 'Priority: 5' \
     --header 'Tags: rotating_light' \
     --data-binary @-

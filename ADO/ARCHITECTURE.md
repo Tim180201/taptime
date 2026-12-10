@@ -1,4 +1,4 @@
-# TapTim.e — Architektur
+# Taptura — Architektur
 
 **Stand:** 17.09.2026 · Ausgeführter Repository-Code ist maßgeblich.
 **One Tap. One Decision.** Der Nutzer löst aus; die Engine entscheidet.

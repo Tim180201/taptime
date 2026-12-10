@@ -126,7 +126,7 @@ Organization names are not globally unique and are never identity or authority.
 
 The server generates every resource ID. The role is fixed to `administrator` and
 `memberships.created_by_user_id` is `NULL`, because the authenticated database operator is not a
-TapTim.e user role. An existing active IdentityBinding may be reused only when it belongs to the same
+Taptura user role. An existing active IdentityBinding may be reused only when it belongs to the same
 verified identity and its User has no Membership. A revoked/conflicting binding, any existing
 Membership, or an identity concurrently provisioned elsewhere fails closed. Only an exact receipt
 replay is exempt.

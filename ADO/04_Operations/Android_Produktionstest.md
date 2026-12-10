@@ -1,4 +1,4 @@
-# TapTim.e auf dem Android-Telefon testen
+# Taptura auf dem Android-Telefon testen
 
 Diese Anleitung führt den Product Owner vom privaten Installationslink bis zur sichtbaren
 Arbeitszeit im Admin-Web. Du brauchst keine Entwicklungswerkzeuge.
@@ -6,10 +6,10 @@ Arbeitszeit im Admin-Web. Du brauchst keine Entwicklungswerkzeuge.
 ## Vorbereiten
 
 - Ein Android-Telefon mit eingeschaltetem NFC.
-- Dein bestehendes TapTim.e-Administratorkonto.
+- Dein bestehendes Taptura-Administratorkonto.
 - Einen NFC-Tag. Empfohlen ist ein **NXP NTAG213**; NTAG215 und NTAG216 funktionieren ebenfalls.
   Beim Kauf müssen ausdrücklich **NFC-A / ISO 14443 Type A** und am besten
-  **NFC Forum Type 2** dabeistehen. TapTim.e liest nur die ab Werk eindeutige Kennung und
+  **NFC Forum Type 2** dabeistehen. Taptura liest nur die ab Werk eindeutige Kennung und
   beschreibt den Tag nicht. „Leer", „NDEF-formatiert" und die Speichergröße sind daher egal.
 - Für Holz, Kunststoff, Glas oder Papier genügt ein normaler NTAG21x-Aufkleber. Für Metall nur
   einen ausdrücklich als **On-Metal** oder **mit Ferrit-Abschirmung** angebotenen NTAG21x kaufen.
@@ -17,7 +17,7 @@ Arbeitszeit im Admin-Web. Du brauchst keine Entwicklungswerkzeuge.
   „MIFARE Classic" beschrieben ist. Diese Typen erfüllen den benötigten NFC-A-Weg nicht
   verlässlich auf jedem Android-Gerät.
 
-Der technische Grund: TapTim.e verlangt Android `NfcA` (ISO 14443-3A). NXP beschreibt
+Der technische Grund: Taptura verlangt Android `NfcA` (ISO 14443-3A). NXP beschreibt
 NTAG213/215/216 als NFC Forum Type 2 und ISO/IEC 14443 Type A. Siehe
 [Android-Dokumentation](https://developer.android.com/reference/android/nfc/tech/NfcA) und
 [NXP-Produktinformation](https://www.nxp.com/products/NTAG213_215_216).
@@ -32,7 +32,7 @@ NTAG213/215/216 als NFC Forum Type 2 und ISO/IEC 14443 Type A. Siehe
    Produktionstest normal. Erlaube deinem Browser für diesen einen Vorgang
    **„Unbekannte Apps installieren"** und bestätige die Installation. Falls Play Protect eine
    Prüfung anbietet, lass sie durchlaufen.
-4. Öffne **TapTim.e Produktionstest**. Diese App hat einen eigenen Paketnamen und kann später
+4. Öffne **Taptura Produktionstest**. Diese App hat einen eigenen Paketnamen und kann später
    neben der Store-App installiert bleiben.
    Sie trägt bewusst eine Wegwerf-Signatur: Sie kommt nie in einen Store, deshalb kostet ein
    verlorener Schlüssel nur einen Neubau dieser Testfassung.
@@ -127,7 +127,7 @@ zu melden; aus dem deutschen Titel darf keine Klasse geraten werden.
 
 - **Installation blockiert:** Prüfe, ob du die APK über den erhaltenen Link geöffnet und dem
   verwendeten Browser vorübergehend die Installation unbekannter Apps erlaubt hast.
-- **„TapTim.e ist nicht verfügbar":** Nicht weiterprobieren. App-Stand notieren und Technical
+- **„Taptura ist nicht verfügbar":** Nicht weiterprobieren. App-Stand notieren und Technical
   Lead informieren; die Laufzeitkonfiguration fehlt oder ist ungültig.
 - **Anmeldung scheitert:** E-Mail-Adresse und Passwort einmal neu eingeben. Danach im Admin-Web
   prüfen, ob dieselben Daten funktionieren. Keine Zugangsdaten per Chat senden.
@@ -148,9 +148,9 @@ zu melden; aus dem deutschen Titel darf keine Klasse geraten werden.
   Product Owner. Dafür verwendet er im Mobile-Workspace ausschließlich
   `npm run android:production-validation:build`; der Befehl bricht bei uncommittetem Quellcode ab.
 - **Ändern:** Eine neue freigegebene APK mit demselben Paketnamen ersetzt nur
-  **TapTim.e Produktionstest**. Nach jeder Installation wird der angezeigte App-Stand erneut
+  **Taptura Produktionstest**. Nach jeder Installation wird der angezeigte App-Stand erneut
   verglichen. Eine alte App erkennt eine neuere Fassung nicht selbst; der Technical Lead muss
   den Product Owner über einen neuen Teststand informieren.
-- **Entfernen:** Der Product Owner deinstalliert **TapTim.e Produktionstest** über
+- **Entfernen:** Der Product Owner deinstalliert **Taptura Produktionstest** über
   *Einstellungen → Apps*. Der Technical Lead löscht den zugehörigen EAS-Build und damit den
   Installationslink, sobald der Teststand nicht mehr gebraucht wird.

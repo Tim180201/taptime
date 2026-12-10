@@ -1,4 +1,4 @@
-# TapTim.e Backend Read Model — Block B5
+# Taptura Backend Read Model — Block B5
 
 This private Node 24 workspace is the non-production Block B5 proof for tenant-safe, read-only
 Organization/configuration repository adapters. It verifies raw access tokens through the existing

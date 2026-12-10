@@ -6,7 +6,7 @@ Date: 2026-06-26
 
 ## Product Domain
 
-TapTim.e is a professional time tracking product for small and medium-sized businesses.
+Taptura is a professional time tracking product for small and medium-sized businesses.
 
 Its initial differentiator is NFC-based confirmation of work events through mobile devices.
 
@@ -27,7 +27,7 @@ A trigger can be an NFC scan in version 1. Later it may also be a QR code, manua
 
 | Concept | Description | Status |
 |---|---|---|
-| Organization | Business/customer context using TapTim.e. | Draft |
+| Organization | Business/customer context using Taptura. | Draft |
 | User | Person with access to the system. | Draft |
 | Employee | User or person whose work time is tracked. | Draft |
 | Role | Permission category assigned to a user. | Draft |
@@ -61,7 +61,7 @@ A time entry is the validated business record used for reporting, approval and e
 
 ## NFC Assignment Model
 
-TapTim.e version 1 may present the simple workflow:
+Taptura version 1 may present the simple workflow:
 
 ```text
 Assign NFC tag to customer

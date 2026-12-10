@@ -122,7 +122,7 @@ check_restored_rls() {
         AND relation.relkind IN ('r', 'p')
       ORDER BY relation.relname;")"
   if [[ -z "$application_tables" ]]; then
-    printf 'RLS check found no TapTime application table.\n' >&2
+    printf 'RLS check found no Taptura application table.\n' >&2
     return 1
   fi
   failing_tables="$(docker exec --user postgres "$target_container" \

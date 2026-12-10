@@ -4,7 +4,7 @@ Status: Decided — see ADR-0007 and ADR-0008
 
 ## Current Position
 
-The TapTim.e technology platform baseline is decided and Approved. This file is a navigation pointer, not a duplicate source of technical knowledge.
+The Taptura technology platform baseline is decided and Approved. This file is a navigation pointer, not a duplicate source of technical knowledge.
 
 Authoritative sources: `ADO/01_Architecture/ADR/ADR-0007-technology-platform-baseline.md` and `ADO/01_Architecture/ADR/ADR-0008-backend-tenant-isolation-and-async-foundation.md`
 

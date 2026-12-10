@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Decision-free cross-runtime contracts for the TapTim.e complete offline synchronization platform.",
+  "description": "Decision-free cross-runtime contracts for the Taptura complete offline synchronization platform.",
   "engines": {
     "node": ">=24 <25"
   },

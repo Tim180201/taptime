@@ -19,9 +19,9 @@ describe('neutral C3 administration contract', () => {
   });
 
   it('normalizes customer and tag labels with their separate bounds', () => {
-    expect(normalizeOrganizationNameV1('  TapTim.e GmbH  ')).toEqual({
+    expect(normalizeOrganizationNameV1('  Taptura GmbH  ')).toEqual({
       status: 'valid',
-      canonicalName: 'TapTim.e GmbH',
+      canonicalName: 'Taptura GmbH',
     });
     expect(normalizeCustomerNameV1('  Cafe\u0301  ')).toEqual({
       status: 'valid',

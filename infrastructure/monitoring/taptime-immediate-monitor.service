@@ -1,5 +1,5 @@
 [Unit]
-Description=TapTim.e API and dead-man monitor
+Description=Taptura API and dead-man monitor
 After=network-online.target
 Wants=network-online.target
 

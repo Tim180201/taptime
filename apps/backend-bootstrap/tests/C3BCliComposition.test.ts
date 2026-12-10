@@ -8,7 +8,7 @@ const validArguments = [
   '--profile', '/etc/taptime/bootstrap.json',
   '--operator-login', 'taptime_bootstrap_operator_aaaaaaaaaaaa',
   '--request-id', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-  '--organization-name', 'TapTim.e GmbH',
+  '--organization-name', 'Taptura GmbH',
   '--secrets-stdin',
 ];
 

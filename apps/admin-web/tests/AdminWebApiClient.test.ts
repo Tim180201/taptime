@@ -34,7 +34,7 @@ function json(value: unknown, status = 200): Response {
 function validProjection() {
   return {
     status: 'succeeded',
-    organization: { id: ids.organization, name: 'TapTim.e' },
+    organization: { id: ids.organization, name: 'Taptura' },
     customers: [{ id: ids.customer, displayName: 'Werkstatt', active: true }],
     nfcTags: [{
       id: ids.tag,
@@ -242,7 +242,7 @@ describe('AdminWebApiClient', () => {
     await expect(client.projection('token', ids.membership, null)).resolves.toEqual({
       status: 'succeeded',
       value: {
-        organization: { id: ids.organization, name: 'TapTim.e' },
+        organization: { id: ids.organization, name: 'Taptura' },
         customers: [{ id: ids.customer, displayName: 'Werkstatt', active: true }],
         nfcTags: [{
           id: ids.tag,
@@ -455,7 +455,7 @@ describe('AdminWebApiClient', () => {
     const firstCursor = `v1:m:${firstPage.at(-1)!.id}`;
     const fetchRequest = vi.fn<typeof fetch>(async () => json({
       status: 'succeeded',
-      organization: { id: ids.organization, name: 'TapTim.e' },
+      organization: { id: ids.organization, name: 'Taptura' },
       employeeMemberships: firstPage,
       nextCursor: firstCursor,
     }));
@@ -463,7 +463,7 @@ describe('AdminWebApiClient', () => {
     await expect(client.employeeProjection('token', ids.membership, null, null)).resolves.toEqual({
       status: 'succeeded',
       value: {
-        organization: { id: ids.organization, name: 'TapTim.e' },
+        organization: { id: ids.organization, name: 'Taptura' },
         employeeMemberships: firstPage,
         nextCursor: firstCursor,
       },
@@ -478,7 +478,7 @@ describe('AdminWebApiClient', () => {
       .toBe('/v4/administration/employee-memberships-projection');
     fetchRequest.mockResolvedValueOnce(json({
       status: 'succeeded',
-      organization: { id: ids.organization, name: 'TapTim.e' },
+      organization: { id: ids.organization, name: 'Taptura' },
       employeeMemberships: [{ id: ids.employeeMembership, displayName: 'Employee Alpha', role: 'administrator', active: true }],
       nextCursor: null,
     }));
@@ -513,31 +513,31 @@ describe('AdminWebApiClient', () => {
     const validPage = employeeMemberships(21, 20);
     const responses = [
       {
-        status: 'succeeded', organization: { id: ids.organization, name: 'TapTim.e' },
+        status: 'succeeded', organization: { id: ids.organization, name: 'Taptura' },
         employeeMemberships: [validPage[0], validPage[0]], nextCursor: null,
       },
       {
-        status: 'succeeded', organization: { id: ids.organization, name: 'TapTim.e' },
+        status: 'succeeded', organization: { id: ids.organization, name: 'Taptura' },
         employeeMemberships: [{...validPage[0],extra:true}], nextCursor: null,
       },
       {
-        status: 'succeeded', organization: { id: ids.organization, name: 'TapTim.e' },
+        status: 'succeeded', organization: { id: ids.organization, name: 'Taptura' },
         employeeMemberships: [{ ...validPage[0], id: 'invalid-id' }], nextCursor: null,
       },
       {
-        status: 'succeeded', organization: { id: ids.organization, name: 'TapTim.e' },
+        status: 'succeeded', organization: { id: ids.organization, name: 'Taptura' },
         employeeMemberships: validPage, nextCursor: 'invalid cursor',
       },
       {
-        status: 'succeeded', organization: { id: ids.organization, name: 'TapTim.e' },
+        status: 'succeeded', organization: { id: ids.organization, name: 'Taptura' },
         employeeMemberships: [{ ...validPage[0], displayName: ' Employee 21' }], nextCursor: null,
       },
       {
-        status: 'succeeded', organization: { id: ids.organization, name: 'TapTim.e' },
+        status: 'succeeded', organization: { id: ids.organization, name: 'Taptura' },
         employeeMemberships: [{ ...validPage[0], displayName: 'E\u0301mployee 21' }], nextCursor: null,
       },
       {
-        status: 'succeeded', organization: { id: ids.organization, name: 'TapTim.e' },
+        status: 'succeeded', organization: { id: ids.organization, name: 'Taptura' },
         employeeMemberships: [{ ...validPage[0], displayName: `Employee\u0000 21` }], nextCursor: null,
       },
     ];

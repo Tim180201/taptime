@@ -5,7 +5,7 @@ Date: 2026-06-26
 
 ## Context
 
-TapTim.e's core product advantage is fast, reliable and user-friendly time tracking through NFC scans on mobile devices.
+Taptura's core product advantage is fast, reliable and user-friendly time tracking through NFC scans on mobile devices.
 
 The initial reference use case is derived from `frogs-zeiterfassung`:
 
@@ -17,7 +17,7 @@ The initial reference use case is derived from `frogs-zeiterfassung`:
 
 In this use case, it is intuitive to say: an NFC tag belongs to a customer/student.
 
-However, TapTim.e is intended for small and medium-sized businesses beyond tutoring. Future customers may attach NFC tags to:
+However, Taptura is intended for small and medium-sized businesses beyond tutoring. Future customers may attach NFC tags to:
 
 - customers
 - projects
@@ -32,7 +32,7 @@ However, TapTim.e is intended for small and medium-sized businesses beyond tutor
 
 NFC tags must not be modeled as directly belonging only to a customer.
 
-Instead, TapTim.e will use an assignment model:
+Instead, Taptura will use an assignment model:
 
 ```text
 NFC Tag

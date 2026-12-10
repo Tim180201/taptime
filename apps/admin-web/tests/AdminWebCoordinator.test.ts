@@ -19,7 +19,7 @@ const administratorSession: Session = {
   managementScope: { kind: 'organization' },
 };
 const projection: SafeProjection = {
-  organization: { id: '30000000-0000-4000-8000-000000000001', name: 'TapTim.e' },
+  organization: { id: '30000000-0000-4000-8000-000000000001', name: 'Taptura' },
   customers: [{ id: '40000000-0000-4000-8000-000000000001', displayName: 'Werkstatt', active: true }],
   nfcTags: [],
   nextCursor: null,

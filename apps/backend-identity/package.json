@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Non-production Block B4 proof for verified provider identity and authoritative TapTim.e Membership resolution.",
+  "description": "Non-production Block B4 proof for verified provider identity and authoritative Taptura Membership resolution.",
   "engines": {
     "node": ">=24 <25"
   },

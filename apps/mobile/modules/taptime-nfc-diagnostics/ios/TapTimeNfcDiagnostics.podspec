@@ -4,7 +4,7 @@ Pod::Spec.new do |s|
   s.summary = 'iOS NFC lifecycle diagnostics without tag or account data'
   s.description = 'Allowlisted NFC phases in Apple unified logging.'
   s.license = { :type => 'Proprietary' }
-  s.author = 'TapTim.e'
+  s.author = 'Taptura'
   s.homepage = 'https://github.com/Tim180201/taptime'
   s.source = { :git => 'https://github.com/Tim180201/taptime.git' }
   s.platforms = { :ios => '16.4' }

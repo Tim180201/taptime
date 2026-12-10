@@ -8,13 +8,13 @@ Approval: EP-001 approved by Human Architect
 
 ## Purpose
 
-This document defines why TapTim.e exists.
+This document defines why Taptura exists.
 
 It is a high-impact product document. Future product, architecture and implementation decisions should be evaluated against this vision.
 
 ## 1. Mission
 
-TapTim.e entwickelt Lösungen, mit denen Unternehmen Arbeitszeit einfach, zuverlässig und ohne Unterbrechung des Arbeitsflusses erfassen können.
+Taptura entwickelt Lösungen, mit denen Unternehmen Arbeitszeit einfach, zuverlässig und ohne Unterbrechung des Arbeitsflusses erfassen können.
 
 Arbeitszeiterfassung soll kein zusätzlicher Arbeitsprozess sein.
 
@@ -24,13 +24,13 @@ Jede Produktentscheidung soll diesem Ziel dienen.
 
 ## 2. Vision
 
-TapTim.e wird die führende Plattform für intelligente und vertrauenswürdige Arbeitszeiterfassung in kleinen und mittelständischen Unternehmen.
+Taptura wird die führende Plattform für intelligente und vertrauenswürdige Arbeitszeiterfassung in kleinen und mittelständischen Unternehmen.
 
 Unsere Software unterstützt Unternehmen dabei, Arbeitszeit so einfach zu erfassen, dass sie den Arbeitsalltag nicht unterbricht.
 
 Dabei steht nicht die Erfassung selbst im Mittelpunkt, sondern die Menschen und Unternehmen, die ihre Arbeit effizient, nachvollziehbar und mit möglichst geringem Verwaltungsaufwand erledigen möchten.
 
-TapTim.e entwickelt sich langfristig zu einer Plattform für Arbeitsereignisse, deren erste Kernanwendung die Zeiterfassung ist.
+Taptura entwickelt sich langfristig zu einer Plattform für Arbeitsereignisse, deren erste Kernanwendung die Zeiterfassung ist.
 
 ## 3. The Problem
 
@@ -53,11 +53,11 @@ Das Problem ist, dass sich Mitarbeiter mit der Zeiterfassung beschäftigen müss
 
 Je häufiger die Software den Arbeitsfluss unterbricht, desto größer werden Fehler, Frustration und administrativer Aufwand.
 
-TapTim.e versteht Zeiterfassung deshalb nicht als Verwaltungsaufgabe, sondern als einen möglichst unsichtbaren Bestandteil des Arbeitsalltags.
+Taptura versteht Zeiterfassung deshalb nicht als Verwaltungsaufgabe, sondern als einen möglichst unsichtbaren Bestandteil des Arbeitsalltags.
 
 ## 4. Unsere Lösung
 
-TapTim.e löst das Problem nicht durch mehr Funktionen, sondern durch weniger notwendige Entscheidungen.
+Taptura löst das Problem nicht durch mehr Funktionen, sondern durch weniger notwendige Entscheidungen.
 
 Die Grundlage des Produkts ist eine einfache Philosophie:
 
@@ -67,13 +67,13 @@ Jede Benutzerinteraktion erzeugt genau ein fachliches Ereignis.
 
 Die Bedeutung dieses Ereignisses wird nicht vom Benutzer bestimmt, sondern von der Business Engine.
 
-Dadurch reduziert TapTim.e die Anzahl manueller Entscheidungen während der täglichen Arbeit auf ein Minimum.
+Dadurch reduziert Taptura die Anzahl manueller Entscheidungen während der täglichen Arbeit auf ein Minimum.
 
 Mitarbeiter müssen sich nicht überlegen, welche Funktion sie auswählen oder welchen Status sie setzen müssen.
 
 Sie konzentrieren sich auf ihre eigentliche Arbeit.
 
-TapTim.e interpretiert die Interaktion, wendet die Geschäftsregeln an und erzeugt nachvollziehbare, überprüfbare und vertrauenswürdige Arbeitszeitdaten.
+Taptura interpretiert die Interaktion, wendet die Geschäftsregeln an und erzeugt nachvollziehbare, überprüfbare und vertrauenswürdige Arbeitszeitdaten.
 
 Diese Architektur ermöglicht es, verschiedene Auslöser wie NFC, QR-Codes, manuelle Eingaben oder zukünftige Integrationen zu unterstützen, ohne die grundlegende Produktphilosophie zu verändern.
 
@@ -83,7 +83,7 @@ Sie dient ausschließlich dazu, den Arbeitsfluss der Benutzer so wenig wie mögl
 
 ## 5. Product Philosophy
 
-The development of TapTim.e follows one simple philosophy:
+The development of Taptura follows one simple philosophy:
 
 > **One Tap. One Decision.**
 
@@ -100,7 +100,7 @@ This philosophy leads to the following principles:
 - Technology exists only to improve the workflow.
 - Every new feature must strengthen this philosophy.
 
-TapTim.e is not measured by the number of features it offers.
+Taptura is not measured by the number of features it offers.
 
 Its success is measured by how little attention time tracking requires during real work.
 
@@ -108,7 +108,7 @@ The best time tracking is the one users do not have to think about.
 
 ## 6. Langfristige Vision
 
-TapTim.e beginnt als Plattform für intelligente Arbeitszeiterfassung.
+Taptura beginnt als Plattform für intelligente Arbeitszeiterfassung.
 
 Langfristig soll daraus ein System entstehen, das Arbeitsereignisse zuverlässig, nachvollziehbar und möglichst automatisch dokumentiert.
 
@@ -123,9 +123,9 @@ Unabhängig davon, ob ein Arbeitsereignis durch einen NFC-Scan, einen QR-Code, e
 - Das System trifft nachvollziehbare Entscheidungen.
 - Der Benutzer bleibt im Mittelpunkt seines Arbeitsablaufs.
 
-TapTim.e entwickelt sich nicht durch immer mehr Funktionen.
+Taptura entwickelt sich nicht durch immer mehr Funktionen.
 
-TapTim.e entwickelt sich durch immer intelligentere Unterstützung der täglichen Arbeit.
+Taptura entwickelt sich durch immer intelligentere Unterstützung der täglichen Arbeit.
 
 Unser langfristiges Ziel ist es, dass Arbeitszeiterfassung nicht mehr als eigenständige Aufgabe wahrgenommen wird, sondern als selbstverständlicher Bestandteil des Arbeitsalltags.
 

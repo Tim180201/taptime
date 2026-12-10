@@ -229,7 +229,7 @@ describe('C3C exact administration transport', () => {
     async () => {
       const result = {
         status: 'succeeded' as const,
-        organization: { id: OrganizationId(ids.organization), name: 'TapTim.e' },
+        organization: { id: OrganizationId(ids.organization), name: 'Taptura' },
         customers: [{ id: CustomerId(ids.customer), displayName: 'Werkstatt', active: true }],
         nfcTags: [
           {

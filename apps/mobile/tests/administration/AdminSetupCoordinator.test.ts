@@ -6,7 +6,7 @@ import type { AdminSessionSnapshot, AdminSetupApiPort } from '../../src/administ
 import type { NfcCaptureLifecyclePort } from '../../src/nfc/RnNfcScanAdapter';
 
 const snapshot: AdminSessionSnapshot = { generation: 1, session: { userId: '10000000-0000-4000-8000-000000000001', membershipId: '20000000-0000-4000-8000-000000000001', organizationId: '30000000-0000-4000-8000-000000000001', role: 'administrator', nfcSetupAvailable: true } };
-const projection = { status: 'succeeded' as const, organization: { id: snapshot.session.organizationId, name: 'TapTim.e' }, customers: [{ id: '40000000-0000-4000-8000-000000000001', displayName: 'Werkstatt', active: true }], nfcTags: [], nextCursor: null };
+const projection = { status: 'succeeded' as const, organization: { id: snapshot.session.organizationId, name: 'Taptura' }, customers: [{ id: '40000000-0000-4000-8000-000000000001', displayName: 'Werkstatt', active: true }], nfcTags: [], nextCursor: null };
 
 function setup(role: 'administrator' | 'standortleitung' | 'employee' = 'administrator', nfcSetupAvailable = role !== 'employee') {
   let current = { ...snapshot, session: { ...snapshot.session, role, nfcSetupAvailable } } as AdminSessionSnapshot; let listener: () => void = () => undefined;

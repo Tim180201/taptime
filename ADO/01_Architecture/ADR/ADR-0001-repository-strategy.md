@@ -5,15 +5,15 @@ Date: 2026-06-26
 
 ## Context
 
-TapTim.e is planned as a professional time tracking product with NFC chip scanning as a core differentiating capability.
+Taptura is planned as a professional time tracking product with NFC chip scanning as a core differentiating capability.
 
 The product may evolve beyond a single mobile app and include shared domain logic, backend functions, admin tooling, exports, infrastructure configuration and automated tests.
 
-The reference project `frogs-zeiterfassung` already contains relevant experience with React Native, Expo, Firebase and NFC, but TapTim.e must not inherit its structure without review.
+The reference project `frogs-zeiterfassung` already contains relevant experience with React Native, Expo, Firebase and NFC, but Taptura must not inherit its structure without review.
 
 ## Decision
 
-TapTim.e will use a monorepo repository strategy from the first project foundation.
+Taptura will use a monorepo repository strategy from the first project foundation.
 
 Initial structure:
 

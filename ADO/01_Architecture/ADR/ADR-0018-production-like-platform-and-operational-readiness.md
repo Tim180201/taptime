@@ -80,7 +80,7 @@ ADR-0008 remains controlling:
 - Supabase-managed PostgreSQL and Supabase Auth are the v1 data/identity plane;
 - a persistent managed Node.js service is the primary transactional API runtime;
 - ordinary application requests use direct/session-pooled PostgreSQL behavior proven compatible
-  with TapTim.e transactions and request-local tenant context; and
+  with Taptura transactions and request-local tenant context; and
 - Central EU (Frankfurt) is the intended initial region, subject to actual provider availability
   and final legal approval.
 

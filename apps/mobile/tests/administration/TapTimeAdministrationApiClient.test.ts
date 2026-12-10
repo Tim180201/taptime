@@ -31,7 +31,7 @@ class FakeJsonPost implements AuthenticatedJsonPostPort {
 
 function projectionResponse(body: unknown = {
   status: 'succeeded',
-  organization: { id: ids.organization, name: 'TapTim.e' },
+  organization: { id: ids.organization, name: 'Taptura' },
   customers: [],
   nfcTags: [{
     id: ids.tag,
@@ -80,7 +80,7 @@ describe('TapTimeAdministrationApiClient', () => {
 
     await expect(client.readProjection(ids.membership, null)).resolves.toEqual({
       status: 'succeeded',
-      organization: { id: ids.organization, name: 'TapTim.e' },
+      organization: { id: ids.organization, name: 'Taptura' },
       customers: [],
       nfcTags: [{
         id: ids.tag,

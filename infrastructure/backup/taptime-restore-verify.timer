@@ -1,5 +1,5 @@
 [Unit]
-Description=Run TapTim.e isolated restore verification weekly
+Description=Run Taptura isolated restore verification weekly
 
 [Timer]
 OnCalendar=Sun *-*-* 03:35:00

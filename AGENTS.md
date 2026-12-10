@@ -1,4 +1,4 @@
-# TapTim.e — Arbeitsanweisung
+# Taptura — Arbeitsanweisung
 
 > **One Tap. One Decision.**
 > Jede Nutzerinteraktion erzeugt genau ein fachliches Ereignis. Die Business Engine

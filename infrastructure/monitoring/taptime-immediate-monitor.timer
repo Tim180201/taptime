@@ -1,5 +1,5 @@
 [Unit]
-Description=Run TapTim.e API and dead-man monitor every minute
+Description=Run Taptura API and dead-man monitor every minute
 
 [Timer]
 OnBootSec=1min

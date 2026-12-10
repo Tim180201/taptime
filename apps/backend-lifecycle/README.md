@@ -1,4 +1,4 @@
-# TapTim.e Backend Lifecycle — Block B6
+# Taptura Backend Lifecycle — Block B6
 
 This private Node 24 workspace is the non-production Block B6 proof for server-canonical,
 per-WorkEvent lifecycle ingestion. It accepts only a raw access token, requested Organization,

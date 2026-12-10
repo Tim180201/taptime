@@ -640,7 +640,7 @@ describe('migration 007, roles and database contracts', () => {
       SELECT
         taptime_server.normalize_taptime_name_v1('  Cafe\u0301  ', 'customer') AS canonical_name,
         taptime_server.normalize_taptime_name_v1(
-          '  TapTim.e GmbH  ', 'organization'
+          '  Taptura GmbH  ', 'organization'
         ) AS canonical_organization_name,
         taptime_server.normalize_taptime_name_v1('A' || U&'\\200D' || 'B', 'customer') AS invalid_name,
         taptime_server.normalize_taptime_name_v1('Fail Closed', NULL) AS null_kind_name,
@@ -649,13 +649,13 @@ describe('migration 007, roles and database contracts', () => {
           $1, $2, $3, $4, 'Warehouse Tag', 'nfc:uid:v1:CC'
         ), 'hex') AS tag_hash
     `, [ids.organizationA, ids.adminA, ids.membershipAdminA, ids.customerA]);
-    expect(normalizeOrganizationNameV1('  TapTim.e GmbH  ')).toEqual({
+    expect(normalizeOrganizationNameV1('  Taptura GmbH  ')).toEqual({
       status: 'valid',
-      canonicalName: 'TapTim.e GmbH',
+      canonicalName: 'Taptura GmbH',
     });
     expect(result.rows[0]).toEqual({
       canonical_name: 'Café',
-      canonical_organization_name: 'TapTim.e GmbH',
+      canonical_organization_name: 'Taptura GmbH',
       invalid_name: null,
       null_kind_name: null,
       customer_hash: createCustomerCommandDigestV1(

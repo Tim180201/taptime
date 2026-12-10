@@ -1,4 +1,4 @@
-# TapTim.e Backend Identity — Block B4
+# Taptura Backend Identity — Block B4
 
 This isolated Node 24 workspace proves the non-production B4 identity boundary:
 

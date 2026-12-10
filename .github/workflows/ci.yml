@@ -77,6 +77,9 @@ jobs:
       - name: Verify CI workspace build dependencies
         run: node --test infrastructure/tests/taptime-ci-workspace-dependencies.test.mjs scripts/browser/sharding.test.mjs
 
+      - name: Verify product name in tracked texts
+        run: node --test scripts/productName.test.mjs
+
       - name: Verify image workspace build dependencies
         run: node --test infrastructure/tests/taptime-image-build-dependencies.test.mjs infrastructure/tests/taptime-operator-image.test.mjs infrastructure/tests/taptime-landing-image.test.mjs
 

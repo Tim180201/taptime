@@ -35,7 +35,7 @@ Independent Implementation Review and Correction Disposition:
 
 ## Context
 
-TapTim.e currently has two deliberately narrow offline foundations:
+Taptura currently has two deliberately narrow offline foundations:
 
 - E1 persists exactly one already-resolved server-ready lifecycle command in SecureStore before
   transmission.

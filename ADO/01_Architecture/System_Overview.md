@@ -5,7 +5,7 @@ Date: 2026-06-26
 
 ## Product Summary
 
-TapTim.e is an event-based time tracking product for small and medium-sized businesses.
+Taptura is an event-based time tracking product for small and medium-sized businesses.
 
 Its primary version 1 interaction is mobile NFC scanning, but its architecture is based on work events and business engine decisions rather than direct NFC-to-time-entry writes.
 
