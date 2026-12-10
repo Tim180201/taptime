@@ -16,7 +16,7 @@
 
 The Human Architect requires two additional Mobile capabilities:
 
-1. scanning a supported NFC Tag while TapTim.e is not open should launch or resume the Android app
+1. scanning a supported NFC Tag while Taptura is not open should launch or resume the Android app
    and submit the scan to the normal Business Engine path only when the current authenticated
    authority may use the active assignment; and
 2. a Mobile user must be able to trigger time capture manually by selecting a Customer, Project or
@@ -32,7 +32,7 @@ The current implementation is narrower:
 - the existing manual fallback is test/demo scan input, not a Product manual-work trigger.
 
 Android's Tag Dispatch system can start a matching Activity while the screen is unlocked, but the
-operating system cannot evaluate TapTim.e session, tenant, Membership or assignment authority
+operating system cannot evaluate Taptura session, tenant, Membership or assignment authority
 before it starts the Activity. Therefore “only when assigned” can and must govern creation and
 submission of a WorkEvent, not the preceding operating-system launch.
 
@@ -240,8 +240,8 @@ metadata. Generic `ACTION_TAG_DISCOVERED`, NDEF identity/routing, URI or broad d
 excluded.
 
 The operating system may launch the Activity for a technically matching unrelated Tag. This is not
-a TapTim.e authorization decision. The application must consume the launch Tag exactly once, pass
-it into the protected NFC coordinator and reject it before WorkEvent creation when TapTim.e
+a Taptura authorization decision. The application must consume the launch Tag exactly once, pass
+it into the protected NFC coordinator and reject it before WorkEvent creation when Taptura
 authority or assignment validation fails.
 
 Technology dispatch cannot filter by UID and another matching NDEF handler or Activity chooser may
@@ -251,7 +251,7 @@ matrix; it does not claim universal or exclusive Android launch routing.
 Android support is bounded to:
 
 - screen unlocked and NFC enabled;
-- TapTim.e installed and not Android-force-stopped or disabled; and
+- Taptura installed and not Android-force-stopped or disabled; and
 - a supported Tag technology selected by the manifest filter.
 
 Locked-screen execution, force-stop bypass, background services, wake locks, iOS background NFC and

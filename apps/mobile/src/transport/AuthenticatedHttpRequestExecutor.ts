@@ -237,7 +237,7 @@ export async function readBoundedResponseText(
       bytes += chunk.value.byteLength;
       if (bytes > maximumBytes) {
         try {
-          await reader.cancel('TapTim.e response body exceeded its byte limit');
+          await reader.cancel('Taptura response body exceeded its byte limit');
         } catch {
           // The response is already unavailable; cancellation is best-effort cleanup only.
         }

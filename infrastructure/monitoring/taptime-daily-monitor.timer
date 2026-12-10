@@ -1,5 +1,5 @@
 [Unit]
-Description=Run TapTim.e daily operational summary at 08:00 Europe/Berlin
+Description=Run Taptura daily operational summary at 08:00 Europe/Berlin
 
 [Timer]
 OnCalendar=*-*-* 08:00:00 Europe/Berlin

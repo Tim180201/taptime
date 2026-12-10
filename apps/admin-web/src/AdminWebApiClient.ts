@@ -1513,7 +1513,7 @@ async function readBoundedResponseText(
       if (chunk.done) return text + decoder.decode();
       bytes += chunk.value.byteLength;
       if (bytes > maximumBytes) {
-        try { await reader.cancel('TapTim.e response body exceeded its byte limit'); } catch { /* best-effort cleanup */ }
+        try { await reader.cancel('Taptura response body exceeded its byte limit'); } catch { /* best-effort cleanup */ }
         return null;
       }
       text += decoder.decode(chunk.value, { stream: true });
@@ -1539,7 +1539,7 @@ async function readBoundedResponseBlob(
       if (chunk.done) return new Blob(chunks, { type: 'text/csv' });
       bytes += chunk.value.byteLength;
       if (bytes > maximumBytes) {
-        try { await reader.cancel('TapTim.e CSV response exceeded its byte limit'); } catch { /* best-effort cleanup */ }
+        try { await reader.cancel('Taptura CSV response exceeded its byte limit'); } catch { /* best-effort cleanup */ }
         return null;
       }
       const copy = new Uint8Array(new ArrayBuffer(chunk.value.byteLength));

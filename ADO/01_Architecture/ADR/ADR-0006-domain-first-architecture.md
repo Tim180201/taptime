@@ -7,7 +7,7 @@ Date: 2026-06-26
 
 Many application projects let the database shape the product model.
 
-For TapTim.e this would be risky because the domain contains important distinctions:
+For Taptura this would be risky because the domain contains important distinctions:
 
 - raw scan event
 - work event
@@ -22,7 +22,7 @@ If these concepts are collapsed into database documents too early, the product b
 
 ## Decision
 
-TapTim.e will use a domain-first architecture.
+Taptura will use a domain-first architecture.
 
 The Development Agent must model product concepts in the domain layer before binding them to storage implementation details.
 
@@ -32,7 +32,7 @@ Application code must not treat Firestore collections or document shapes as the 
 
 Firestore, or any other persistence technology, is infrastructure.
 
-The domain model is defined by TapTim.e business concepts.
+The domain model is defined by Taptura business concepts.
 
 ## Rationale
 

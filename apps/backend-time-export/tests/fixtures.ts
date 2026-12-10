@@ -110,7 +110,7 @@ export async function resetMigrateAndPrepare(
 
 export async function seedDa2(installerPool: Pool, longNames = false): Promise<void> {
   const longName = '🕒'.repeat(120);
-  const organizationAName = longNames ? longName : 'TapTim.e Nord';
+  const organizationAName = longNames ? longName : 'Taptura Nord';
   const employeeAName = longNames ? longName : 'Jörg Export';
   const customerAName = longNames ? longName : '=Kunde; "Nord"';
   const client = await installerPool.connect();
@@ -131,7 +131,7 @@ export async function seedDa2(installerPool: Pool, longNames = false): Promise<v
     );
     await client.query(
       `INSERT INTO taptime_server.organizations (id, name) VALUES
-        ($1, $3), ($2, 'TapTim.e Süd')`,
+        ($1, $3), ($2, 'Taptura Süd')`,
       [ids.organizationA, ids.organizationB, organizationAName],
     );
     await client.query(

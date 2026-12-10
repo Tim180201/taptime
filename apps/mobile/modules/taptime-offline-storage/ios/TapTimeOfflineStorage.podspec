@@ -1,10 +1,10 @@
 Pod::Spec.new do |s|
   s.name = 'TapTimeOfflineStorage'
   s.version = '1.0.0'
-  s.summary = 'TapTim.e offline storage backup boundary'
+  s.summary = 'Taptura offline storage backup boundary'
   s.description = 'Excludes the device-bound encrypted SQLite store from iOS backups.'
   s.license = { :type => 'Proprietary' }
-  s.author = 'TapTim.e'
+  s.author = 'Taptura'
   s.homepage = 'https://github.com/Tim180201/taptime'
   s.source = { :git => 'https://github.com/Tim180201/taptime.git' }
   s.platforms = { :ios => '16.4' }

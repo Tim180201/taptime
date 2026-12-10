@@ -27,7 +27,7 @@ on every discovery and some return no identifier. Its size and format are techno
 
 ### 1. V1 source and platform
 
-TapTim.e v1 uses the Android-discovered NFC tag UID as its technical tag locator. It does not read,
+Taptura v1 uses the Android-discovered NFC tag UID as its technical tag locator. It does not read,
 write or fall back to an NDEF business payload. Android is the only product NFC platform authorized
 in Block D. iOS and Web must report a truthful unsupported state and must not attempt capture.
 
@@ -63,7 +63,7 @@ The canonical UID payload is only an Organization-scoped lookup key. It is not:
 - a business target, Customer identifier or lifecycle instruction;
 - sufficient authorization for any read or write.
 
-UIDs may be copied, emulated, collide across vendors or be unstable on unsuitable tags. TapTim.e
+UIDs may be copied, emulated, collide across vendors or be unstable on unsuitable tags. Taptura
 therefore keeps the payload free of business or personal data and relies on the authenticated current
 Membership, tenant-scoped server resolution, active Assignment and the unchanged server Business
 Engine for all authority and lifecycle decisions. Organization-scoped uniqueness remains the B3 v1

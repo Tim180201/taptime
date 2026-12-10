@@ -1,4 +1,4 @@
-# TapTim.e Backend API — C3C/C3E1/C3E2 and offline synchronization transport
+# Taptura Backend API — C3C/C3E1/C3E2 and offline synchronization transport
 
 This private Node 24 workspace exposes the authenticated product API, the three fixed C3C
 administration capabilities, the separately bounded C3E1/C3E2 operations and the complete offline

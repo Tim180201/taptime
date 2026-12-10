@@ -175,7 +175,7 @@ The v1 Mobile language/locale is German (`de-DE`). Human-visible timestamps use 
 IANA timezone and visibly identify the zone or offset; invalid/unavailable timezone information
 falls back to UTC. Canonical API timestamps remain UTC.
 
-The design system is Mobile-local. It may preserve the accepted green/neutral TapTim.e direction
+The design system is Mobile-local. It may preserve the accepted green/neutral Taptura direction
 but does not silently create a shared cross-surface design-system authority or redesign Admin Web.
 
 ### DA5-P09 — Native accessibility and responsive target

@@ -1,8 +1,8 @@
-# Zeiterfassungssysteme 2026 — Marktanalyse und Implikationen für TapTim.e
+# Zeiterfassungssysteme 2026 — Marktanalyse und Implikationen für Taptura
 
 Datum: 2026-07-14
 Autor: Research/Implementation-Support-Sitzung (Agentenanalyse), nicht Teil der formalen ADO-Governance-Kette
-Zweck: Externe Marktanalyse aktueller Zeiterfassungssysteme (Stärken/Schwächen) und Ableitung konkreter Konsequenzen für TapTim.e. Dies ist ein Recherche-Memo, kein ADO-Governance-Artefakt — es verändert keine Entscheidung, keinen Status und keine Roadmap-Substanz von selbst.
+Zweck: Externe Marktanalyse aktueller Zeiterfassungssysteme (Stärken/Schwächen) und Ableitung konkreter Konsequenzen für Taptura. Dies ist ein Recherche-Memo, kein ADO-Governance-Artefakt — es verändert keine Entscheidung, keinen Status und keine Roadmap-Substanz von selbst.
 
 ---
 
@@ -71,19 +71,19 @@ Aus Abschnitt 2 und 3 lässt sich ein Zielbild ableiten, das kein am Markt unter
 
 ---
 
-## 5. Abgleich mit dem aktuellen Stand von TapTim.e
+## 5. Abgleich mit dem aktuellen Stand von Taptura
 
-Das ist der eigentlich interessante Teil: TapTim.e trifft in mehreren zentralen Punkten bereits unabhängig von dieser Marktanalyse die richtige Architekturentscheidung — vermutlich, weil die Engine-first- und Security-first-Disziplin der letzten Blöcke (A, B1–B6, C1) genau in diese Richtung gedacht hat, nicht weil der Markt kopiert wurde. Das bestätigt einige bisherige Entscheidungen unabhängig, zeigt aber auch konkrete, bisher nicht benannte Lücken.
+Das ist der eigentlich interessante Teil: Taptura trifft in mehreren zentralen Punkten bereits unabhängig von dieser Marktanalyse die richtige Architekturentscheidung — vermutlich, weil die Engine-first- und Security-first-Disziplin der letzten Blöcke (A, B1–B6, C1) genau in diese Richtung gedacht hat, nicht weil der Markt kopiert wurde. Das bestätigt einige bisherige Entscheidungen unabhängig, zeigt aber auch konkrete, bisher nicht benannte Lücken.
 
 ### Bereits richtig getroffene Entscheidungen (durch Marktvergleich bestätigt)
 
-- **Identität ≠ physischer Auslöser.** TapTim.e bindet den NFC-Tag an ein `AssignmentTarget` (Ort/Kunde/Gerät), nicht an die Person — die Personen-Identität kommt aus der authentifizierten Mobile-Session (Supabase-Login, speicherresidentes Token). Das ist strukturell robuster als klassische RFID-Mitarbeiterausweise, deren zentrale Schwäche genau das Weiterreichen der Karte ist: Bei TapTim.e müsste jemand fremd eingeloggt sein UND am richtigen Ort scannen — beides zusammen zu fälschen ist deutlich aufwendiger als eine Karte zu leihen.
+- **Identität ≠ physischer Auslöser.** Taptura bindet den NFC-Tag an ein `AssignmentTarget` (Ort/Kunde/Gerät), nicht an die Person — die Personen-Identität kommt aus der authentifizierten Mobile-Session (Supabase-Login, speicherresidentes Token). Das ist strukturell robuster als klassische RFID-Mitarbeiterausweise, deren zentrale Schwäche genau das Weiterreichen der Karte ist: Bei Taptura müsste jemand fremd eingeloggt sein UND am richtigen Ort scannen — beides zusammen zu fälschen ist deutlich aufwendiger als eine Karte zu leihen.
 - **Server-kanonische Zeitautorität ist bereits als Risiko erkannt.** R-012 im Risk Register ("untrusted device clock distorting payable time") benennt exakt das Problem, das die Recherche als zentrale technische Schwäche vieler Wettbewerber identifiziert. Das ist noch nicht geschlossen, aber es ist richtig erkannt und nicht ignoriert — das ist ungewöhnlich diszipliniert für dieses Projektstadium.
-- **Keine Biometrie im Konzept.** Das spart TapTim.e das komplette DSGVO-Minenfeld (Art. 9, DPIA-Pflicht, Betriebsrat-Mitbestimmung, nationale Verbote wie in Polen) von vornherein. Das sollte im Go-to-Market/Legal-Track (Block H) explizit als Verkaufsargument formuliert werden, nicht nur als "haben wir zufällig nicht gebaut".
+- **Keine Biometrie im Konzept.** Das spart Taptura das komplette DSGVO-Minenfeld (Art. 9, DPIA-Pflicht, Betriebsrat-Mitbestimmung, nationale Verbote wie in Polen) von vornherein. Das sollte im Go-to-Market/Legal-Track (Block H) explizit als Verkaufsargument formuliert werden, nicht nur als "haben wir zufällig nicht gebaut".
 - **Append-only Audit-Events existieren bereits im Schema.** Das trifft exakt die in Abschnitt 2 beschriebene Best Practice (nie überschreiben, immer ergänzen). R-011 im Risk Register benennt bereits selbst die Spannung zu Löschungs-/Aufbewahrungspflichten — dieser Zielkonflikt ist real und in der Marktrecherche ebenfalls sichtbar (Aufbewahrungspflicht vs. DSGVO-Löschanspruch); er gehört priorisiert in Block H gelöst, bevor echte Personendaten verarbeitet werden.
 - **Mandantentrennung auf DB-Ebene (RLS, FORCE ROW LEVEL SECURITY, spaltengenaue Grants) ist bereits Realität**, nicht nur Applikationslogik — das übertrifft den Marktdurchschnitt deutlich; die meisten SaaS-Wettbewerber verlassen sich stärker auf Applikationslogik allein.
 - **Offline-Queue und Synchronisierung existieren bereits** (durable local persistence, Fehlerklassifizierung) — deckt sich mit der als "Auswahlkriterium" identifizierten Best Practice.
-- **Keine Aktivitätsüberwachung (Screenshots/Tastatur) im Konzept** — TapTim.e misst Anwesenheit/Arbeitszeit über NFC-Scan-Ereignisse, nicht Bildschirmaktivität; das vermeidet die in Abschnitt 3 beschriebene Vertrauensfalle strukturell.
+- **Keine Aktivitätsüberwachung (Screenshots/Tastatur) im Konzept** — Taptura misst Anwesenheit/Arbeitszeit über NFC-Scan-Ereignisse, nicht Bildschirmaktivität; das vermeidet die in Abschnitt 3 beschriebene Vertrauensfalle strukturell.
 
 ### Konkrete Lücken/Empfehlungen (noch nicht abgedeckt oder nicht explizit benannt)
 
@@ -98,7 +98,7 @@ Das ist der eigentlich interessante Teil: TapTim.e trifft in mehreren zentralen 
 
 ## 6. Fazit
 
-TapTim.e liegt in den härtesten, am schwersten nachträglich zu reparierenden Dimensionen (Mandantentrennung, Identitätsmodell, Server-Zeitautorität als erkanntes statt ignoriertes Risiko, keine Biometrie) bereits vor dem Marktdurchschnitt — das ist keine Selbstverständlichkeit für ein Projekt in diesem Stadium. Die verbleibenden Lücken sind überwiegend keine Architekturfragen mehr, sondern konkrete, eng geschnittene Business-Rule- und UX-Ergänzungen (Pausen-/Überstundenregeln, Korrektur-Workflow, Scan-Bestätigung, Zeit-Policy-Dokumentation), die sich sauber in die bestehenden Blocks D–F einordnen lassen, ohne die aktuelle Roadmap-Reihenfolge zu sprengen.
+Taptura liegt in den härtesten, am schwersten nachträglich zu reparierenden Dimensionen (Mandantentrennung, Identitätsmodell, Server-Zeitautorität als erkanntes statt ignoriertes Risiko, keine Biometrie) bereits vor dem Marktdurchschnitt — das ist keine Selbstverständlichkeit für ein Projekt in diesem Stadium. Die verbleibenden Lücken sind überwiegend keine Architekturfragen mehr, sondern konkrete, eng geschnittene Business-Rule- und UX-Ergänzungen (Pausen-/Überstundenregeln, Korrektur-Workflow, Scan-Bestätigung, Zeit-Policy-Dokumentation), die sich sauber in die bestehenden Blocks D–F einordnen lassen, ohne die aktuelle Roadmap-Reihenfolge zu sprengen.
 
 ---
 

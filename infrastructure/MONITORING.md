@@ -269,7 +269,7 @@ URL umstellen; Body und Header bleiben wie unten. Danach an der Konsole aktivier
 
 ```sh
 mv ntfy.new ntfy.curl
-curl -fsS -o /dev/null -K ntfy.curl -H 'Priority: 5' -d 'Taptime Test'
+curl -fsS -o /dev/null -K ntfy.curl -H 'Priority: 5' -d 'Taptura Test'
 ```
 
 Erst nach Empfang am Telefon das alte Abonnement entfernen und `shred -u ntfy.old` ausführen.
@@ -288,13 +288,13 @@ fehl, unterbleibt das Lebenszeichen. Nur der Übergang auf *Down* löst einen
 POST-Webhook an das geheime ntfy-Thema aus:
 
 - Body: `API antwortet nicht`
-- Header: `Title: TapTim.e Betrieb`, `Priority: 5`, `Tags: rotating_light`
+- Header: `Title: Taptura Betrieb`, `Priority: 5`, `Tags: rotating_light`
 - Kein Up-Webhook, keine E-Mail-Integration
 
-Healthchecks.io erhält aus TapTim.e ausschließlich Zeitpunkt, Absender-IP und den opaken
+Healthchecks.io erhält aus Taptura ausschließlich Zeitpunkt, Absender-IP und den opaken
 Check-Endpunkt eines leeren Lebenszeichens. Es erhält keine Protokolle, Organisations-, Kunden-
 oder Personendaten. Für diese Betriebsprüfung verarbeitet der Dienst daher keine
-personenbezogenen Daten im Auftrag von TapTim.e; die vom Product Owner selbst angelegten
+personenbezogenen Daten im Auftrag von Taptura; die vom Product Owner selbst angelegten
 Accountdaten verarbeitet der Anbieter nach seiner eigenen Datenschutzerklärung in eigener
 Verantwortung.
 
@@ -306,7 +306,7 @@ Betriebsbedingungen. Er ergänzt dieselbe ntfy-Meldung um „Totmann der Tagespr
 Zustand bereits in seiner Vorprüfung anhand der Metadaten zurück.
 
 Der PO legt einen eigenen Healthchecks-Check mit Periode **ein Tag** und Toleranz **eine Stunde**
-an. Down-Webhook an das vorhandene ntfy-Thema: „Tagesprüfung ausgeblieben“, Titel „TapTim.e Betrieb“,
+an. Down-Webhook an das vorhandene ntfy-Thema: „Tagesprüfung ausgeblieben“, Titel „Taptura Betrieb“,
 Priorität 5, kein Up-Webhook. Als Vorlage dient `healthchecks.curl.example`; der PO trägt die
 zweite UUID nur in `/etc/taptime-monitor/daily-healthchecks.curl` ein (root:root, 0600), niemals in
 Befehlsargumente, Chat oder Foto. Nach dem Deploy einmal `systemctl start taptime-daily-monitor`

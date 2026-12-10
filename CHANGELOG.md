@@ -4,6 +4,7 @@
 
 ### Geändert
 
+- Dokumente, Meldungen und Kommentare nennen das Produkt einheitlich Taptura.
 - Unter „Zeiten prüfen“ zeigt das Portal, welchen offenen Fall einer Person Sie zuerst entscheiden können. Nach dessen Abschluss wird der nächste Fall derselben Quelle freigegeben.
 - In der Android-App lassen sich Karten einrichten und prüfen, ohne dass dabei eine Zeit oder ein Prüffall entsteht.
 - Impressum und Datenschutzerklärung nennen „Tim Bartz - Software Solutions“ als Betreiber von Taptura.

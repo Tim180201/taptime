@@ -15,7 +15,7 @@ it('uses one product-name source and detects literal spellings in visible applic
   const product = JSON.parse(read('shared/product.json'));
   expect(product.name.trim()).not.toBe('');
   const failures: string[] = [];
-  const diagnosticOnly = /^(?:TapTim\.e (?:response body|CSV response) exceeded its byte limit)$/;
+  const diagnosticOnly = /^(?:Taptura (?:response body|CSV response) exceeded its byte limit)$/;
   const literalBrand = /\b(?:taptura|taptim\.?e)\b/iu;
   const paths = ['apps/admin-web/src', 'apps/operator-web/src', 'apps/mobile/src'].flatMap(dir => files(join(root, dir)));
   for (const path of paths) {

@@ -1,5 +1,5 @@
 [Unit]
-Description=TapTim.e automatic isolated Borg restore verification
+Description=Taptura automatic isolated Borg restore verification
 Wants=docker.service
 After=docker.service taptime-backup.service
 

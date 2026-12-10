@@ -1,4 +1,4 @@
-# TapTim.e Admin Web
+# Taptura Admin Web
 
 C3D browser surface for Administrator sign-in, safe setup projection, and Customer creation.
 The browser uses same-origin `/v1` requests and memory-only Supabase sessions. It cannot capture

@@ -5,7 +5,7 @@ Date: 2026-06-26
 
 ## Context
 
-TapTim.e's product identity is based on the principle:
+Taptura's product identity is based on the principle:
 
 > One Tap. One Decision.
 
@@ -15,7 +15,7 @@ NFC is a trigger mechanism, but the product must not hard-code business decision
 
 ## Decision
 
-TapTim.e will use an event-driven business engine.
+Taptura will use an event-driven business engine.
 
 The core flow is:
 

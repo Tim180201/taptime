@@ -46,17 +46,17 @@ Block A completed the local TimeEntry lifecycle, CI and tests-inclusive TypeScri
 - the current file adapters are single-process local prototypes, not server storage;
 - offline WorkEvents and TimeEntries must remain auditable without moving Business Rules into a controller, database policy or adapter.
 
-The backend choice must support the actual TapTim.e model: Organization-scoped relational data, an immutable WorkEvent trail, a one-active-TimeEntry-per-user invariant, idempotent offline synchronization, a minimal Administrator/Employee role model and a small implementation team.
+The backend choice must support the actual Taptura model: Organization-scoped relational data, an immutable WorkEvent trail, a one-active-TimeEntry-per-user invariant, idempotent offline synchronization, a minimal Administrator/Employee role model and a small implementation team.
 
 ## Approved Decision
 
-TapTim.e shall use this Block B baseline:
+Taptura shall use this Block B baseline:
 
 1. **Managed data and identity plane:** Supabase-managed PostgreSQL and Supabase Auth.
-2. **Server application boundary:** an authenticated TapTim.e backend API invokes the existing Core Application/Business boundaries. Mobile and future Admin Web do not perform authoritative writes directly against database tables.
-3. **Compute gate:** a persistent managed Node.js runtime is the preferred primary runtime for the transactional TapTim.e lifecycle API because it provides the clearest control over direct/session-pooled connections, transaction scope and connection reuse. Supabase Edge Functions remain suitable for narrow stateless tasks and may host the lifecycle API only if a spike proves full transactional and security suitability. The compute result shall be recorded before adapter implementation.
+2. **Server application boundary:** an authenticated Taptura backend API invokes the existing Core Application/Business boundaries. Mobile and future Admin Web do not perform authoritative writes directly against database tables.
+3. **Compute gate:** a persistent managed Node.js runtime is the preferred primary runtime for the transactional Taptura lifecycle API because it provides the clearest control over direct/session-pooled connections, transaction scope and connection reuse. Supabase Edge Functions remain suitable for narrow stateless tasks and may host the lifecycle API only if a spike proves full transactional and security suitability. The compute result shall be recorded before adapter implementation.
 4. **Tenant model:** one pooled database and shared schema, with mandatory `organization_id`, composite tenant-preserving foreign keys, PostgreSQL Row Level Security (RLS), request-level membership checks and negative isolation tests. Database-per-Organization is not required for v1.
-5. **Identity model:** the authentication provider proves identity only. A provider-neutral identity binding maps issuer/subject to TapTim.e `UserId`; the Membership table remains authoritative for Organization and role. Organization or role claims in a token are not the sole authorization source. V1 recommends one controlled sign-in method; additional providers/linking require explicit approval and no custom email-only linking logic.
+5. **Identity model:** the authentication provider proves identity only. A provider-neutral identity binding maps issuer/subject to Taptura `UserId`; the Membership table remains authoritative for Organization and role. Organization or role claims in a token are not the sole authorization source. V1 recommends one controlled sign-in method; additional providers/linking require explicit approval and no custom email-only linking logic.
 6. **Authorization model:** only `administrator` and `employee` are user roles in v1. UI visibility is advisory; the backend and database enforce every permission.
 7. **Async model:** every effectful port returns `Promise`, including local persistence, authentication, NFC capture and synchronization boundaries. Pure Domain/Business components remain synchronous. `T | Promise<T>` contracts are prohibited.
 8. **Offline and sync model:** the mobile device keeps local WorkEvent capture and an explicit queue. `WorkEventId` is the idempotency identity. The backend stores immutable WorkEvent evidence, invokes the same Core Business Engine boundary for the canonical server decision, persists the decision and TimeEntry transition atomically, and returns a typed synchronization outcome. Revocation and device-time anomalies are evaluated explicitly before canonical lifecycle mutation.
@@ -82,7 +82,7 @@ TapTim.e shall use this Block B baseline:
 
 ### Backend
 
-- Validates access tokens and maps identity to TapTim.e `UserId`.
+- Validates access tokens and maps identity to Taptura `UserId`.
 - Resolves active Membership, derives the tenant context and enforces role/Organization access.
 - Invokes Core use cases and the Business Engine; owns HTTP/API mapping, rate limiting, server repository adapters, transactions, idempotency, audit persistence and operational observability.
 - Does not reimplement Business Rules in controllers, SQL policies or adapters. Database constraints enforce integrity, not product interpretation.
@@ -98,7 +98,7 @@ TapTim.e shall use this Block B baseline:
 Every tenant-owned row shall carry a non-null `organization_id`. Isolation uses defense in depth:
 
 1. authenticated issuer/subject is verified server-side;
-2. identity is mapped to a stable TapTim.e `UserId`;
+2. identity is mapped to a stable Taptura `UserId`;
 3. the current or historically relevant Membership for the requested Organization is resolved from server data;
 4. ordinary access requires an active Membership and the required role/capability;
 5. a dedicated sync-ingestion path handles pre-revocation offline evidence under the approved grace-window-plus-administrative-review policy and never grants general tenant access; until numeric limits are approved, evidence remains deferred without TimeEntry mutation;
@@ -190,7 +190,7 @@ A combined policy may use a short grace window and then administrative review. E
 
 ## Identity Linking and Provisioning
 
-Supabase Auth currently automatically links identities that use the same verified email address to one user and documents safeguards around unverified identities. TapTim.e must not reproduce or extend this behavior with custom email-only linking.
+Supabase Auth currently automatically links identities that use the same verified email address to one user and documents safeguards around unverified identities. Taptura must not reproduce or extend this behavior with custom email-only linking.
 
 V1 recommendation:
 
@@ -200,7 +200,7 @@ V1 recommendation:
 - never create/merge `identity_binding` rows solely because two requests contain the same email address;
 - audit every manual/provider-link change.
 
-Invitation/provisioning remains open. An Administrator cannot create a normal Membership for an unregistered employee unless a stable TapTim.e `UserId` exists. The Human Architect must choose whether invitation creates a pending User/identity placeholder, whether first successful registration creates the User/`identity_binding` and then activates Membership, or whether pilot operations provision identity first. Pending invitations must not confer access.
+Invitation/provisioning remains open. An Administrator cannot create a normal Membership for an unregistered employee unless a stable Taptura `UserId` exists. The Human Architect must choose whether invitation creates a pending User/identity placeholder, whether first successful registration creates the User/`identity_binding` and then activates Membership, or whether pilot operations provision identity first. Pending invitations must not confer access.
 
 ## Compute, Transactions, Pooling and Locks
 
@@ -246,7 +246,7 @@ The complete logical schema and constraint map are in the related Block B assess
 
 Strengths:
 
-- PostgreSQL constraints, transactions and RLS fit TapTim.e's relational, Organization-owned model.
+- PostgreSQL constraints, transactions and RLS fit Taptura's relational, Organization-owned model.
 - Auth JWTs integrate with RLS while Membership remains application data.
 - Schema migrations and policy tests can be version-controlled and run locally.
 - A managed Node.js API and optional TypeScript Edge Functions fit the repository language, subject to the compute/transaction spike.
@@ -254,9 +254,9 @@ Strengths:
 
 Costs/risks:
 
-- Supabase does not replace TapTim.e's explicit mobile offline queue.
+- Supabase does not replace Taptura's explicit mobile offline queue.
 - RLS and service-role bypass require rigorous tests and credential discipline.
-- Supabase Auth automatically links identities with the same verified email under its documented rules; TapTim.e provider enablement/linking must be deliberately constrained.
+- Supabase Auth automatically links identities with the same verified email under its documented rules; Taptura provider enablement/linking must be deliberately constrained.
 - Edge Functions use Deno and serverless transaction pooling; Core packaging, full rollback, lock behavior, prepared-statement configuration and request-context isolation must be proven before using them for lifecycle ingestion.
 
 ### B. Firebase Authentication + Cloud Firestore + Cloud Functions
@@ -272,7 +272,7 @@ Costs/risks:
 - Firestore Security Rules are not query filters; every query must prove its authorization constraints.
 - Server SDKs bypass Firestore Security Rules and rely on IAM/application enforcement.
 - Cross-entity tenant constraints, one-active-entry uniqueness and transactional audit mappings are less natural in a document model.
-- Built-in client synchronization overlaps with, but does not replace, TapTim.e's explicit auditable queue/conflict protocol.
+- Built-in client synchronization overlaps with, but does not replace, Taptura's explicit auditable queue/conflict protocol.
 
 Disposition: viable fallback if mobile offline SDK leverage is prioritized over relational integrity.
 
@@ -286,7 +286,7 @@ Strengths:
 Costs/risks:
 
 - Multiple services, IAM policy surfaces and higher operational complexity are disproportionate for two roles and the current team capacity.
-- Cognito groups or Verified Permissions must not become a duplicate source of truth for TapTim.e Membership.
+- Cognito groups or Verified Permissions must not become a duplicate source of truth for Taptura Membership.
 
 Disposition: technically capable, not recommended for v1 complexity/capacity.
 
@@ -300,7 +300,7 @@ Strengths:
 Costs/risks:
 
 - Adds provider and deployment surfaces.
-- Auth0 Organizations/Roles would overlap with TapTim.e Organization/Membership unless carefully mapped.
+- Auth0 Organizations/Roles would overlap with Taptura Organization/Membership unless carefully mapped.
 - Organization feature availability depends on plan; premature for the current single-Membership v1 scope.
 
 Disposition: reconsider if enterprise federation/SSO becomes an approved near-term requirement.

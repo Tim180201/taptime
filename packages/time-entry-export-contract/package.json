@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Decision-free validation and deterministic CSV bytes for the TapTim.e TimeEntry export contract.",
+  "description": "Decision-free validation and deterministic CSV bytes for the Taptura TimeEntry export contract.",
   "engines": {
     "node": ">=24 <25"
   },

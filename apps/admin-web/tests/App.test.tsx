@@ -18,7 +18,7 @@ async function render(ui:ReactElement) {let result!:ReturnType<typeof testingRen
 
 import type { AdminWebCapability, AdminWebState } from '../src/contracts';
 
-const organization = { id: '30000000-0000-4000-8000-000000000001', name: 'TapTim.e' };
+const organization = { id: '30000000-0000-4000-8000-000000000001', name: 'Taptura' };
 const customer = {
   id: '40000000-0000-4000-8000-000000000001',
   displayName: 'Werkstatt',

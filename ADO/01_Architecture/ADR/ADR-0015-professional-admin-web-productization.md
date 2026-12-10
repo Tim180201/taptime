@@ -127,7 +127,7 @@ automated or manual smoke check before closure.
 
 DA4 uses a small repository-local Admin design system: semantic color/spacing/type/elevation tokens
 and reusable form, button, notice, card, table and confirmation primitives. The visual direction is
-calm, high-contrast and operational, preserving the existing TapTim.e green/neutral identity and
+calm, high-contrast and operational, preserving the existing Taptura green/neutral identity and
 using warning/error colors only semantically.
 
 No runtime UI framework, remote font, remote asset, analytics SDK or design-system service is

@@ -46,7 +46,7 @@ if grep -Eq 'your-storagebox|ssh://|@|private|secret|/etc/taptime-backup' "$TEST
 fi
 
 printf '%s\n' \
-  '2026-09-22T12:00:00+0000 host systemd[1]: Starting taptime-backup.service - TapTim.e encrypted PostgreSQL backup to Storage Box...' \
+  '2026-09-22T12:00:00+0000 host systemd[1]: Starting taptime-backup.service - Taptura encrypted PostgreSQL backup to Storage Box...' \
   '2026-09-22T12:03:00+0000 host systemd[1]: Finished taptime-backup.service - backup ssh://user@your-storagebox/private fixture-secret.' \
   '2026-09-22T13:03:00+0000 host systemd[1]: taptime-backup.service: Failed with result exit-code. mail@secret.test' \
   | filter_backup_history > "$TEST_ROOT/backups"

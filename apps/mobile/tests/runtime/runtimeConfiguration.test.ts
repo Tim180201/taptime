@@ -37,7 +37,7 @@ describe('C1 product runtime configuration', () => {
   it.each([
     ['Supabase URL', { ...validEnvironment, supabaseUrl: undefined }],
     ['publishable key', { ...validEnvironment, supabasePublishableKey: undefined }],
-    ['TapTim.e API URL', { ...validEnvironment, tapTimeApiBaseUrl: undefined }],
+    ['Taptura API URL', { ...validEnvironment, tapTimeApiBaseUrl: undefined }],
   ])('fails closed when %s is missing', (_name, environment) => {
     expect(validateProductRuntimeConfiguration(environment, 'ios')).toEqual({ status: 'invalid' });
   });

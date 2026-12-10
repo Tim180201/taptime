@@ -1,5 +1,5 @@
 [Unit]
-Description=TapTim.e continuous PostgreSQL WAL receiver
+Description=Taptura continuous PostgreSQL WAL receiver
 Wants=docker.service
 After=docker.service
 

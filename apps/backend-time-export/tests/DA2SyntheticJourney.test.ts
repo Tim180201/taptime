@@ -129,7 +129,7 @@ it('runs the authorized synthetic Setup/Lifecycle/Offline/Review/Correction/Expo
     );
     const bootstrapped = await bootstrap.bootstrap({
       requestId: randomUUID(),
-      organizationDisplayName: 'TapTim.e DA2 Journey',
+      organizationDisplayName: 'Taptura DA2 Journey',
       accessToken: tokens.administrator,
     });
     if (bootstrapped.status !== 'succeeded') {

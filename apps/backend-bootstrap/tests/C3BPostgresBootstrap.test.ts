@@ -329,7 +329,7 @@ describe('migration 006 and role graph', () => {
     try {
       await expect(client.query(
         `SELECT * FROM ${B3_SCHEMA}.bootstrap_first_organization($1, $2, $3, $4)`,
-        [requestA, 'TapTim.e', jwks.issuer, 'subject-a'],
+        [requestA, 'Taptura', jwks.issuer, 'subject-a'],
       )).rejects.toMatchObject({ code: '42501' });
     } finally {
       await client.end();
@@ -345,7 +345,7 @@ describe('migration 006 and role graph', () => {
       await client.query('RESET ROLE');
       await expect(client.query(
         `SELECT * FROM ${B3_SCHEMA}.bootstrap_first_organization($1, $2, $3, $4)`,
-        [requestA, 'TapTim.e', jwks.issuer, 'subject-a'],
+        [requestA, 'Taptura', jwks.issuer, 'subject-a'],
       )).rejects.toMatchObject({ code: '42501' });
       await client.query('ROLLBACK');
     } finally {
@@ -376,7 +376,7 @@ describe('migration 006 and role graph', () => {
       await client.query('SET LOCAL ROLE taptime_bootstrap_executor');
       const result = await client.query(`
         SELECT * FROM ${B3_SCHEMA}.bootstrap_first_organization($1, $2, $3, $4)
-      `, [requestA, 'TapTim.e', jwks.issuer, 'subject-a']);
+      `, [requestA, 'Taptura', jwks.issuer, 'subject-a']);
       expect(result.rows[0]?.result_status).toBe('operator_not_authorized');
       await client.query('COMMIT');
     } finally {
@@ -401,7 +401,7 @@ describe('migration 006 and role graph', () => {
     await arrange();
     const result = await directCapability(operatorA, {
       requestId: requestA,
-      canonicalOrganizationName: 'TapTim.e',
+      canonicalOrganizationName: 'Taptura',
       identity: { issuer: jwks.issuer, subject: 'subject-a' },
     });
     expect(result).toEqual({ status: 'rejected', reason: 'operator_not_authorized' });
@@ -423,7 +423,7 @@ describe('migration 006 and role graph', () => {
     try {
       const result = await directCapability(operatorA, {
         requestId: requestA,
-        canonicalOrganizationName: 'TapTim.e',
+        canonicalOrganizationName: 'Taptura',
         identity: { issuer: jwks.issuer, subject: 'subject-a' },
       });
       expect(result).toEqual({ status: 'rejected', reason: 'operator_not_authorized' });
@@ -461,7 +461,7 @@ describe('migration 006 and role graph', () => {
       await client.query('SET LOCAL ROLE taptime_bootstrap_executor');
       const result = await client.query(`
         SELECT * FROM ${B3_SCHEMA}.bootstrap_first_organization($1, $2, $3, $4)
-      `, [requestA, 'TapTim.e', jwks.issuer, 'subject-a']);
+      `, [requestA, 'Taptura', jwks.issuer, 'subject-a']);
       expect(result.rows[0]?.result_status).toBe('operator_not_authorized');
       await client.query('COMMIT');
       expect(await bootstrapState()).toEqual({
@@ -518,7 +518,7 @@ describe('verified first Organization and Administrator bootstrap', () => {
   });
 
   it('writes exactly three operator-attributed, actor-null, request-correlated audits', async () => {
-    await bootstrap(operatorA, requestA, 'TapTim.e', 'subject-a');
+    await bootstrap(operatorA, requestA, 'Taptura', 'subject-a');
     const audits = await installerPool.query(`
       SELECT event_type, entity_type, actor_user_id, operator_principal, correlation_id, payload
       FROM ${B3_SCHEMA}.audit_events ORDER BY recorded_at, event_type
@@ -540,20 +540,20 @@ describe('verified first Organization and Administrator bootstrap', () => {
   });
 
   it('stores the exact Node/SQL canonical digest golden contract', async () => {
-    await bootstrap(operatorA, requestA, 'TapTim.e GmbH', 'subject-a');
+    await bootstrap(operatorA, requestA, 'Taptura GmbH', 'subject-a');
     const receipt = await installerPool.query<{ digest: string; request_hash_version: number }>(`
       SELECT encode(request_hash, 'hex') AS digest, request_hash_version
       FROM ${B3_SCHEMA}.bootstrap_receipts WHERE request_id = $1
     `, [requestA]);
     expect(receipt.rows[0]).toEqual({
-      digest: bootstrapRequestDigestV1('TapTim.e GmbH', jwks.issuer, 'subject-a'),
+      digest: bootstrapRequestDigestV1('Taptura GmbH', jwks.issuer, 'subject-a'),
       request_hash_version: 1,
     });
   });
 
   it('returns the exact original IDs on same-operator replay and appends nothing', async () => {
-    const first = await bootstrap(operatorA, requestA, 'TapTim.e', 'subject-a');
-    const replay = await bootstrap(operatorA, requestA, 'TapTim.e', 'subject-a');
+    const first = await bootstrap(operatorA, requestA, 'Taptura', 'subject-a');
+    const replay = await bootstrap(operatorA, requestA, 'Taptura', 'subject-a');
     expect(replay).toEqual({ ...first, idempotentRetry: true });
     expect(await bootstrapState()).toEqual({
       users: '1', bindings: '1', organizations: '1', memberships: '1', receipts: '1', audits: '3',
@@ -567,7 +567,7 @@ describe('verified first Organization and Administrator bootstrap', () => {
   });
 
   it('returns an ID-free conflict for the same operator and different canonical content', async () => {
-    await bootstrap(operatorA, requestA, 'TapTim.e', 'subject-a');
+    await bootstrap(operatorA, requestA, 'Taptura', 'subject-a');
     expect(await bootstrap(operatorA, requestA, 'Other GmbH', 'subject-a')).toEqual({
       status: 'rejected', reason: 'request_id_conflict',
     });
@@ -577,10 +577,10 @@ describe('verified first Organization and Administrator bootstrap', () => {
   });
 
   it.each([
-    ['same content', 'TapTim.e', 'subject-a'],
+    ['same content', 'Taptura', 'subject-a'],
     ['different content and identity', 'Attacker Name', 'different-subject'],
   ])('rejects cross-operator replay before content disclosure: %s', async (_label, name, subject) => {
-    await bootstrap(operatorA, requestA, 'TapTim.e', 'subject-a');
+    await bootstrap(operatorA, requestA, 'Taptura', 'subject-a');
     const result = await bootstrap(operatorB, requestA, name, subject);
     expect(result).toEqual({ status: 'rejected', reason: 'operator_replay_forbidden' });
     expect(JSON.stringify(result)).not.toMatch(/[0-9a-f]{8}-[0-9a-f-]{27,}/);
@@ -603,7 +603,7 @@ describe('verified first Organization and Administrator bootstrap', () => {
 
   it('reuses one active IdentityBinding only when its User has no Membership', async () => {
     await seedIdentity({ revoked: false, membership: 'none' });
-    const result = await bootstrap(operatorA, requestA, 'TapTim.e', 'seeded-subject');
+    const result = await bootstrap(operatorA, requestA, 'Taptura', 'seeded-subject');
     expect(result).toMatchObject({
       status: 'succeeded', userId: seededUser, identityBindingId: seededBinding,
     });
@@ -620,7 +620,7 @@ describe('verified first Organization and Administrator bootstrap', () => {
     ['a historical Membership', { revoked: false, membership: 'revoked' as const }],
   ])('fails closed for %s', async (_label, state) => {
     await seedIdentity(state);
-    expect(await bootstrap(operatorA, requestA, 'TapTim.e', 'seeded-subject')).toEqual({
+    expect(await bootstrap(operatorA, requestA, 'Taptura', 'seeded-subject')).toEqual({
       status: 'rejected', reason: 'identity_unavailable',
     });
     expect((await bootstrapState()).receipts).toBe('0');
@@ -652,7 +652,7 @@ describe('verified first Organization and Administrator bootstrap', () => {
   ])('database authority independently rejects malformed request identity: %s', async (_label, requestId) => {
     const result = await directCapability(operatorA, {
       requestId,
-      canonicalOrganizationName: 'TapTim.e',
+      canonicalOrganizationName: 'Taptura',
       identity: { issuer: jwks.issuer, subject: 'subject-a' },
     });
     expect(result).toEqual({ status: 'rejected', reason: 'invalid_request' });
@@ -679,8 +679,8 @@ describe('bootstrap concurrency and rollback', () => {
   it('serializes two exact same-request attempts into one success and one replay', async () => {
     const token = await jwks.accessToken('subject-a');
     const results = await Promise.all([
-      bootstrap(operatorA, requestA, 'TapTim.e', 'subject-a', token),
-      bootstrap(operatorA, requestA, 'TapTim.e', 'subject-a', token),
+      bootstrap(operatorA, requestA, 'Taptura', 'subject-a', token),
+      bootstrap(operatorA, requestA, 'Taptura', 'subject-a', token),
     ]);
     expect(results.map((result) => result.status)).toEqual(['succeeded', 'succeeded']);
     expect(results.map((result) => result.status === 'succeeded' && result.idempotentRetry).sort()).toEqual([false, true]);
@@ -692,8 +692,8 @@ describe('bootstrap concurrency and rollback', () => {
   it('serializes distinct requests for the same identity and permits exactly one tenant', async () => {
     const token = await jwks.accessToken('subject-a');
     const results = await Promise.all([
-      bootstrap(operatorA, requestA, 'TapTim.e A', 'subject-a', token),
-      bootstrap(operatorA, requestB, 'TapTim.e B', 'subject-a', token),
+      bootstrap(operatorA, requestA, 'Taptura A', 'subject-a', token),
+      bootstrap(operatorA, requestB, 'Taptura B', 'subject-a', token),
     ]);
     expect(results.map((result) => result.status === 'succeeded' ? 'succeeded' : result.reason).sort()).toEqual([
       'identity_unavailable', 'succeeded',
@@ -710,8 +710,8 @@ describe('bootstrap concurrency and rollback', () => {
         ('11000000-0000-4000-8000-000000000091', $1, $3, 'same-user-subject-b')
     `, [seededUser, seededBinding, jwks.issuer]);
     const results = await Promise.all([
-      bootstrap(operatorA, requestA, 'TapTim.e A', 'same-user-subject-a'),
-      bootstrap(operatorB, requestB, 'TapTim.e B', 'same-user-subject-b'),
+      bootstrap(operatorA, requestA, 'Taptura A', 'same-user-subject-a'),
+      bootstrap(operatorB, requestB, 'Taptura B', 'same-user-subject-b'),
     ]);
     expect(results.map((result) => result.status === 'succeeded' ? 'succeeded' : result.reason).sort()).toEqual([
       'identity_unavailable', 'succeeded',
@@ -722,8 +722,8 @@ describe('bootstrap concurrency and rollback', () => {
   it('serializes two operators on one request without disclosing the winning result', async () => {
     const token = await jwks.accessToken('subject-a');
     const results = await Promise.all([
-      bootstrap(operatorA, requestA, 'TapTim.e', 'subject-a', token),
-      bootstrap(operatorB, requestA, 'TapTim.e', 'subject-a', token),
+      bootstrap(operatorA, requestA, 'Taptura', 'subject-a', token),
+      bootstrap(operatorB, requestA, 'Taptura', 'subject-a', token),
     ]);
     expect(results.filter((result) => result.status === 'succeeded')).toHaveLength(1);
     expect(results.filter((result) => result.status === 'rejected')).toEqual([
@@ -743,7 +743,7 @@ describe('bootstrap concurrency and rollback', () => {
     ['bootstrap_receipts', ''],
   ])('rolls back every write when a test-only trigger fails after %s %s', async (table, eventType) => {
     await installFailureTrigger(table, eventType);
-    expect(await bootstrap(operatorA, requestA, 'TapTim.e', 'subject-a')).toEqual({
+    expect(await bootstrap(operatorA, requestA, 'Taptura', 'subject-a')).toEqual({
       status: 'unavailable', reason: 'service_unavailable',
     });
     await removeFailureTrigger(table);

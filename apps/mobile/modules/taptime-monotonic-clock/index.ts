@@ -18,7 +18,7 @@ const nativeModule = requireOptionalNativeModule<TapTimeMonotonicClockModule>(
 export default {
   sample(): NativeMonotonicClockSample {
     if (nativeModule === null) {
-      throw new Error('TapTim.e monotonic clock is unavailable on this platform');
+      throw new Error('Taptura monotonic clock is unavailable on this platform');
     }
     return nativeModule.sample();
   },

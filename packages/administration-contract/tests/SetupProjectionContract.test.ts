@@ -18,7 +18,7 @@ const ids = {
 
 function source(): AdministrationSetupProjectionSource {
   return {
-    organization: { id: ids.organization, name: 'TapTim.e' },
+    organization: { id: ids.organization, name: 'Taptura' },
     customers: [{ id: ids.customer, displayName: 'Werkstatt', active: true }],
     nfcTags: [
       {
@@ -59,7 +59,7 @@ describe('administration setup projection seam', () => {
 
     expect(backendResponse).toEqual({
       status: 'succeeded',
-      organization: { id: ids.organization, name: 'TapTim.e' },
+      organization: { id: ids.organization, name: 'Taptura' },
       customers: [{ id: ids.customer, displayName: 'Werkstatt', active: true }],
       nfcTags: [
         {

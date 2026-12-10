@@ -5,7 +5,7 @@ Date: 2026-06-26
 
 ## Context
 
-TapTim.e targets mobile work scenarios such as tutoring, home services, construction, cleaning, field service, care and other small to medium-sized business operations.
+Taptura targets mobile work scenarios such as tutoring, home services, construction, cleaning, field service, care and other small to medium-sized business operations.
 
 These environments may have unreliable network connectivity.
 
@@ -13,7 +13,7 @@ If core time tracking depends on permanent internet connectivity, the product fa
 
 ## Decision
 
-TapTim.e will be offline-first for core work event capture.
+Taptura will be offline-first for core work event capture.
 
 Core operational events must be capturable locally and synchronized later.
 

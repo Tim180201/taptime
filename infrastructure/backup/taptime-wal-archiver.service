@@ -1,5 +1,5 @@
 [Unit]
-Description=TapTim.e encrypted offsite WAL archiver
+Description=Taptura encrypted offsite WAL archiver
 Wants=network-online.target docker.service taptime-wal-receiver.service
 After=network-online.target docker.service taptime-wal-receiver.service
 

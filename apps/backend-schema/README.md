@@ -1,4 +1,4 @@
-# TapTim.e Backend Schema — Blocks B3–C3E1
+# Taptura Backend Schema — Blocks B3–C3E1
 
 This workspace contains the versioned PostgreSQL 17 schema, migration runner and security
 integration evidence through migrations `001`–`009`. Migration `006` adds the isolated C3B

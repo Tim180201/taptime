@@ -4,7 +4,7 @@ Status: Initial
 
 | Term | Meaning |
 |---|---|
-| TapTim.e | Product name for the NFC-first time tracking system. |
+| Taptura | Product name for the NFC-first time tracking system. |
 | ADO | Project-specific organizational knowledge base aligned with FDOS. |
 | FDOS | Organizational operating system used as reference for project governance, evidence and learning. |
 | Human Architect | Human decision owner for vision, prioritization, business and final approvals. |

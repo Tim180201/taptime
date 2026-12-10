@@ -7,7 +7,7 @@ Source: `ADO/01_Architecture/Product_Vision.md`
 
 ## Purpose
 
-This document defines the product principles that guide TapTim.e decisions.
+This document defines the product principles that guide Taptura decisions.
 
 When product behavior, UX or architecture is unclear, decisions should be checked against these principles before implementation.
 
@@ -34,7 +34,7 @@ Trigger
 
 ## Principle 3: Zero Decision UX.
 
-TapTim.e should minimize user decisions during operational work.
+Taptura should minimize user decisions during operational work.
 
 Dialogs, confirmations and manual selection flows are acceptable only when they reduce real risk or resolve ambiguity.
 
@@ -64,7 +64,7 @@ Simplicity must not mean hidden data loss, missing auditability or untestable bu
 
 ## Product Identity
 
-TapTim.e should feel like:
+Taptura should feel like:
 
 ```text
 Tap

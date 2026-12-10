@@ -1,4 +1,4 @@
-# TapTim.e Technical Architecture Profile
+# Taptura Technical Architecture Profile
 
 Status: Approved  
 Document ID: TTAP-001  
@@ -10,13 +10,13 @@ Last Updated: 2026-06-30
 
 ## Purpose
 
-The TapTim.e Technical Architecture Profile defines how TapTim.e software is technically designed within the FDOS framework.
+The Taptura Technical Architecture Profile defines how Taptura software is technically designed within the FDOS framework.
 
-FDOS provides the methodology. TapTim.e defines the concrete project architecture.
+FDOS provides the methodology. Taptura defines the concrete project architecture.
 
-The Product Vision describes why TapTim.e exists. The Feature Blueprint describes what the product shall do. The Technical Architecture Specification describes how approved product behavior is implemented within the TapTim.e architecture.
+The Product Vision describes why Taptura exists. The Feature Blueprint describes what the product shall do. The Technical Architecture Specification describes how approved product behavior is implemented within the Taptura architecture.
 
-This document does not redefine FDOS. It defines the TapTim.e-specific technical architecture profile used to create implementation-ready specifications.
+This document does not redefine FDOS. It defines the Taptura-specific technical architecture profile used to create implementation-ready specifications.
 
 FDOS Rule:
 
@@ -24,7 +24,7 @@ FDOS Rule:
 
 ## Architectural Principles
 
-TapTim.e follows these project-level technical architecture principles.
+Taptura follows these project-level technical architecture principles.
 
 ### Domain First
 
@@ -44,7 +44,7 @@ The UI displays state and collects user input. It does not make business decisio
 
 ### Offline First
 
-TapTim.e must remain operational when network access is unavailable. Synchronization is handled explicitly and predictably.
+Taptura must remain operational when network access is unavailable. Synchronization is handled explicitly and predictably.
 
 ### Explicit Architecture
 
@@ -60,7 +60,7 @@ Existing repository artifacts shall be extended before new artifacts are created
 
 ## System Context
 
-TapTim.e is structured as a layered system:
+Taptura is structured as a layered system:
 
 ```text
 Mobile App
@@ -110,7 +110,7 @@ Responsible for controlled data exchange between local and remote state. Synchro
 
 ## Engineering Responsibilities
 
-TapTim.e separates responsibilities strictly:
+Taptura separates responsibilities strictly:
 
 - UI does not contain Business Rules.
 - Application orchestration does not make product decisions.
@@ -140,7 +140,7 @@ Architecture Principles
 
 ## Domain Architecture
 
-Domain Architecture defines the conceptual business model of TapTim.e.
+Domain Architecture defines the conceptual business model of Taptura.
 
 It is the authoritative place for central domain language, relationships, aggregate boundaries, domain events, invariants and Business Engine responsibility.
 
@@ -152,8 +152,8 @@ Technical Specifications may implement this architecture. They shall not reinter
 
 | Term | Meaning |
 |---|---|
-| Organization | A business customer account using TapTim.e. |
-| User | A person authenticated in TapTim.e. |
+| Organization | A business customer account using Taptura. |
+| User | A person authenticated in Taptura. |
 | Employee | A user who records work time. |
 | Admin | A user who manages organization data and reviews time tracking information. |
 | Customer | A business target for tracked work in v1. |
@@ -215,7 +215,7 @@ Technical Specifications may implement this architecture. They shall not reinter
 
 ## Runtime Architecture
 
-Runtime Architecture defines how TapTim.e behaves while running.
+Runtime Architecture defines how Taptura behaves while running.
 
 ```text
 User scans NFC tag
@@ -243,11 +243,11 @@ The backend platform provides authentication, durable persistence, security enfo
 
 Persistence stores organization records, users and roles, customers, NFC tags, NFC assignments, work events, time entries and synchronization metadata.
 
-External services may support authentication, persistence, hosting or operational observability. External services must not own TapTim.e product decisions.
+External services may support authentication, persistence, hosting or operational observability. External services must not own Taptura product decisions.
 
 ## Technical Architecture Specification
 
-A Technical Architecture Specification answers how an approved Feature Blueprint is implemented in TapTim.e.
+A Technical Architecture Specification answers how an approved Feature Blueprint is implemented in Taptura.
 
 It must describe affected layers, components, interfaces, events, data structures, persistence impact, synchronization impact, risks and tests.
 

@@ -115,7 +115,7 @@ send_daily_notification() {
     --output /dev/null \
     --max-time 10 --retry 2 --retry-all-errors \
     --request POST \
-    --header 'Title: TapTim.e Betrieb' \
+    --header 'Title: Taptura Betrieb' \
     --header 'Priority: 3' \
     --data-binary @-
 }

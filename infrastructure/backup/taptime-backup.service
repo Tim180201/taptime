@@ -1,5 +1,5 @@
 [Unit]
-Description=TapTim.e encrypted PostgreSQL backup to Storage Box
+Description=Taptura encrypted PostgreSQL backup to Storage Box
 Wants=docker.service
 After=docker.service
 

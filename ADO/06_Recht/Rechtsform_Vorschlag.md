@@ -22,7 +22,7 @@ getrennt.
 
 ## Vorschlag: UG (haftungsbeschränkt) mit Musterprotokoll
 
-**Gegen Einzelunternehmen:** Mit dem Piloten wird TapTim.e Auftragsverarbeiter für
+**Gegen Einzelunternehmen:** Mit dem Piloten wird Taptura Auftragsverarbeiter für
 Beschäftigtendaten eines fremden Betriebs. Als Einzelunternehmer haftet der Gründer bei einem
 Datenleck unbegrenzt mit dem Privatvermögen, potenziell für mehrere Kunden gleichzeitig.
 

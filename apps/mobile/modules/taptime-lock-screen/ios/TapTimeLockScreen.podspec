@@ -4,7 +4,7 @@ Pod::Spec.new do |s|
   s.summary = 'Native iPhone lock-screen actions, separate from authentication'
   s.description = s.summary
   s.license = { :type => 'Proprietary' }
-  s.author = 'TapTim.e'
+  s.author = 'Taptura'
   s.homepage = 'https://github.com/Tim180201/taptime'
   s.source = { :git => 'https://github.com/Tim180201/taptime.git' }
   s.platforms = { :ios => '16.4' }

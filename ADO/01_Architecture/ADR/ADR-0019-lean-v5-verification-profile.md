@@ -66,7 +66,7 @@ changed path. Static source inspection supports the inference that the Gate-28 a
 the normal Vite cache beneath `apps/mobile/node_modules/.vite`; this is not an observed run path
 and is not a Product defect.
 
-The Human Architect therefore directed TapTim.e to replace the 45-gate approach prospectively
+The Human Architect therefore directed Taptura to replace the 45-gate approach prospectively
 with a maximum-six-stage verification profile. Historical attempts and their immutable Evidence
 remain truthful and unchanged. The decision changes verification orchestration, not Product
 behavior, Product acceptance, security policy, tenant isolation or Human/Physical authority.
@@ -75,7 +75,7 @@ behavior, Product acceptance, security policy, tenant isolation or Human/Physica
 
 ### 2.1 Verify the Product boundary
 
-V5 preparation SHALL verify TapTim.e, its security and data boundaries, and the final artifact.
+V5 preparation SHALL verify Taptura, its security and data boundaries, and the final artifact.
 A new control or Evidence field is justified only by a concrete Product, security,
 reproducibility or cleanup risk. Verification infrastructure SHALL NOT become an independently
 expanding product.

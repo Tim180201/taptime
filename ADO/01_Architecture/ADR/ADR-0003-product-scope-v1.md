@@ -5,7 +5,7 @@ Date: 2026-06-26
 
 ## Context
 
-TapTim.e is intended to become a professional product for small and medium-sized businesses.
+Taptura is intended to become a professional product for small and medium-sized businesses.
 
 The project must avoid scope creep during the first implementation phase.
 
@@ -13,7 +13,7 @@ The product vision is broader than simple time tracking, but version 1 must rema
 
 ## Decision
 
-Version 1 of TapTim.e will focus on NFC-first time tracking for small and medium-sized businesses.
+Version 1 of Taptura will focus on NFC-first time tracking for small and medium-sized businesses.
 
 The core experience is:
 

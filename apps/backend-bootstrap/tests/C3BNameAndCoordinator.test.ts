@@ -14,9 +14,9 @@ const whiteSpaceCodePoints = [
 describe('taptime-name-v1 Unicode 15.1 contract', () => {
   it.each(whiteSpaceCodePoints)('trims Unicode White_Space U+%s only at the edges', (codePoint) => {
     const whiteSpace = String.fromCodePoint(codePoint);
-    expect(normalizeOrganizationNameV1(`${whiteSpace}TapTim.e${whiteSpace}`)).toEqual({
+    expect(normalizeOrganizationNameV1(`${whiteSpace}Taptura${whiteSpace}`)).toEqual({
       status: 'valid',
-      canonicalName: 'TapTim.e',
+      canonicalName: 'Taptura',
     });
   });
 
@@ -104,10 +104,10 @@ describe('OrganizationBootstrapCoordinator', () => {
   });
 
   it.each([
-    ['not-a-uuid', 'TapTim.e', 'token'],
-    ['AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA', 'TapTim.e', 'token'],
+    ['not-a-uuid', 'Taptura', 'token'],
+    ['AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA', 'Taptura', 'token'],
     ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '', 'token'],
-    ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'TapTim.e', ''],
+    ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Taptura', ''],
   ])('rejects malformed input before token verification', async (requestId, organizationDisplayName, accessToken) => {
     const verify = vi.fn();
     const execute = vi.fn();
@@ -131,7 +131,7 @@ describe('OrganizationBootstrapCoordinator', () => {
     );
     await expect(coordinator.bootstrap({
       requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-      organizationDisplayName: 'TapTim.e',
+      organizationDisplayName: 'Taptura',
       accessToken: 'rejected-token',
     })).resolves.toEqual({
       status: 'rejected',
@@ -154,7 +154,7 @@ describe('OrganizationBootstrapCoordinator', () => {
     };
     await expect(new OrganizationBootstrapCoordinator(verifier, capability).bootstrap({
       requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-      organizationDisplayName: 'TapTim.e',
+      organizationDisplayName: 'Taptura',
       accessToken: 'token',
     })).resolves.toEqual({ status: 'unavailable', reason: 'service_unavailable' });
   });

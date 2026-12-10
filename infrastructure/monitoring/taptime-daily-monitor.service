@@ -1,5 +1,5 @@
 [Unit]
-Description=TapTim.e daily backup, restore, and disk monitor
+Description=Taptura daily backup, restore, and disk monitor
 After=network-online.target
 Wants=network-online.target
 

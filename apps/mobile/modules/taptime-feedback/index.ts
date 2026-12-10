@@ -19,7 +19,7 @@ const nativeModule = requireOptionalNativeModule<TapTimeFeedbackModule>(
 export default {
   async perform(profile: NativeFeedbackProfile): Promise<void> {
     if (nativeModule === null) {
-      throw new Error('TapTim.e feedback is unavailable on this platform');
+      throw new Error('Taptura feedback is unavailable on this platform');
     }
     await nativeModule.perform(profile);
   },

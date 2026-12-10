@@ -5,7 +5,7 @@ Date: 2026-06-26
 
 ## Purpose
 
-This document defines NFC as a product capability for TapTim.e.
+This document defines NFC as a product capability for Taptura.
 
 NFC is a primary interaction mechanism, but it must not own the business domain.
 

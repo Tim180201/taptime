@@ -1,4 +1,4 @@
-# TapTim.e Secure Organization Bootstrap — Block C3B
+# Taptura Secure Organization Bootstrap — Block C3B
 
 This isolated Node 24 workspace is the private operator plane for creating the first Organization
 and its first Administrator. It is not an HTTP route, product role, Mobile/Admin-Web capability,
@@ -46,7 +46,7 @@ privileged role attributes and have exactly one non-inheritable, settable, non-a
 `CONNECT`, server-side TLS/host policy and revocation remain mandatory operations evidence; the
 repository cannot prove that humans did not share a credential.
 
-Migration `006` targets a dedicated TapTim.e database. It revokes database `CREATE` and `TEMPORARY`
+Migration `006` targets a dedicated Taptura database. It revokes database `CREATE` and `TEMPORARY`
 from `PUBLIC`, rejects any pre-existing current-database/shared-object dependency of either
 bootstrap role, then grants only the fixed C3B graph. PostgreSQL roles are cluster-wide while
 ordinary object catalogs are database-local; absence of ownership/ACLs inside another database is
