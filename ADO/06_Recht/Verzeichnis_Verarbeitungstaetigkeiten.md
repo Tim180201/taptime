@@ -3,10 +3,11 @@
 **nach Art. 30 Abs. 2 DSGVO — als Auftragsverarbeiter**
 
 > **Entwurf des Technical Lead, keine Rechtsberatung.** Zur Prüfung durch einen Fachanwalt bestimmt.
-> **Stand 02.12.2026 · Systemstand: Migration 077, ausgeliefert als `a81de55` am 01.12.2026**
+> **Stand 10.12.2026 · Systemstand: Migration 077, ausgeliefert als `a81de55` am 01.12.2026**
 > Am 02.12.2026 nachgezogen: neue Datenarten (Personalnummer, online oder vor Ort, Belege nach Restore),
 > Zahlen und Marke im Betreiber-Bereich, Wochenprobe (T-132) und Wiederaufnahme (T-055). Die übrigen Aussagen
-> tragen den am 22.10.2026 geprüften Stand.
+> tragen den am 22.10.2026 geprüften Stand. Am 10.12.2026 ergänzt: Kundensupport per E-Mail mit KI-Unterstützung
+> (Abschnitt 2.6, D-194, D-195) und der eigene Support-Server.
 
 ## 1. Parteien und Zuständigkeit
 
@@ -136,6 +137,25 @@ Entsperren nutzbar; der Anzeigezustand liegt in einer geschützten, vom Backup a
 Datei. Die normale Anmeldung bleibt nur bei entsperrtem Gerät zugänglich. Die Live-Aktivität
 wird lokal aktualisiert; ein Push-Dienst ist in diesem Weg nicht eingebunden.
 
+### 2.6 Kundensupport per E-Mail mit KI-Unterstützung
+
+**Zweck:** Anfragen an `support@taptura.de` beantworten, soweit sie Daten aus dem Auftrag enthalten (AVV,
+Anhang II).
+
+Anfragen gehen im INWX-Postfach `support@taptura.de` ein. Das Support-System der Company AI Platform bearbeitet
+sie seit 10.12.2026 auf einem eigenen Server bei Hetzner in Nürnberg (Projekt „Leitstand“, getrennt vom Server der
+Anwendung). Verarbeitet werden Name und E-Mail-Adresse des Absenders, Betreff, Text und Zeitpunkt der Anfrage,
+Zuordnung zum Betrieb, Antwortentwurf, Freigabe und versendete Antwort; Anhänge werden nicht geöffnet. Die Inhalte
+liegen verschlüsselt (AES-256-GCM, Schlüssel getrennt von der Datenbank) und werden 30 Tage nach der letzten
+Änderung gelöscht. Sicherungen liegen verschlüsselt bei Hetzner in Falkenstein `[Aufbewahrungsdauer offen]`. Im
+Postfach werden Anfragen 30 Tage nach ihrer Erledigung gelöscht, versendete Antworten sechs Jahre aufbewahrt.
+
+Mistral AI erhält nur Betreff und Text, vorher automatisch um Namen, Kontaktdaten und Nummern bereinigt, soweit
+erkennbar, und erstellt einen Entwurf: Zero Data Retention, kein Training, nur `api.mistral.ai`. Jeden Entwurf gibt
+der Auftragsverarbeiter vor dem Versand frei. Daten aus App, Verwaltung oder Datenbank des Dienstes fließen nicht
+ein. Einzelheiten in AVV Anhang III Abschnitt 10; die Angaben stammen vom TL der Company AI Platform und sind nicht
+am Quelltext von Taptura geprüft. Echte Kundenmails erst nach unterschriebenem AVV und Freigabe des PO.
+
 ## 3. Rechtsrahmen und Weisungen
 
 Die Auftragsverarbeitung ist vertraglich nach Art. 28 DSGVO zu regeln. Rechtsgrundlage,
@@ -150,13 +170,16 @@ Datenverkauf oder Modelltraining ist im beschriebenen Produktablauf vorgesehen.
 | Hetzner Online GmbH | Server mit Anwendung und PostgreSQL, fachliche Daten | Nürnberg, Deutschland (PO bestätigt 22.10.2026); AVV abgeschlossen am 09.12.2026 |
 | Hetzner Online GmbH | Aktive Cloud-Backups der gesamten Server-Systemplatte einschließlich Datenbank, Konfiguration und Zugangsdaten; tägliche Rotation, höchstens sieben Tage bei fortlaufend täglicher Erstellung | Nürnberg, Deutschland, meist anderes Rechenzentrum am selben Standort; PO bestätigt 22.10.2026 und Hetzner-FAQ; AVV abgeschlossen am 09.12.2026 |
 | Hetzner Online GmbH | Storage Box mit verschlüsselten Datenbank- und WAL-Archiven, gegebenenfalls Schnappschüssen | Falkenstein, Deutschland (PO bestätigt 22.10.2026); AVV abgeschlossen am 09.12.2026 |
+| Hetzner Online GmbH | Eigener Server für das Support-System (Projekt „Leitstand“): Supportanfragen, Entwürfe und Zusammenfassungen, Inhalte verschlüsselt; verschlüsselte Sicherungen auf einer weiteren Storage Box | Nürnberg und Falkenstein, Deutschland; AVV abgeschlossen am 09.12.2026, gilt laut PO für alle Projekte des Kontos |
 | Supabase | Anmeldung, Sitzungen, Einladung/Reset; E-Mail, Authentifizierungs- und Verbindungsdaten | Central EU (Frankfurt), `eu-central-1` (PO bestätigt 22.10.2026); US-Mutter, Drittlandfrage D-006 offen; AVV Teil der Nutzungsbedingungen, EU-Standardvertragsklauseln (Kopie beim PO, 09.12.2026) |
 | INWX GmbH | Postfach `no-reply@taptura.de` für den SMTP-Versand von Einladung, Wiederherstellung und weiteren Anmeldemails (D-192); Empfängeradresse und Mailinhalt/Link; Postfächer für Anfragen | Berlin, Deutschland; AVV abgeschlossen am 09.12.2026; kein Verfolgen von Öffnungen und Klicks |
+| Mistral AI, Paris | Nur Support per E-Mail: Betreff und Text der Anfrage, vorher bereinigt; der erstellte Entwurf. Zero Data Retention, kein Training | Sitz Frankreich; Rechenzentren in der EU und im EWR laut Liste von Mistral (09.12.2026), einzelne Dienstleister auch in den USA; DPA ab 27.07.2026 Teil der Vertragsbedingungen, Drittlandübermittlung nur mit Angemessenheitsbeschluss oder geeigneten Garantien (Ziffer 8.1) |
 | ntfy.sh | Feste Störungstexte und technische Zustellungsdaten, keine Beschäftigten-/Kundeninhalte im Nachrichtenrumpf | Betreiberkonto, Metadaten, Ort und Vertragsbedarf prüfen |
 | healthchecks.io | Lebenszeichen per HTTP HEAD ohne Nutzdatenrumpf, Verbindungsdaten und Prüfkennung | Betreiberkonto, Metadaten, Ort und Vertragsbedarf prüfen |
 | GitHub / GHCR | Quelltext, CI, Container-Abbilder; im vorgesehenen Ablauf ohne Endnutzerdaten | Entwicklungs-/Lieferdienst; keine fachlichen Produktdaten übertragen |
 
-Die drei Standorte sind vom PO am 22.10.2026 bestätigt. Mit Hetzner und INWX sind die AVV am 09.12.2026
+Die drei Standorte der Anwendung sind vom PO am 22.10.2026 bestätigt; den Support-Server meldete der TL der Company
+AI Platform am 10.12.2026. Mit Hetzner und INWX sind die AVV am 09.12.2026
 abgeschlossen; bei Supabase ist der AVV Teil der Nutzungsbedingungen. Diese Verträge sind Voraussetzung
 vor den ersten echten Daten (D-116). Die Zulässigkeit möglicher Drittlandzugriffe und erforderliche
 Garantien sind vor Vertragsschluss fachanwaltlich zu klären. Es wird keine ausschließlich europäische Verarbeitung
