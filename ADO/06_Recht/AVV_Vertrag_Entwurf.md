@@ -377,8 +377,8 @@ Unterschrift am umgesetzten Ablauf prüfen.]
   in Nürnberg (AES-256-GCM; die Schlüssel liegen getrennt von der Datenbank in einer nur für den Administrator
   lesbaren Datei). Zugang nur über HTTPS mit Passwort und zweitem Faktor, Wartung nur per SSH mit Schlüssel. Die
   Inhalte werden 30 Tage nach der letzten Änderung automatisch gelöscht. Sicherungen werden vor der Übertragung
-  verschlüsselt und bei Hetzner in Falkenstein gespeichert. [Aufbewahrungsdauer der Sicherungen offen; vor der
-  Unterschrift ergänzen.] Protokolle enthalten keine Inhalte und keine Adressen.
+  verschlüsselt, bei Hetzner in Falkenstein gespeichert und nach 14 Tagen gelöscht; gelöschte Inhalte liegen dort
+  also höchstens rund 15 Tage länger. Protokolle enthalten keine Inhalte und keine Adressen.
 - Im Postfach werden eingehende Anfragen 30 Tage nach ihrer Erledigung gelöscht. Versendete Antworten bleiben als
   Geschäftsbriefe sechs Jahre im Ordner „Gesendet“. [Stand 09.12.2026: festgelegt, Umsetzung offen.]
 - Die Übertragung zum KI-Dienst ist mit TLS verschlüsselt.

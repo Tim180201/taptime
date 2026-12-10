@@ -38,7 +38,7 @@
 >    erlaubt der Vertrag mit Mistral nur auf Grundlage eines Angemessenheitsbeschlusses der EU-Kommission oder
 >    geeigneter Garantien wie der EU-Standardvertragsklauseln (Art. 45 und 46 DSGVO). In unserem Support-System
 >    speichern wir Ihre Anfrage und unseren Entwurf verschlüsselt und löschen sie 30 Tage nach der letzten
->    Bearbeitung. Im Postfach löschen wir Ihre Anfrage 30 Tage nach ihrer Erledigung; unsere Antworten bewahren
+>    Bearbeitung, aus unseren verschlüsselten Sicherungen spätestens 15 Tage danach. Im Postfach löschen wir Ihre Anfrage 30 Tage nach ihrer Erledigung; unsere Antworten bewahren
 >    wir als Geschäftsbriefe sechs Jahre auf. Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO, sonst Art. 6 Abs. 1
 >    lit. f DSGVO mit unserem Interesse, Anfragen schnell und einheitlich zu beantworten. Wenn Sie mit einem
 >    Menschen sprechen möchten, schreiben Sie „Bitte Rückruf“ in Ihre Mail.

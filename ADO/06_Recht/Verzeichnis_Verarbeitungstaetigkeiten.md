@@ -147,7 +147,8 @@ sie seit 10.12.2026 auf einem eigenen Server bei Hetzner in Nürnberg (Projekt �
 Anwendung). Verarbeitet werden Name und E-Mail-Adresse des Absenders, Betreff, Text und Zeitpunkt der Anfrage,
 Zuordnung zum Betrieb, Antwortentwurf, Freigabe und versendete Antwort; Anhänge werden nicht geöffnet. Die Inhalte
 liegen verschlüsselt (AES-256-GCM, Schlüssel getrennt von der Datenbank) und werden 30 Tage nach der letzten
-Änderung gelöscht. Sicherungen liegen verschlüsselt bei Hetzner in Falkenstein `[Aufbewahrungsdauer offen]`. Im
+Änderung gelöscht. Sicherungen liegen verschlüsselt bei Hetzner in Falkenstein und werden nach 14 Tagen gelöscht
+(Schnappschüsse der Storage Box aus, eingeschaltet höchstens 7 Tage; Angabe vom 10.12.2026). Im
 Postfach werden Anfragen 30 Tage nach ihrer Erledigung gelöscht, versendete Antworten sechs Jahre aufbewahrt.
 
 Mistral AI erhält nur Betreff und Text, vorher automatisch um Namen, Kontaktdaten und Nummern bereinigt, soweit
