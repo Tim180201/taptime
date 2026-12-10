@@ -53,11 +53,9 @@ it.each(['light','dark'] as const)('T149b fits the correct tenant image in every
   checkHeader();
   rendered.rerender(view(theme,{status:'context_unavailable'}));
   checkHeader();
-  for (const state of [{status:'signed_out'},{status:'enrollment_only',notice:null}] as const) {
-    rendered.rerender(view(theme,state));
-    expect(screen.queryByRole('img',{name:brand.organizationName})).toBeNull();
-    expect(screen.queryByText('von Taptura')).toBeNull();
-  }
+  rendered.rerender(view(theme,{status:'signed_out'}));
+  expect(screen.queryByRole('img',{name:brand.organizationName})).toBeNull();
+  expect(screen.queryByText('von Taptura')).toBeNull();
 });
 
 for (const theme of ['light','dark'] as const) {

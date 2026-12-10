@@ -324,6 +324,15 @@ Der Product Owner führt die Schritte in dieser Reihenfolge aus.
    erst einrichten, wenn alle Geräte einen Build mit beiden Karten-Adressen haben und die
    [Mindest-Builds](#po-schritte-für-t-055d-und-den-gemeinsamen-deploy-mit-t-144) wirksam sind.
 
+## Geräteprüfung nach den App-Builds für T-165
+
+Der PO prüft auf iPhone und Android mit Testkonten im Testbetrieb.
+
+1. Die abgemeldete App öffnen. Die Anmeldeseite bietet „Anmelden“ und „Passwort vergessen“ als einzige Anmeldeaktionen an.
+2. Im Portal eine neue Testperson per E-Mail einladen. Im Testpostfach den Link „Passwort setzen“ öffnen, ein Passwort festlegen und die Bestätigung der Seite abwarten.
+3. In der App die E-Mail-Adresse der Testperson und das gesetzte Passwort eingeben und „Anmelden“ antippen. Der Startbildschirm der Testperson erscheint.
+4. In der App als Administrator eine eingeladene Testperson öffnen und „Einladung erneut senden“ antippen. Die App meldet *Die Einladung wurde per E-Mail versendet.* oder *Bereits angemeldet. Bitte „Passwort vergessen“ nutzen.* Innerhalb von zehn Minuten bei derselben Person erneut antippen. Die Meldung muss die Wartezeit von zehn Minuten nennen. Anschließend eine ausgeschiedene Testperson öffnen und prüfen, dass der Knopf fehlt.
+
 ## Geräteprüfung nach dem Android-Build für T-168
 
 Im Testbetrieb mit einem zur Kartenverwaltung berechtigten Konto ohne laufende Zeit beginnen.

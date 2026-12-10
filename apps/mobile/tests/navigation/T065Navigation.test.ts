@@ -63,8 +63,8 @@ function harness(role: 'employee' | 'administrator' | 'standortleitung' | 'offli
       nfcSetupAvailable: role !== 'employee', managementScope: role === 'employee' ? null : { kind: 'organization' } } };
   const listeners = new Set<() => void>();
   const session: MobileSessionCapability = { getState: () => sessionState, subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    signIn: async () => ({ status: 'authenticated' }), signInForEmployeeEnrollment: async () => ({ status: 'authenticated' }),
-    redeemEmployeeInvitation: async () => ({ status: 'enrolled' }), refresh: async () => {}, retryContext: async () => {}, signOut: async () => {} };
+    signIn: async () => ({ status: 'authenticated' }),
+    refresh: async () => {}, retryContext: async () => {}, signOut: async () => {} };
   const scanState: ProductScanState = { status: 'offline_ready', queueCount: 0, outcome: null };
   const scan: ProductScanCapability = { getState: () => scanState, subscribe: () => () => {}, scan: async () => {}, cancel: async () => {}, retry: async () => {} };
   let workState: MobileWorkState = { status: 'ready', submitting: false, loadingMore: false, outcome: null,

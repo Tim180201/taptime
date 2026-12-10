@@ -23,7 +23,7 @@ function harness(initial:AppStateStatus='active', platform='ios') {
   const provider:ProviderAuthPort={signInWithPassword:vi.fn(async()=>({status:'authenticated' as const,tokens:token})),refreshSession:vi.fn(async()=>({status:'refreshed' as const,tokens:token})),signOutLocal:vi.fn(async()=>{}),subscribe:l=>{listener=l;return()=>{listener=null;};},startAutoRefresh:vi.fn(async()=>{}),stopAutoRefresh:vi.fn(async()=>{})};
   const store:RefreshTokenStore={isAvailable:vi.fn(async()=>true),read:vi.fn(async()=>{if(activity.isBackground())throw new Error('locked');return 'r';}),readIdentity:vi.fn(async()=>identity),writeIdentity:vi.fn(async()=>{}),write:vi.fn(async()=>{}),clear:vi.fn(async()=>{})};
   const backend={resolve:vi.fn(async()=>({status:'resolved' as const,session:{userId:'A',membershipId:'M',organizationId:'O',role:'employee' as const,nfcSetupAvailable:false}})),recordPasswordReset:vi.fn(async()=>({status:'recorded' as const}))};
-  const session=new MobileSessionCoordinator(provider,store,backend,undefined,undefined,activity);
+  const session=new MobileSessionCoordinator(provider,store,backend,activity);
   let scanState:ProductScanState={status:'inactive'};
   const scan={getState:()=>scanState,subscribe:()=>()=>{},start:vi.fn(async()=>{scanState={status:'ready',outcome:null};}),stop:vi.fn(async()=>{}),scan:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),retry:vi.fn(async()=>{})};
   const admin={getState:()=>({status:'inactive' as const}),subscribe:()=>()=>{},start:async()=>{},stop:async()=>{},refresh:async()=>{},loadMore:async()=>{},provision:async()=>{},provisionBreak:async()=>{},cancel:async()=>{},prepareCustomer:async()=>({status:'unavailable' as const}),createCustomer:async()=>{}};

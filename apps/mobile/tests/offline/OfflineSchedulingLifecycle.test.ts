@@ -21,7 +21,6 @@ import { MobileSessionCoordinator } from '../../src/auth/MobileSessionCoordinato
 import type {
   BackendSessionPort,
   BackendSessionResolution,
-  EmployeeEnrollmentPort,
   ProviderAuthEvent,
   ProviderAuthPort,
   ProviderRefreshResult,
@@ -162,7 +161,6 @@ async function createHarness() {
     provider,
     store,
     backend,
-    unavailableEnrollment,
   );
   await session.start();
   expect(session.getState()).toEqual({ status: 'context_unavailable' });
@@ -454,12 +452,6 @@ function deferred<Value>() {
   });
   return { promise, resolve };
 }
-
-const unavailableEnrollment: EmployeeEnrollmentPort = {
-  async redeem() {
-    return { status: 'transient_failure' };
-  },
-};
 
 const unavailableLeaseClient: OfflineCaptureLeaseApiPort = {
   async issueCompleteV3() {

@@ -21,7 +21,6 @@ vi.mock('expo-constants', () => ({ default: { expoConfig: {} } }));
 const { ScanScreen } = await import('../../src/screens/ScanScreen');
 const { LoginScreen } = await import('../../src/screens/LoginScreen');
 const { SynchronizationScreen } = await import('../../src/screens/SynchronizationScreen');
-const { EmployeeEnrollmentScreen } = await import('../../src/screens/EmployeeEnrollmentScreen');
 const { ManualCaptureScreen } = await import('../../src/screens/ManualCaptureScreen');
 const { OfflineManualCaptureScreen } = await import('../../src/screens/OfflineManualCaptureScreen');
 const { OwnTimeScreen } = await import('../../src/screens/OwnTimeScreen');
@@ -49,9 +48,8 @@ const administrationState = { status: 'ready', outcome: null, projection: { orga
 const administration = { subscribe, getState: () => administrationState, refresh: noop, querySearch: setupSearch(() => administrationState) } as any;
 const fixtures: Record<string, () => ReactElement> = {
   ScanScreen: () => h(ScanScreen, { actor: 'employee', scan, work, signOut: noop, retryRecovery: noop }),
-  LoginScreen: () => h(LoginScreen, { signIn: noop, signInForEmployeeEnrollment: noop, disabled: false } as any),
+  LoginScreen: () => h(LoginScreen, { signIn: noop, disabled: false } as any),
   SynchronizationScreen: () => h(SynchronizationScreen, { scan, signOut: noop }),
-  EmployeeEnrollmentScreen: () => h(EmployeeEnrollmentScreen, { notice: null, redeem: async () => ({ status: 'context_unavailable' as const }), signOut: noop }),
   ManualCaptureScreen: () => h(ManualCaptureScreen, { work }),
   OfflineManualCaptureScreen: () => h(OfflineManualCaptureScreen, { restorationKey: 'test', manual: { readOfflineManualTargets: async () => ({ status: 'ready', targets: [target] }) } as any }),
   OwnTimeScreen: () => h(OwnTimeScreen, { work, scan }),

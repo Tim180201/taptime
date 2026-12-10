@@ -250,7 +250,7 @@ function productRuntimeHarness(
       },
       async recordPasswordReset() { return { status: 'unavailable' as const }; },
     } satisfies BackendSessionPort,
-    undefined, undefined, activity,
+    activity,
   );
   const sessionReader: OfflineCaptureSessionReader = {
     capture: () => sessionCoordinator.captureAuthenticatedSessionSnapshot(),

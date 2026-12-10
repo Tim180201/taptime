@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EmployeeAccountInvitationForm, EmployeeAccountInvitationClient } from '../src/EmployeeAccountInvitationForm';
 import type { EmployeeAccountInvitationCapability } from '../src/EmployeeAccountInvitationForm';
 import { ACCOUNT_INVITATION_NOTICES, ACCOUNT_INVITATION_SUCCESS_NOTICES } from '../src/accountInvitation';
+import { AdminWebCoordinator } from '../src/AdminWebCoordinator';
 import { AdminWebApiClient } from '../src/AdminWebApiClient';
 const membershipId = '93000000-0000-4000-8000-000000000047';
 afterEach(cleanup);
@@ -57,6 +58,8 @@ describe('T-047 employee account interface', () => {
     render(<Harness capability={{ invite: async () => ({ status: 'failed', code: code as keyof typeof ACCOUNT_INVITATION_NOTICES }) }} />);
     fill();
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(text));
+    if (code === 'invitation_rate_limited') expect(screen.getByRole('alert')).toHaveTextContent(
+      'Zu viele Einladungen in kurzer Zeit. Bitte warten Sie eine Minute und versuchen Sie es erneut.');
     expect(screen.getByLabelText('Name')).toHaveValue('Neue Person');
     expect(screen.getByLabelText('E-Mail')).toHaveValue('person@example.test');
   });
@@ -88,4 +91,13 @@ it('T101 invitation displays name, email and location hints without inviting',()
  const invite=vi.fn();render(<EmployeeAccountInvitationForm capability={{invite}} state={{locationsEnabled:true,selectedLocation:null,assignableLocations:[{id:'one',name:'Berlin'},{id:'two',name:'Bonn'}]}} open setOpen={()=>{}} onCreated={async()=>{}}/>);
  fireEvent.click(screen.getByRole('button',{name:'Einladung senden'}));expect(invite).not.toHaveBeenCalled();expect(screen.getByLabelText('Name')).toHaveFocus();
  for(const [label,value] of [['Name','Alex'],['E-Mail','alex@example.test'],['Hauptarbeitsstandort','one']]){const field=screen.getByLabelText(label!);expect(field).toHaveAttribute('aria-invalid','true');expect(document.getElementById(field.getAttribute('aria-describedby')!)).toHaveAttribute('role','alert');fireEvent.change(field,{target:{value}});expect(field).not.toHaveAttribute('aria-invalid');}
+});
+
+it('exposes invitation actions only through the email account client', () => {
+  const invitationActions = (prototype: object) =>
+    Object.getOwnPropertyNames(prototype).filter(name => name.includes('Invitation')).sort();
+  expect(invitationActions(AdminWebApiClient.prototype)).toEqual([
+    'createEmployeeAccountInvitation', 'resendEmployeeAccountInvitation',
+  ]);
+  expect(invitationActions(AdminWebCoordinator.prototype)).toEqual([]);
 });

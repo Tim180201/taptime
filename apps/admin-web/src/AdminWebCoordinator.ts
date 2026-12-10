@@ -40,7 +40,6 @@ import type {
 	SafeProjection,SafeProject,
 	SafeReviewItem,
 	SafeTimeRecord,
-	VolatileInvitationSecret,
 } from './contracts';
 import { isSafeEmployeeProjectionPage } from './employeeProjectionSafety';
 import { manualResultMessage } from './manualCapture';
@@ -131,9 +130,6 @@ export class AdminWebCoordinator implements AdminWebCapability {
     reviewItems: 0,
   };
   private authenticationQueue: Promise<void> = Promise.resolve();
-  private invitationExpiryTimer: ReturnType<typeof setTimeout> | null = null;
-  private invitationDisclosureEpoch = 0;
-  private readonly invitationDisclosureEpochs = new WeakMap<VolatileInvitationSecret, number>();
   private readonly listeners = new Set<() => void>();
 
   constructor(
@@ -148,7 +144,6 @@ export class AdminWebCoordinator implements AdminWebCapability {
         this.refreshEpoch += 1;
         this.membershipId = null;
         this.session = null;
-        this.clearInvitationExpiryTimer();
         this.setState({ status: 'organization_paused' });
       });
     });
@@ -158,7 +153,6 @@ export class AdminWebCoordinator implements AdminWebCapability {
       this.membershipId = null;
       this.session = null;
     this.pendingManual = null;this.pendingStops.clear();this.pendingCreations.clear();this.pendingAssignments.clear();this.assignedTargets=null;
-      this.clearInvitationExpiryTimer();
       this.setState({ status: 'password_recovery', completing: false, notice: null });
     });
   }
@@ -640,7 +634,6 @@ export class AdminWebCoordinator implements AdminWebCapability {
     this.membershipId = null;
     this.session = null;
     this.pendingManual = null;this.pendingStops.clear();this.pendingCreations.clear();this.pendingAssignments.clear();this.assignedTargets=null;
-    this.clearInvitationExpiryTimer();
     this.setState({ status: 'signing_in' });
     await this.enqueueAuthentication(() => this.completeSignIn(generation, email, password));
   }
@@ -696,12 +689,15 @@ export class AdminWebCoordinator implements AdminWebCapability {
     this.membershipId = null;
     this.session = null;
     this.pendingManual = null;this.pendingStops.clear();this.pendingCreations.clear();this.pendingAssignments.clear();this.assignedTargets=null;
-    this.clearInvitationExpiryTimer();
     this.setState({ status: 'signed_out' });
     await this.enqueueAuthentication(() => this.safeSignOut());
   }
 
   async refresh(): Promise<void> {
+    await this.refreshAdministration();
+  }
+
+  private async refreshAdministration(): Promise<Extract<AdminWebState, { status: 'ready' }>['sections'] | undefined> {
     if (this.state.status === 'organization_paused') {
       const generation = ++this.generation;
       this.setState({ status: 'loading' });
@@ -718,7 +714,6 @@ export class AdminWebCoordinator implements AdminWebCapability {
     }
     this.setState({
       ...current,
-      invitation: null,
       reassignmentIntent: null,
       correctionIntent: null,
       adjudicationIntent: null,
@@ -754,7 +749,8 @@ export class AdminWebCoordinator implements AdminWebCapability {
     }
     const latest = this.state;
     if (latest.status !== 'ready') return;
-    this.setState(mergeRefreshResult(latest, result));
+    const refreshed = mergeRefreshResult(latest, result);
+    this.setState(refreshed);
     // Refresh every already-opened live view as well as the legacy administration projections.
     const opened=this.state;
     if(opened.status !== 'ready') return;
@@ -765,6 +761,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
         ? this.loadOwnTime(opened.calendar.month) : this.loadPersonTime(opened.calendar.targetMembershipId,opened.calendar.month),
       opened.workTargets === undefined ? undefined : this.loadWorkTargets(opened.workTargets.search),
     ]);
+    return refreshed.sections;
   }
 
   async selectLocation(locationId: string | null): Promise<void> {
@@ -789,7 +786,6 @@ export class AdminWebCoordinator implements AdminWebCapability {
     const sectionEpoch = ++this.sectionEpochs.employees;
     this.setState({
       ...current,
-      invitation: null,
       managedPeople: undefined,
       calendar: undefined,
       sections: { ...current.sections, employees: { status: 'loading' } },
@@ -937,7 +933,6 @@ export class AdminWebCoordinator implements AdminWebCapability {
     const sectionEpoch = ++this.sectionEpochs[section];
     this.setState({
       ...current,
-      invitation: null,
       sections: { ...current.sections, [section]: { status: 'loading' } },
       notice: null,
     });
@@ -1513,83 +1508,6 @@ export class AdminWebCoordinator implements AdminWebCapability {
     }
   }
 
-  async createEmployeeInvitation(
-    displayName: string,
-    role: 'administrator' | 'standortleitung' | 'employee',
-    locationId?: string | null,
-  ): Promise<void> {
-    const current = this.state;
-    const membershipId = this.membershipId;
-    if (
-      current.status !== 'ready'
-      || membershipId === null
-      || !current.availableSections.includes('employees')
-      || (current.managementScope.kind === 'locations' && role !== 'employee')
-      || !['administrator', 'standortleitung', 'employee'].includes(role)
-      || (current.locationsEnabled && (
-        typeof locationId !== 'string'
-        || !current.assignableLocations.some((location) => location.id === locationId)
-      ))
-      || displayName.trim().length < 1
-      || Array.from(displayName.normalize('NFC').trim()).length > 120
-    ) return;
-    const generation = this.generation;
-    const requestRefreshEpoch = this.refreshEpoch;
-    this.setState({
-      ...current,
-      creatingEmployee: true,
-      invitation: null,
-      notice: null,
-      completedAction: null,
-    });
-    const disclosureEpoch = this.invitationDisclosureEpoch;
-    let result;
-    try {
-      result = await this.auth.withAccessToken((token) => this.api.createEmployeeInvitation(
-        token,
-        membershipId,
-        crypto.randomUUID(),
-        displayName,
-        role,
-        current.locationsEnabled ? locationId ?? null : undefined,
-      ));
-    } catch {
-      result = { status: 'unreachable' as const };
-    }
-    if (
-      generation !== this.generation
-      || requestRefreshEpoch !== this.refreshEpoch
-      || disclosureEpoch !== this.invitationDisclosureEpoch
-    ) return;
-    const latest = this.state;
-    if (latest.status !== 'ready') return;
-    if (result?.status === 'succeeded') {
-      this.setState({
-        ...latest,
-        creatingEmployee: false,
-        invitation: result.value,
-        notice: { kind: 'success', text: 'Einladung wurde einmalig erzeugt.' },
-        completedAction: 'invitation_created',
-      });
-    } else if (result === null || result.status === 'rejected') {
-      await this.rejectOutsideAuthentication(generation, 'Ihre Sitzung ist abgelaufen. Melden Sie sich erneut an, um weiterzuarbeiten.');
-    } else if (result.status === 'conflict') {
-      const notice = result.code === 'invitation_limit_reached'
-        ? 'Es bestehen bereits fünf aktive Einladungen; eine weitere wurde nicht erstellt. Verwerfen Sie eine nicht mehr benötigte Einladung und versuchen Sie es erneut.'
-        : result.code === 'invitation_created_token_unavailable'
-          ? 'Der Zugangscode dieser Einladung kann nur einmal angezeigt werden. Erzeugen Sie bei Bedarf eine neue Einladung.'
-          : 'Ein anderer Vorgang hat das Erstellen der Einladung unterbrochen. Laden Sie die Mitarbeiter neu und versuchen Sie es erneut.';
-      this.setState({ ...latest, creatingEmployee: false, invitation: null, notice: { kind: 'error', text: notice } });
-    } else {
-      this.setState({
-        ...latest,
-        creatingEmployee: false,
-        invitation: null,
-        notice: { kind: 'error', text: 'Ob die Einladung erstellt wurde, ist noch unklar. Ihr eingegebener Name bleibt erhalten; versuchen Sie es erneut.' },
-      });
-    }
-  }
-
   async revokeMembership(targetMembershipId: string, expectedRowVersion: number): Promise<void> {
     await this.mutateMembership(targetMembershipId, expectedRowVersion, null);
   }
@@ -1787,20 +1705,6 @@ export class AdminWebCoordinator implements AdminWebCapability {
     }
   }
 
-  dismissInvitation(): void {
-    const current = this.state;
-    if (current.status !== 'ready') return;
-    this.invitationDisclosureEpoch += 1;
-    this.setState({
-      ...current,
-      creatingEmployee: false,
-      invitation: null,
-      notice: current.invitation === null
-        ? current.notice
-        : { kind: 'info', text: 'Einladungsgeheimnis wurde verworfen.' },
-    });
-  }
-
   prepareReassignment(nfcTagId: string, targetCustomerId: string): void {
     const current = this.state;
     if (current.status !== 'ready' || !this.session?.availableSections.includes('setup') || current.reassigning) return;
@@ -1826,7 +1730,6 @@ export class AdminWebCoordinator implements AdminWebCapability {
     }
     this.setState({
       ...current,
-      invitation: null,
       reassignmentIntent: Object.freeze({
         commandId: crypto.randomUUID(),
         nfcTagId: tag.id,
@@ -1860,7 +1763,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
     const generation = this.generation;
     const requestRefreshEpoch = this.refreshEpoch;
     const intent = current.reassignmentIntent;
-    this.setState({ ...current, invitation: null, reassigning: true, notice: null });
+    this.setState({ ...current, reassigning: true, notice: null });
     let result;
     try {
       result = await this.auth.withAccessToken((token) => this.api.reassignNfcTag(
@@ -1950,7 +1853,6 @@ export class AdminWebCoordinator implements AdminWebCapability {
     }
     this.setState({
       ...current,
-      invitation: null,
       reassignmentIntent: null,
       adjudicationIntent: null,
       correctionIntent: Object.freeze({
@@ -1974,7 +1876,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
     const generation = this.generation;
     const requestRefreshEpoch = this.refreshEpoch;
     const intent = current.correctionIntent;
-    this.setState({ ...current, invitation: null, timeReviewBusy: true, notice: null });
+    this.setState({ ...current, timeReviewBusy: true, notice: null });
     let result;
     try {
       result = await this.auth.withAccessToken((token) => this.api.correctTimeRecord(
@@ -2207,7 +2109,6 @@ export class AdminWebCoordinator implements AdminWebCapability {
     }
     this.setState({
       ...current,
-      invitation: null,
       reassignmentIntent: null,
       correctionIntent: null,
       adjudicationIntent: Object.freeze({
@@ -2234,7 +2135,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
     const intent = current.adjudicationIntent;
     const resolution = buildResolution(intent);
     if (resolution === null) return;
-    this.setState({ ...current, invitation: null, timeReviewBusy: true, notice: null });
+    this.setState({ ...current, timeReviewBusy: true, notice: null });
     let result;
     try {
       result = await this.auth.withAccessToken((token) => intent.reviewItem.source === 'restore_recovery'
@@ -2267,15 +2168,16 @@ export class AdminWebCoordinator implements AdminWebCapability {
     } else if (result === null || result.status === 'rejected') {
       await this.rejectOutsideAuthentication(generation, 'Ihre Sitzung ist abgelaufen. Melden Sie sich erneut an, um weiterzuarbeiten.');
     } else if (result.status === 'conflict') {
-      const refresh = this.refresh();
+      const refresh = this.refreshAdministration();
       const followupRefreshEpoch = this.refreshEpoch;
-      await refresh;
+      const sections = await refresh;
       if (
         generation === this.generation
         && followupRefreshEpoch === this.refreshEpoch
         && this.state.status === 'ready'
       ) {
-        this.setState({ ...this.state, notice: { kind: 'error', text: adjudicationConflictNotice(result.code, intent.reviewItem.source) } });
+        const text = adjudicationConflictNotice(result.code, intent.reviewItem.source, sections?.reviewItems.status === 'ready');
+        this.setState({ ...this.state, notice: { kind: 'error', text } });
       }
     } else {
       this.setState({
@@ -2358,7 +2260,6 @@ export class AdminWebCoordinator implements AdminWebCapability {
     const sectionEpoch = ++this.sectionEpochs[section];
     this.setState({
       ...current,
-      invitation: null,
       sections: { ...current.sections, [section]: { status: 'loading' } },
     });
     let result;
@@ -2726,61 +2627,8 @@ export class AdminWebCoordinator implements AdminWebCapability {
     if(requestedState.status!=='ready'||this.state.status!=='ready'||requestedState.membershipId!==this.state.membershipId||requestedState.role!==this.state.role||requestedState.selectedLocation?.id!==this.state.selectedLocation?.id) {
       this.searchedSetup={};this.searchedMembers=null;this.searchedProjects=null;
     }
-    this.clearInvitationExpiryTimer();
-    const previousInvitation = this.state.status === 'ready' ? this.state.invitation : null;
-    let state = requestedState;
-    if (state.status === 'ready' && state.invitation !== null) {
-      const recordedEpoch = this.invitationDisclosureEpochs.get(state.invitation);
-      if (recordedEpoch === undefined) {
-        this.invitationDisclosureEpoch += 1;
-        this.invitationDisclosureEpochs.set(state.invitation, this.invitationDisclosureEpoch);
-      } else if (recordedEpoch !== this.invitationDisclosureEpoch) {
-        state = {
-          ...state,
-          invitation: this.state.status === 'ready' ? this.state.invitation : null,
-        };
-      }
-    }
-    const nextInvitation = state.status === 'ready' ? state.invitation : null;
-    if (previousInvitation !== null && nextInvitation === null) {
-      this.invitationDisclosureEpoch += 1;
-    }
-    this.state = Object.freeze(state);
-    if (state.status === 'ready' && state.invitation !== null) {
-      const generation = this.generation;
-      const invitation = state.invitation;
-      const remaining = Date.parse(invitation.expiresAt) - Date.now();
-      if (remaining <= 0) {
-        this.state = Object.freeze({
-          ...state,
-          invitation: null,
-          notice: { kind: 'error' as const, text: 'Die Einladung ist abgelaufen und kann nicht mehr verwendet werden. Erzeugen Sie eine neue Einladung.' },
-        });
-      } else {
-        this.invitationExpiryTimer = setTimeout(() => {
-          const current = this.state;
-          if (
-            generation === this.generation
-            && current.status === 'ready'
-            && current.invitation?.value === invitation.value
-          ) {
-            this.setState({
-              ...current,
-              invitation: null,
-              notice: { kind: 'error' as const, text: 'Die Einladung ist abgelaufen und kann nicht mehr verwendet werden. Erzeugen Sie eine neue Einladung.' },
-            });
-          }
-        }, Math.min(remaining, 2_147_483_647));
-      }
-    }
+    this.state = Object.freeze(requestedState);
     for (const listener of this.listeners) listener();
-  }
-
-  private clearInvitationExpiryTimer(): void {
-    if (this.invitationExpiryTimer !== null) {
-      clearTimeout(this.invitationExpiryTimer);
-      this.invitationExpiryTimer = null;
-    }
   }
 }
 
@@ -2829,8 +2677,6 @@ function locationMutationNotice(code:
   | 'assignment_conflict'
   | 'assignment_in_use'
   | 'assignment_target_unavailable'
-  | 'invitation_created_token_unavailable'
-  | 'invitation_limit_reached'
   | 'time_review_conflict'
   | 'outside_window' | 'overlap' | 'review_open' | 'reason_required' | 'invalid_interval' | 'not_adjustable'
   | 'invalid_evidence'
@@ -2895,8 +2741,6 @@ function readyState(
     projection,
     employeeProjection,
     creating: false,
-    creatingEmployee: false,
-    invitation: null,
     reassignmentIntent: null,
     reassigning: false,
     timeRecords: timeRecords.items,
@@ -3043,7 +2887,6 @@ function mergeRefreshResult(
     ...next,
     timeWindow: result.timeWindow,
     creating: false,
-    creatingEmployee: false,
     reassigning: false,
     timeReviewBusy: false,
     sections: {
@@ -3330,9 +3173,11 @@ function correctionConflictNotice(code: string): string {
   return 'Die Arbeitszeit wurde inzwischen geändert; Ihre Korrektur wurde nicht gespeichert. Prüfen Sie die neu geladenen Daten und versuchen Sie es erneut.';
 }
 
-function adjudicationConflictNotice(code: string, source: SafeReviewItem['source']): string {
+function adjudicationConflictNotice(code: string, source: SafeReviewItem['source'], listReloaded: boolean): string {
   if (code === 'time_review_conflict' && requiresOrderedReview(source)) {
-    return 'Ein älterer Fall dieser Person muss zuerst entschieden werden. Laden Sie „Zeiten prüfen“ neu.';
+    return listReloaded
+      ? 'Nicht gespeichert. Entweder ist ein älterer Fall dieser Person noch offen, oder dieser Fall wurde inzwischen geändert. Die Liste ist neu geladen.'
+      : 'Nicht gespeichert. Die Liste konnte nicht neu geladen werden. Laden Sie „Zeiten prüfen“ neu.';
   }
   if (code === 'outside_window' || code === 'review_open' || code === 'overlap') return timeEditMessages[code];
   if (code === 'invalid_interval') return 'Das Ende liegt in der Zukunft oder die Zeit dauert länger als 24 Stunden.';

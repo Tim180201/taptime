@@ -40,7 +40,7 @@ Ein Schritt kann technisch bestehen und trotzdem gegen die Vision verstoßen. Be
 | 3 | NFC-Tag registrieren (**Tag A**) | Tag ist erfasst | | |
 | 4 | **Tag A** dem Kunden zuweisen | Zuweisung sichtbar | | |
 | 5 | **Tag B** anlegen + zweitem Kunden zuweisen | Zwei getrennte Zuweisungen | | |
-| 6 | Beschäftigte → Einladung erzeugen | Einladungscode wird angezeigt | | |
+| 6 | Mitarbeiter → Testperson per E-Mail einladen | Einladungs-Mail kommt im Testpostfach an | | |
 
 ---
 
@@ -48,8 +48,8 @@ Ein Schritt kann technisch bestehen und trotzdem gegen die Vision verstoßen. Be
 
 | # | Schritt | Erwartung | ✓ / ✗ | Notiz |
 |---|---|---|---|---|
-| 7 | App öffnen, „Mit Einladung beitreten" | Anmeldung gelingt | | |
-| 8 | Einladungscode eingeben | Beitritt bestätigt | | |
+| 7 | Link aus der Einladungs-Mail öffnen, Passwort setzen | Seite bestätigt das gesetzte Passwort | | |
+| 8 | App öffnen, mit E-Mail und Passwort „Anmelden“ | Anmeldung gelingt | | |
 | 9 | Startbildschirm | „Bereit zum Scannen" | | |
 
 ---

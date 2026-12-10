@@ -56,9 +56,11 @@ it('loads the named person from a later page before enabling their calendar',asy
   state={...state,managedPeople:{status:'ready',isRunning:null,value:{people:append?[{membershipId:id,displayName:'Erika Beispiel'}]:[],nextCursor:append?null:'next'}}} as never;
  });
  const administration={getState:()=>state,refreshManagedPeople,loadPersonTime,loadWorkTargets:vi.fn()} as unknown as AdminWebCapability;
- render(<PersonView state={state} administration={administration} route={{...defaultRoute('beschaeftigte'),personId:id,month:'2026-10'}} navigate={()=>{}}/>);
+ render(<PersonView state={state} administration={administration} route={{...defaultRoute('beschaeftigte'),personId:id,month:'2026-10'}} navigate={()=>{}} accountInvitations={{ invite: vi.fn(), resend: async () => 'invitation_rate_limited' }}/>);
  expect(await screen.findByRole('heading',{name:'Erika Beispiel'})).toBeInTheDocument();
  expect(loadPersonTime).toHaveBeenCalledWith(id,'2026-10');
+ fireEvent.click(screen.getByRole('button', { name: 'Einladung erneut senden' }));
+ expect(await screen.findByText('Eine Einladung an diese Person kann höchstens alle zehn Minuten verschickt werden. Bitte versuchen Sie es später erneut.')).toBeVisible();
 });
 it('ignores a pending person lookup after the authority changes',async()=>{
  type Ready=Parameters<typeof PersonView>[0]['state'];

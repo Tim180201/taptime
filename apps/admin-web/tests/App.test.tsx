@@ -226,8 +226,6 @@ const readyState: Extract<AdminWebState, { readonly status: 'ready' }> = {
     nextCursor: null,
   },
   creating: false,
-  creatingEmployee: false,
-  invitation: null,
   reassignmentIntent: null,
   reassigning: false,
   locationsEnabled: false,
@@ -311,11 +309,9 @@ class FakeCapability implements AdminWebCapability {
   retrySection = vi.fn(async () => undefined);
   loadMore = vi.fn(async () => undefined);
   createCustomer = vi.fn(async () => undefined);
-  createEmployeeInvitation = vi.fn(async () => undefined);
   revokeMembership = vi.fn(async () => undefined);
   changeMembershipRole = vi.fn(async () => undefined);
   loadMoreEmployees = vi.fn(async () => undefined);
-  dismissInvitation = vi.fn(() => undefined);
   prepareReassignment = vi.fn<AdminWebCapability['prepareReassignment']>(() => undefined);
   cancelReassignment = vi.fn(() => undefined);
   confirmReassignment = vi.fn(async () => undefined);
@@ -818,8 +814,8 @@ describe('professional Admin Web shell', () => {
     await userEvent.type(employeeInput, 'Neue Person');
     capability.emit({
       ...(capability.state as ReadyStateForTest),
-      notice: { kind: 'success', text: 'Die Einladung ist fertig – mit vollständig geändertem Wortlaut.' },
-      completedAction: 'invitation_created',
+      notice: { kind: 'success', text: 'Das Projekt wurde erstellt.' },
+      completedAction: 'project_created',
     });
     expect(employeeInput).toHaveValue('Neue Person');
   });
@@ -870,38 +866,6 @@ describe('professional Admin Web shell', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/uebersicht'));
     expect(screen.getByRole('heading', { name: 'Übersicht', level: 1 })).toBeInTheDocument();
     expect(window.location.href).not.toContain('secret-value');
-  });
-
-  it('never displays a legacy code in the account invitation UI and clears it on navigation', async () => {
-    const secret = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
-    const capability = new FakeCapability({
-      ...readyState,
-      invitation: { value: secret, expiresAt: '2099-07-15T12:34:56.789Z' },
-    });
-    window.history.replaceState(null, '', '/beschaeftigte');
-    await render(<App administration={capability} />);
-    expect(screen.queryByText(secret)).not.toBeInTheDocument();
-    expect(document.body.textContent).not.toMatch(/clipboard/i);
-    await userEvent.click(screen.getByRole('link', { name: 'Übersicht' }));
-    await waitFor(() => expect(capability.dismissInvitation).toHaveBeenCalledOnce());
-    expect(window.location.href).not.toContain(secret);
-  });
-
-  it('invalidates invitation disclosure on navigation even while no secret exists yet', async () => {
-    const capability = new FakeCapability({
-      ...readyState,
-      creatingEmployee: true,
-      invitation: null,
-    });
-    window.history.replaceState(null, '', '/beschaeftigte');
-    await render(<App administration={capability} />);
-
-    await userEvent.click(screen.getByRole('link', { name: 'Übersicht' }));
-    await waitFor(() => expect(capability.dismissInvitation).toHaveBeenCalledOnce());
-    await userEvent.click(screen.getByRole('link', { name: 'Mitarbeiter' }));
-    expect(await screen.findByRole('heading', { name: 'Mitarbeiter', level: 1 }))
-      .toBeInTheDocument();
-    expect(document.querySelector('.invitation')).toBeNull();
   });
 
   it('states loaded versus complete truth and offers cursor-backed load-more controls', async () => {

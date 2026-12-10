@@ -43,7 +43,6 @@ import type {
 	SafeProjection,
 	SafeReviewItem,
 	SafeTimeRecord,
-	VolatileInvitationSecret,
 } from './contracts';
 import { isSafeEmployeeProjectionPage } from './employeeProjectionSafety';
 import { parseManualResult,type ManualResult } from './manualCapture';
@@ -57,7 +56,6 @@ const maximumCsvBodyBytes = TIME_ENTRY_EXPORT_MAXIMUM_BYTES;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const cursor = /^v1:[ct]:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const employeeCursor = /^v1:m:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const invitationSecret = /^[A-Za-z0-9_-]{43}$/;
 const canonicalTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const opaqueCursor = /^[A-Za-z0-9_-]{1,512}$/;
 const projectCursor = /^v1:[A-Za-z0-9_-]{1,252}$/;
@@ -87,8 +85,6 @@ export type ApiResult<Value> =
         | 'assignment_conflict'
         | 'assignment_in_use'
         | 'assignment_target_unavailable'
-        | 'invitation_created_token_unavailable'
-        | 'invitation_limit_reached'
         | 'export_limit_exceeded'
         | 'time_review_conflict'
         | 'outside_window' | 'overlap' | 'review_open' | 'reason_required' | 'invalid_interval' | 'not_adjustable'
@@ -152,14 +148,6 @@ export interface AdminWebApiPort {
     nextCursor: string | null,
     locationId: string | null,
   ): Promise<ApiResult<SafeEmployeeProjection>>;
-  createEmployeeInvitation(
-    token: string,
-    membershipId: string,
-    commandId: string,
-    displayName: string,
-    role: 'administrator' | 'standortleitung' | 'employee',
-    locationId?: string | null,
-  ): Promise<ApiResult<VolatileInvitationSecret>>;
   revokeMembership(
     token: string, membershipId: string, commandId: string,
     targetMembershipId: string, expectedRowVersion: number,
@@ -284,14 +272,14 @@ export class AdminWebApiClient implements AdminWebApiPort {
   async stopTime(token: string, request: unknown): Promise<ApiResult<AdministrationStopResult>> {
     if(!isAdministrationStopRequest(request)) return {status:'invalid_response'};
     return this.request('/v1/time-records/stop',token,'POST',request as unknown as Record<string,unknown>,
-      value=>isAdministrationStopResult(value)?value:null,false,false,false,maximumJsonBodyBytes,
+      value=>isAdministrationStopResult(value)?value:null,false,false,maximumJsonBodyBytes,
       false,false,false,false,[200,409,422]);
   }
 
   async voidTime(token:string,request:unknown):Promise<ApiResult<VoidTimeResult>> {
     if(!isVoidTimeRequest(request))return {status:'invalid_response'};
     return this.request('/v1/time-records/void',token,'POST',request,value=>isVoidTimeResult(value)?value:null,
-      false,false,false,maximumJsonBodyBytes,false,false,false,false,[200,409,422]);
+      false,false,maximumJsonBodyBytes,false,false,false,false,[200,409,422]);
   }
   async voidedTime(token:string,request:VoidedTimeQuery):Promise<ApiResult<VoidedTimeResponse>> {
     if(!isVoidedTimeQuery(request))return {status:'invalid_response'};
@@ -300,18 +288,18 @@ export class AdminWebApiClient implements AdminWebApiPort {
   async supplementTime(token: string, kind: 'backfill'|'comment', request: unknown): Promise<ApiResult<TimeSupplementResult>> {
     if (!(kind === 'backfill' ? isBackfillTimeRequestV2(request) : isCommentTimeRequest(request))) return {status:'invalid_response'};
     return this.request(`/v${kind === 'backfill' && isRecord(request) && 'workMode' in request ? 2 : 1}/time-records/${kind}`,token,'POST',request as object,
-      value => isTimeSupplementResult(value) ? value : null,false,false,false,maximumJsonBodyBytes,
+      value => isTimeSupplementResult(value) ? value : null,false,false,maximumJsonBodyBytes,
       false,false,false,false,[200,422]);
   }
   async removeTag(token:string,request:RemoveNfcTagRequest):Promise<ApiResult<RemoveNfcTagResult>> {
     if(!isRemoveNfcTagRequest(request))return {status:'invalid_response'};
     return this.request('/v1/administration/nfc-tags/remove',token,'POST',request,value=>isRemoveNfcTagResult(value)?value:null,
-      false,false,false,maximumJsonBodyBytes,false,false,false,false,[200,400,409,503]);
+      false,false,maximumJsonBodyBytes,false,false,false,false,[200,400,409,503]);
   }
   async manageCustomer(token:string,request:ManageCustomerRequest):Promise<ApiResult<ManageCustomerResult>> {
     if(!isManageCustomerRequest(request))return {status:'invalid_response'};
     return this.request('/v1/administration/customers/manage',token,'POST',request,value=>isManageCustomerResult(value)?value:null,
-      false,false,false,maximumJsonBodyBytes,false,false,false,false,[200,400,409]);
+      false,false,maximumJsonBodyBytes,false,false,false,false,[200,400,409]);
   }
   async setCustomerQuota(token:string,request:import('@taptime/mobile-work-contract').SetCustomerQuotaRequest):Promise<ApiResult<true>> {
     return this.request('/v1/administration/customers/quota',token,'POST',request,value=>
@@ -321,7 +309,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
     const parsed=parseSearchRequest(kind,request);
     if(!parsed)return {status:'invalid_response'};
     return this.request(kind==='memberships'?'/v4/administration/employee-memberships-projection':searchPaths[kind],token,'POST',parsed,value=>
-      kind==='memberships'?parseMembershipSearchResponse(value) as SearchResponses[K]|null:parseWebSearchResponse(kind,value,parsed),false,false,false,maximumJsonBodyBytes,false,false,kind==='memberships'||kind==='managed_people');
+      kind==='memberships'?parseMembershipSearchResponse(value) as SearchResponses[K]|null:parseWebSearchResponse(kind,value,parsed),false,false,maximumJsonBodyBytes,false,false,kind==='memberships'||kind==='managed_people');
   }
 
   async quotaAlerts(token:string,request:QuotaAlertsQueryRequest):Promise<ApiResult<QuotaAlertsQueryResponse>> {
@@ -336,19 +324,19 @@ export class AdminWebApiClient implements AdminWebApiPort {
     if(!isTargetAssignmentChangeRequest(request))return {status:'invalid_response'};
     return this.request('/v1/administration/target-assignments/change',token,'POST',request,value=>
       isRecord(value)&&exact(value,['status'])&&['succeeded','command_id_conflict','target_not_selectable','forbidden','unauthorized','invalid_request','unavailable'].includes(String(value.status))
-        ?value as unknown as TargetAssignmentChangeResult:null,false,false,false,maximumJsonBodyBytes,false,false,false,false,[200,400,403,409,503]);
+        ?value as unknown as TargetAssignmentChangeResult:null,false,false,maximumJsonBodyBytes,false,false,false,false,[200,400,403,409,503]);
   }
 
   async customerHours(token: string, request: CustomerHoursRequest): Promise<ApiResult<CustomerHoursResponse>> {
     if (!isCustomerHoursRequest(request)) return {status:'invalid_response'};
     return this.request('/v1/customers/hours/query',token,'POST',request,
-      value=>isCustomerHoursResponse(value)?value:null,false,false,false,maximumTimeReviewBodyBytes);
+      value=>isCustomerHoursResponse(value)?value:null,false,false,maximumTimeReviewBodyBytes);
   }
   async ownTime(token: string, request: MobileOwnTimeQueryRequest): Promise<ApiResult<MobileOwnTimeQueryResponse>> {
     if (!validateMobileOwnTimeQueryRequest(request)) return {status:'invalid_response'};
     return this.request('/v1/mobile/own-time/query',token,'POST',request,
       value => isCaptureTimeResponse(value, true) && validCalendarPage(value,request.limit,true) ? value : null,
-      false,false,false,maximumTimeReviewBodyBytes);
+      false,false,maximumTimeReviewBodyBytes);
   }
   async backfillTargets(token:string,request:BackfillTargetQueryRequest):Promise<ApiResult<MobileWorkTargetQueryResponse>> {
     return this.querySearch(token,'backfill_targets',{...request,search:null});
@@ -363,7 +351,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
     const withMode = 'workMode' in request.workEvent;
     if (!isBreak && !(withMode ? validateManualLifecycleRequestV2 : validateManualLifecycleRequest)(request)) return {status:'invalid_response'};
     return this.request(isBreak ? '/v1/lifecycle-events/manual-break' : withMode ? '/v2/lifecycle-events/manual' : '/v1/lifecycle-events/manual',token,'POST',request,
-      value => parseManualResult(value,request),false,false,false,maximumJsonBodyBytes,false,false,false,false,[200,202]);
+      value => parseManualResult(value,request),false,false,maximumJsonBodyBytes,false,false,false,false,[200,202]);
   }
   async queryArchive<K extends ArchiveKind>(token: string, kind: K, request: ArchiveRequests[K]): Promise<ApiResult<ArchiveResponses[K]>> {
     const parsed = parseArchiveRequest(kind, request);
@@ -394,20 +382,20 @@ export class AdminWebApiClient implements AdminWebApiPort {
         if (!validCalendarPage(time, input.limit) || page.windowStartedAt !== input.fromInclusive || page.windowEndedAt !== input.toExclusive) return null;
       }
       return value;
-    }, false, false, false, kind === 'person_time' ? maximumTimeReviewBodyBytes : kind === 'status' ? 32 * 1024 : maximumJsonBodyBytes);
+    }, false, false, kind === 'person_time' ? maximumTimeReviewBodyBytes : kind === 'status' ? 32 * 1024 : maximumJsonBodyBytes);
   }
   async querySelfTimeChanges(token:string,request:SelfTimeChangesRequest):Promise<ApiResult<SelfTimeChangesPage>> {
     return this.request('/v1/administration/self-time-changes/query',token,'POST',request,value=>{
       if (!isRecord(value) || value.status!=='ready') return null;
       const {status, ...page}=value;
       return isSelfTimeChangesPage(page)?page:null;
-    },false,false,false,maximumTimeReviewBodyBytes);
+    },false,false,maximumTimeReviewBodyBytes);
   }
   async queryReviewDays(token: string, request: ReviewDaysRequest): Promise<ApiResult<ReviewDaysResponse>> {
     const input = parseReviewDaysRequest(request);
     if (!input) return { status: 'invalid_response' };
     return this.request('/v2/administration/review-days/query', token, 'POST', input,
-      value => parseReviewDaysResponse(value, input, true), false, false, false, REVIEW_DAYS_MAXIMUM_BYTES);
+      value => parseReviewDaysResponse(value, input, true), false, false, REVIEW_DAYS_MAXIMUM_BYTES);
   }
   async managedPersonTime(token: string, request: ManagedPersonTimeRequest): Promise<ApiResult<ArchiveResponses['person_time']>> {
     return this.queryArchive(token, 'person_time', request);
@@ -418,7 +406,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
     if (!(selectedMonth ? isManagedActiveSummaryRequestV5(request) : isManagedActiveSummaryRequest(request))) return { status: 'invalid_response' };
     return this.request('/v1/administration/managed-active-summary', token, 'POST', request,
       value => { if (selectedMonth) return isManagedActiveSummaryV5(value) ? value : null;
-        return isManagedActiveSummaryV4(value) || isManagedActiveSummaryV3(value) || isManagedActiveSummaryV2(value) || isManagedActiveSummary(value) ? value : null; }, false, false, false, maximumTimeReviewBodyBytes);
+        return isManagedActiveSummaryV4(value) || isManagedActiveSummaryV3(value) || isManagedActiveSummaryV2(value) || isManagedActiveSummary(value) ? value : null; }, false, false, maximumTimeReviewBodyBytes);
   }
   async recordPasswordReset(token: string): Promise<ApiResult<true>> {
     return this.request('/v1/auth/password-reset/audit', token, 'POST', {}, (value) => (
@@ -426,13 +414,13 @@ export class AdminWebApiClient implements AdminWebApiPort {
     ));
   }
   branding(token: string): Promise<ApiResult<BrandingResponse>> {
-    return this.request('/v1/branding',token,'GET',undefined,parseBrandingResponse,false,false,false,BRANDING_MAX_BYTES);
+    return this.request('/v1/branding',token,'GET',undefined,parseBrandingResponse,false,false,BRANDING_MAX_BYTES);
   }
 
   async session(token: string): Promise<ApiResult<Session>> {
     return this.request(
       '/v2/session', token, 'GET', undefined, parseSession,
-      false, false, false, maximumSessionBodyBytes,
+      false, false, maximumSessionBodyBytes,
     );
   }
   // Organization and section status use only the bounded first mixed page.
@@ -517,29 +505,6 @@ export class AdminWebApiClient implements AdminWebApiPort {
     } catch { return { status: 'unreachable' }; }
     finally { clearTimeout(timeout); }
   }
-  async createEmployeeInvitation(
-    token: string,
-    membershipId: string,
-    commandId: string,
-    displayName: string,
-    role: 'administrator' | 'standortleitung' | 'employee',
-    locationId?: string | null,
-  ): Promise<ApiResult<VolatileInvitationSecret>> {
-    return this.request(
-      '/v1/administration/employee-invitations',
-      token,
-      'POST',
-      {
-        expectedMembershipId: membershipId,
-        commandId,
-        displayName,
-        role,
-        ...(locationId === undefined ? {} : { locationId }),
-      },
-      parseInvitation,
-      true,
-    );
-  }
   async revokeMembership(
     token: string, membershipId: string, commandId: string,
     targetMembershipId: string, expectedRowVersion: number,
@@ -572,7 +537,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
   private payrollMutation(path: string, token: string, body: object): Promise<ApiResult<true>> {
     return this.request(path,token,'POST',body,value => isRecord(value) && exact(value,['status','rowVersion','idempotentRetry'])
       && value.status === 'succeeded' && Number.isSafeInteger(value.rowVersion) && (value.rowVersion as number) > 0
-      && typeof value.idempotentRetry === 'boolean' ? true : null, false,false,false,maximumJsonBodyBytes,false,true);
+      && typeof value.idempotentRetry === 'boolean' ? true : null, false,false,maximumJsonBodyBytes,false,true);
   }
   async readMembershipName(token: string, membershipId: string, targetMembershipId: string): Promise<ApiResult<{ displayName: string | null; rowVersion: number }>> {
     return this.request('/v1/administration/memberships/name', token, 'POST', { expectedMembershipId: membershipId, targetMembershipId }, value =>
@@ -596,7 +561,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
     });
   }
   private membershipMutation(path: string, token: string, body: object): Promise<ApiResult<true>> {
-    return this.request(path, token, 'POST', body, parseMembershipMutation, false, false, false,
+    return this.request(path, token, 'POST', body, parseMembershipMutation, false, false,
       maximumJsonBodyBytes, false, true);
   }
   async reassignNfcTag(
@@ -623,7 +588,6 @@ export class AdminWebApiClient implements AdminWebApiPort {
         expectedActiveAssignmentId,
         targetCustomerId,
       ),
-      false,
       true,
     );
   }
@@ -641,7 +605,6 @@ export class AdminWebApiClient implements AdminWebApiPort {
       parseTimeRecords,
       false,
       false,
-      false,
       maximumTimeReviewBodyBytes,
     );
   }
@@ -655,7 +618,6 @@ export class AdminWebApiClient implements AdminWebApiPort {
       '/v5/administration/review-items/query', token, 'POST',
       { expectedMembershipId: membershipId, limit: 100, cursor: nextCursor },
       parseReviewItems,
-      false,
       false,
       false,
       RECOVERY_REVIEW_MAXIMUM_RESPONSE_BYTES,
@@ -684,7 +646,6 @@ export class AdminWebApiClient implements AdminWebApiPort {
       },
       parseCommittedWrite,
       false,
-      false,
       true,
     );
   }
@@ -692,7 +653,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
     return this.request('workMode' in request.resolution ? '/v2/administration/restore-reviews/resolve' : '/v1/administration/restore-reviews/resolve', token, 'POST', request, value => {
       const receipt = parseRestoreReviewReceipt(value);
       return receipt?.evidenceId === request.evidenceId && receipt.resolution === request.resolution.type ? true : null;
-    }, false, false, true);
+    }, false, true);
   }
   async adjudicateReviewItem(
     token: string,
@@ -712,7 +673,6 @@ export class AdminWebApiClient implements AdminWebApiPort {
         reason,
       },
       parseCommittedWrite,
-      false,
       false,
       true,
     );
@@ -788,7 +748,6 @@ export class AdminWebApiClient implements AdminWebApiPort {
       parseProjectMutation,
       false,
       false,
-      false,
       maximumJsonBodyBytes,
       true,
     );
@@ -812,7 +771,6 @@ export class AdminWebApiClient implements AdminWebApiPort {
       parseProjectMutation,
       false,
       false,
-      false,
       maximumJsonBodyBytes,
       true,
     );
@@ -827,7 +785,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
       '/v1/administration/locations/query', token, 'POST',
       { expectedMembershipId: membershipId, cursor: nextCursor, limit: 100 },
       parseAssignableLocations,
-      false, false, false, maximumJsonBodyBytes,
+      false, false, maximumJsonBodyBytes,
     );
   }
   async locationSetupPage(
@@ -844,7 +802,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
       '/v1/administration/location-setup/query', token, 'POST',
       { expectedMembershipId: membershipId, kind, cursor: nextCursor, limit: 50 },
       (value) => parseLocationSetupPage(value, kind),
-      false, false, false, maximumTimeReviewBodyBytes,
+      false, false, maximumTimeReviewBodyBytes,
     );
   }
   async mutateLocationSetup(
@@ -860,7 +818,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
         && exact(value, ['status', 'idempotentRetry'])
         && value.status === 'succeeded'
         && typeof value.idempotentRetry === 'boolean' ? true : null,
-      false, false, false, maximumJsonBodyBytes, false, false, false, true,
+      false, false, maximumJsonBodyBytes, false, false, false, true,
     );
   }
   private async request<Value>(
@@ -869,7 +827,6 @@ export class AdminWebApiClient implements AdminWebApiPort {
     method: 'GET' | 'POST',
     body: object | undefined,
     parse: (value: unknown) => Value | null,
-    exposeInvitationConflicts = false,
     exposeReassignmentErrors = false,
     exposeTimeReviewErrors = false,
     maximumResponseBytes = maximumJsonBodyBytes,
@@ -935,17 +892,6 @@ export class AdminWebApiClient implements AdminWebApiPort {
         const conflictText = await readBoundedResponseText(response, maximumResponseBytes);
         if (conflictText === null) return { status: 'invalid_response' };
         const code = parseLocationSetupError(JSON.parse(conflictText));
-        return code === null ? { status: 'invalid_response' } : { status: 'conflict', code };
-      }
-      if (exposeInvitationConflicts && response.status === 409) {
-        if (
-          response.redirected
-          || !isJsonContentType(response.headers.get('content-type'))
-          || !hasSafeDeclaredLength(response, maximumResponseBytes)
-        ) return { status: 'invalid_response' };
-        const conflictText = await readBoundedResponseText(response, maximumResponseBytes);
-        if (conflictText === null) return { status: 'invalid_response' };
-        const code = parseInvitationConflict(JSON.parse(conflictText));
         return code === null ? { status: 'invalid_response' } : { status: 'conflict', code };
       }
       if (exposeReassignmentErrors && (response.status === 404 || response.status === 409)) {
@@ -1252,17 +1198,6 @@ function parseProject(value: unknown): SafeProject | null {
     rowVersion: Number(value.rowVersion),
   };
 }
-function parseInvitation(value: unknown): VolatileInvitationSecret | null {
-  if (!isRecord(value) || !exact(value, ['status', 'invitationSecret', 'expiresAt'])
-    || value.status !== 'succeeded' || typeof value.invitationSecret !== 'string'
-    || !invitationSecret.test(value.invitationSecret) || typeof value.expiresAt !== 'string'
-    || !canonicalTimestamp.test(value.expiresAt) || new Date(value.expiresAt).toISOString() !== value.expiresAt) return null;
-  const binary = atob(value.invitationSecret.replaceAll('-', '+').replaceAll('_', '/') + '=');
-  const decoded = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-  const encoded = btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
-  if (decoded.length !== 32 || encoded !== value.invitationSecret) return null;
-  return { value: value.invitationSecret, expiresAt: value.expiresAt };
-}
 function parseReassignment(
   value: unknown,
   expectedActiveAssignmentId: string,
@@ -1383,14 +1318,6 @@ function parseCommittedWrite(value: unknown): true | null {
     || !(value.timeRecordId === null || uuid.test(String(value.timeRecordId)))
     || !(value.revisionNumber === null || isNonNegativeInteger(value.revisionNumber))) return null;
   return true;
-}
-function parseInvitationConflict(value: unknown): 'command_id_conflict' | 'invitation_created_token_unavailable' | 'invitation_limit_reached' | null {
-  if (!isRecord(value) || !exact(value, ['error']) || !isRecord(value.error) || !exact(value.error, ['code'])) return null;
-  return value.error.code === 'command_id_conflict'
-    || value.error.code === 'invitation_created_token_unavailable'
-    || value.error.code === 'invitation_limit_reached'
-    ? value.error.code
-    : null;
 }
 function parseReassignmentError(
   value: unknown,

@@ -27,8 +27,7 @@ function markup(role: ProductMembershipRole, nfcSetupAvailable = role === 'admin
   const session = { getState: () => override ?? (updateRequired ? {status: 'context_unavailable', updateRequired: true} : paused ? {status: 'context_unavailable', organizationPaused: true} : ({ status: 'authenticated', session: {
     userId: 'user', organizationId: 'business', membershipId: 'membership', role, nfcSetupAvailable,
   } })), subscribe: () => () => {}, signOut: async () => {}, signIn: async () => ({ status: 'authenticated' }),
-    signInForEmployeeEnrollment: async () => ({ status: 'authenticated' }),
-    redeemEmployeeInvitation: async () => ({ status: 'enrolled' }), retryContext, refresh: async () => {} } satisfies MobileSessionCapability;
+    retryContext, refresh: async () => {} } satisfies MobileSessionCapability;
   const scan = { getState: () => scanOverride ?? ({ status: 'offline_ready', queueCount: 0, outcome: null }),
     subscribe: () => () => {}, scan: async () => {}, cancel: async () => {}, retry: async () => {} } as ProductScanCapability;
   const administration = { getState: () => ({ status: 'inactive' }), subscribe: () => () => {}, refresh: async () => {}, loadMore: async () => {},

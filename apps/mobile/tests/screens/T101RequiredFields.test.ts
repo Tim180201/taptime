@@ -21,7 +21,6 @@ vi.mock('../../src/design/primitives',()=>{
  ActionButton:({title,onPress,disabled}:{title:string;onPress:()=>void;disabled?:boolean})=>h('button',{onClick:onPress,disabled},title),TouchTarget:({children,onPress,disabled}:{children?:ReactNode;onPress:()=>void;disabled?:boolean})=>h('button',{onClick:onPress,disabled},children)};
 });
 const {LoginScreen}=await import('../../src/screens/LoginScreen');
-const {EmployeeEnrollmentScreen}=await import('../../src/screens/EmployeeEnrollmentScreen');
 const {InviteEmployeeScreen}=await import('../../src/screens/InviteEmployeeScreen');
 const {AdminSetupScreen}=await import('../../src/screens/AdminSetupScreen');
 const {CustomerCreation}=await import('../../src/screens/CustomerCreation');
@@ -39,16 +38,13 @@ function hint(text:string){const node=Array.from(box.querySelectorAll('[role="al
 const customer={id:'customer',customerId:'customer',displayName:'Kunde A',active:true};
 const state={status:'ready',outcome:null,projection:{organization:{id:'org',name:'Betrieb'},customers:[customer],nfcTags:[],nextCursor:null}};
 function admin(){return {querySearch:setupSearch(()=>state),getState:()=>state,subscribe:()=>()=>{},cancel:vi.fn(async()=>{}),prepareCustomer:vi.fn(async()=>({status:'ready',locationsEnabled:true,locations:[{id:'l1',displayName:'Berlin'},{id:'l2',displayName:'Bonn'}]})),refresh:vi.fn(async()=>{}),createCustomer:vi.fn(async()=>{}),provision:vi.fn(async()=>{}),provisionBreak:vi.fn(async()=>{}),manageCustomer:vi.fn(async()=>({status:'succeeded'}))};}
-it.each(['Anmelden','Mit Einladung beitreten','Passwort vergessen'])('T101 %s identifies required credentials without contacting auth',async title=>{
+it.each(['Anmelden','Passwort vergessen'])('T101 %s identifies required credentials without contacting auth',async title=>{
  const signIn=vi.fn(async()=>({status:'invalid_credentials' as const})),reset=vi.fn(async()=> 'requested' as const);
- await mount(h(LoginScreen,{signIn,signInForEmployeeEnrollment:signIn,requestPasswordReset:reset,disabled:false}));await press(title);
+ await mount(h(LoginScreen,{signIn,requestPasswordReset:reset,disabled:false}));await press(title);
  hint('Bitte E-Mail-Adresse eingeben.');expect(signIn).not.toHaveBeenCalled();expect(reset).not.toHaveBeenCalled();expect(document.activeElement).toBe(box.querySelector('input'));
  await fill('E-Mail-Adresse','a@example.test');expect(box.textContent).not.toContain('Bitte E-Mail-Adresse eingeben.');
  if(title!=='Passwort vergessen'){hint('Bitte Passwort eingeben.');await fill('Passwort','secret');expect(box.textContent).not.toContain('Bitte Passwort eingeben.');}
  expect(native.announce).toHaveBeenCalled();
-});
-it('T101 enrollment keeps submit available and the hint disappears',async()=>{
- const redeem=vi.fn(async()=>({status:'invalid_request' as const}));await mount(h(EmployeeEnrollmentScreen,{notice:null,redeem,signOut:vi.fn(async()=>{})}));await press('Einladung sicher einlösen');hint('Bitte Einladungsgeheimnis eingeben.');expect(redeem).not.toHaveBeenCalled();await fill('Einladungsgeheimnis','abc');expect(box.textContent).not.toContain('Bitte Einladungsgeheimnis eingeben.');
 });
 it('T101 invitation marks name, email and location independently',async()=>{
  const invite=vi.fn();await mount(h(InviteEmployeeScreen,{employees:{invite,back:vi.fn()} as never,state:{status:'invite',busy:false,outcome:null,locationsReady:true,locations:[{id:'l1',name:'Berlin'}]},scope:{kind:'organization'},locationsEnabled:true}));await press('Einladung senden');
@@ -85,9 +81,9 @@ it('T075 warns at the invitation boundary but keeps sending possible; null packa
   await mount(h(InviteEmployeeScreen,{...props,state:{...props.state,packageUsage:{packageSize:null,activeAccessCount:2}}}));expect(box.textContent).not.toContain('Paket');
   await mount(h(InviteEmployeeScreen,{...props,scope:{kind:'location',locationId:'l1',locationName:'Nord'}}));expect(box.textContent).not.toContain('Paket');
 });
-it.each(['Anmelden','Mit Einladung beitreten','Passwort vergessen'])('T119 %s shows throttling and still sends an eight-character login password',async title=>{
+it.each(['Anmelden','Passwort vergessen'])('T119 %s shows throttling and still sends an eight-character login password',async title=>{
  const signIn=vi.fn(async()=>({status:'rate_limited' as const})),reset=vi.fn(async()=> 'rate_limited' as const);
- await mount(h(LoginScreen,{signIn,signInForEmployeeEnrollment:signIn,requestPasswordReset:reset,disabled:false}));
+ await mount(h(LoginScreen,{signIn,requestPasswordReset:reset,disabled:false}));
  await fill('E-Mail-Adresse','existing@example.test');await fill('Passwort','12345678');await press(title);
  expect(box.textContent).toContain('Zu viele Versuche. Bitte warte einige Minuten.');
  if(title==='Passwort vergessen')expect(reset).toHaveBeenCalledWith('existing@example.test');

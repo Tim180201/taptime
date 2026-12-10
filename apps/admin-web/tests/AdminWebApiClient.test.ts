@@ -548,27 +548,9 @@ describe('AdminWebApiClient', () => {
     }
   });
 
-  it('accepts only a canonical one-time invitation secret and exposes only allowlisted conflicts', async () => {
-    const secret = Buffer.alloc(32, 19).toString('base64url');
-    const fetchRequest = vi.fn<typeof fetch>(async () => json({
-      status: 'succeeded',
-      invitationSecret: secret,
-      expiresAt: '2026-07-15T12:34:56.789Z',
-    }));
+  it('changes a member role and reports the last-administrator conflict', async () => {
+    const fetchRequest = vi.fn<typeof fetch>();
     const client = new AdminWebApiClient(fetchRequest);
-    await expect(client.createEmployeeInvitation('token', ids.membership, ids.command, 'Employee Alpha', 'employee'))
-      .resolves.toEqual({
-        status: 'succeeded',
-        value: { value: secret, expiresAt: '2026-07-15T12:34:56.789Z' },
-      });
-    expect(fetchRequest.mock.calls[0]?.[0]).toBe('/v1/administration/employee-invitations');
-    expect(JSON.parse(String(fetchRequest.mock.calls[0]?.[1]?.body))).toEqual({
-      expectedMembershipId: ids.membership,
-      commandId: ids.command,
-      displayName: 'Employee Alpha',
-      role: 'employee',
-    });
-
     fetchRequest.mockResolvedValueOnce(json({
       status: 'succeeded',
       membership: { id: ids.employeeMembership, role: 'administrator', active: true, rowVersion: 2 },
@@ -583,38 +565,6 @@ describe('AdminWebApiClient', () => {
     await expect(client.revokeMembership(
       'token', ids.membership, ids.command, ids.employeeMembership, 2,
     )).resolves.toEqual({ status: 'conflict', code: 'last_administrator' });
-
-    fetchRequest.mockResolvedValueOnce(json({ error: { code: 'invitation_limit_reached' } }, 409));
-    await expect(client.createEmployeeInvitation('token', ids.membership, ids.command, 'Employee Alpha', 'employee'))
-      .resolves.toEqual({ status: 'conflict', code: 'invitation_limit_reached' });
-    fetchRequest.mockResolvedValueOnce(json({ error: { code: 'internal_detail' } }, 409));
-    await expect(client.createEmployeeInvitation('token', ids.membership, ids.command, 'Employee Alpha', 'employee'))
-      .resolves.toEqual({ status: 'invalid_response' });
-    fetchRequest.mockResolvedValueOnce(new Response(JSON.stringify({
-      error: { code: 'invitation_limit_reached' },
-    }), { status: 409, headers: { 'Content-Type': 'text/plain' } }));
-    await expect(client.createEmployeeInvitation('token', ids.membership, ids.command, 'Employee Alpha', 'employee'))
-      .resolves.toEqual({ status: 'invalid_response' });
-    fetchRequest.mockResolvedValueOnce(new Response(JSON.stringify({
-      error: { code: 'invitation_limit_reached' },
-    }), { status: 409, headers: { 'Content-Type': 'application/jsonp' } }));
-    await expect(client.createEmployeeInvitation('token', ids.membership, ids.command, 'Employee Alpha', 'employee'))
-      .resolves.toEqual({ status: 'invalid_response' });
-    fetchRequest.mockResolvedValueOnce(new Response(JSON.stringify({
-      error: { code: 'invitation_limit_reached' },
-    }), {
-      status: 409,
-      headers: { 'Content-Type': 'application/json', 'Content-Length': '16385' },
-    }));
-    await expect(client.createEmployeeInvitation('token', ids.membership, ids.command, 'Employee Alpha', 'employee'))
-      .resolves.toEqual({ status: 'invalid_response' });
-    fetchRequest.mockResolvedValueOnce(json({
-      status: 'succeeded',
-      invitationSecret: `${secret.slice(0, -1)}B`,
-      expiresAt: '2026-07-15T12:34:56.789Z',
-    }));
-    await expect(client.createEmployeeInvitation('token', ids.membership, ids.command, 'Employee Alpha', 'employee'))
-      .resolves.toEqual({ status: 'invalid_response' });
   });
 
   it.each([401, 403])('maps HTTP %s to one disclosure-safe authority rejection', async (status) => {

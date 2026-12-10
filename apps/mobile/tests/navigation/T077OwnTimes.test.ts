@@ -63,7 +63,6 @@ function harness(role: ProductMembershipRole | 'offline', tags = false) {
   const sessionStore = store<MobileSessionState>(role === 'offline' ? { status: 'context_unavailable' }
     : { status: 'authenticated', session: sessionContext(role, tags) });
   const session: MobileSessionCapability = { ...sessionStore, signIn: async () => ({ status: 'authenticated' }),
-    signInForEmployeeEnrollment: async () => ({ status: 'authenticated' }), redeemEmployeeInvitation: async () => ({ status: 'enrolled' }),
     retryContext: async () => {}, refresh: async () => {}, signOut: async () => {} };
   const workStore = store<MobileWorkState>({ status: 'ready', ownTime: value, targets: { targets: [target], nextCursor: null },
     submitting: false, loadingMore: false, outcome: null });

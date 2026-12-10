@@ -1,7 +1,7 @@
 import { APP_NAME } from '../../../../shared/product';
 import type { InvitationStatus } from './contracts';
 const messages: Record<InvitationStatus,string> = {
-  rate_limited:'Zu viele Anfragen. Bitte warte eine Minute, bevor du die Einladung erneut sendest.',
+  rate_limited:'Zu viele Anfragen. Bitte warte eine Minute und versuche es dann erneut.',
   succeeded:'Die Einladung wurde per E-Mail versendet.',
   succeeded_existing_account:'Das Konto besteht bereits. Es wurde keine E-Mail verschickt. Bitte die Person, sich mit ihrem Passwort anzumelden oder „Passwort vergessen“ zu nutzen.',
   invalid_request:'Bitte prüfe Name, E-Mail und Standort.',

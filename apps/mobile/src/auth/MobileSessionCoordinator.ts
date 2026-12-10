@@ -6,8 +6,6 @@ import type {
   AuthenticatedRequestCapability,
   AuthenticatedRequestExecution,
   BackendSessionPort,
-  EmployeeEnrollmentPort,
-  EmployeeEnrollmentResult,
   EphemeralAccessTokenReader,
   InternalAuthenticatedSessionSnapshot,
   InternalOfflineRestorationSnapshot,
@@ -82,16 +80,11 @@ export class MobileSessionCoordinator implements
   private cleanupTarget: MobileSessionState | null = null;
   private signInGeneration: number | null = null;
   private readonly refreshPolicyListeners = new Set<() => void>();
-  private enrollmentIntentGeneration: number | null = null;
 
   constructor(
     private readonly provider: ProviderAuthPort,
     private readonly refreshTokenStore: RefreshTokenStore,
     private readonly backendSession: BackendSessionPort,
-    private readonly employeeEnrollment: EmployeeEnrollmentPort = {
-      async redeem() { return { status: 'transient_failure' }; },
-    },
-    private readonly createCommandId: () => string = () => globalThis.crypto.randomUUID(),
     private readonly activity: SessionActivity = alwaysForeground,
     private readonly branding?: Pick<MobileBranding,'refresh'|'signOut'>,
   ) {}
@@ -285,14 +278,6 @@ export class MobileSessionCoordinator implements
     this.unsubscribeProvider = null;
   }
 
-  async signIn(email: string, password: string): Promise<SignInResult> {
-    return this.startSignIn(email, password, false);
-  }
-
-  async signInForEmployeeEnrollment(email: string, password: string): Promise<SignInResult> {
-    return this.startSignIn(email, password, true);
-  }
-
   async requestPasswordReset(email: string): Promise<'requested' | 'unavailable' | 'rate_limited'> {
     if (this.provider.requestPasswordReset === undefined || email.trim().length < 3) {
       return 'unavailable';
@@ -307,15 +292,11 @@ export class MobileSessionCoordinator implements
     }
   }
 
-  private async startSignIn(
-    email: string,
-    password: string,
-    employeeEnrollmentIntent: boolean,
-  ): Promise<SignInResult> {
+  async signIn(email: string, password: string): Promise<SignInResult> {
     if (this.signInFlight !== null) {
       return this.signInFlight;
     }
-    const operation = this.performSignIn(email, password, employeeEnrollmentIntent);
+    const operation = this.performSignIn(email, password);
     this.signInFlight = operation;
     try {
       return await operation;
@@ -324,57 +305,6 @@ export class MobileSessionCoordinator implements
         this.signInFlight = null;
       }
     }
-  }
-
-  async redeemEmployeeInvitation(invitationSecret: string): Promise<EmployeeEnrollmentResult> {
-    if (
-      this.state.status !== 'enrollment_only'
-      || this.enrollmentIntentGeneration !== this.generation
-      || this.accessToken === null
-      || !this.providerSessionAllowed
-    ) return { status: 'context_unavailable' };
-    const generation = this.generation;
-    const tokenRevision = this.tokenRevision;
-    const pauseRevision = this.pauseRevision;
-    const accessToken = this.accessToken;
-    let active = true;
-    let result;
-    try {
-      result = await this.employeeEnrollment.redeem(
-        () => {
-          if (!active) throw new Error('Employee enrollment access has expired');
-          return accessToken;
-        },
-        this.createCommandId(),
-        invitationSecret,
-      );
-    } catch {
-      result = { status: 'transient_failure' as const };
-    } finally {
-      active = false;
-    }
-    if (generation !== this.generation || tokenRevision !== this.tokenRevision || pauseRevision !== this.pauseRevision) {
-      return { status: 'context_unavailable' };
-    }
-    if (result.status === 'authority_rejected') {
-      await this.clearRejectedSession('authority_rejected');
-      return { status: 'authority_rejected' };
-    }
-    if (result.status === 'enrollment_unavailable' || result.status === 'invalid_request') {
-      this.setState({ status: 'enrollment_only', notice: result.status });
-      return { status: result.status };
-    }
-    if (result.status === 'transient_failure') {
-      this.setState({ status: 'enrollment_only', notice: 'request_failed' });
-      return { status: 'context_unavailable' };
-    }
-    this.enrollmentIntentGeneration = null;
-    const sessionResult = await this.resolveBackendContext(accessToken, generation, tokenRevision);
-    return sessionResult.status === 'authenticated'
-      ? { status: 'enrolled' }
-      : sessionResult.status === 'authority_rejected'
-        ? { status: 'authority_rejected' }
-        : { status: 'context_unavailable' };
   }
 
   async refresh(): Promise<void> {
@@ -508,11 +438,9 @@ export class MobileSessionCoordinator implements
   private async performSignIn(
     email: string,
     password: string,
-    employeeEnrollmentIntent: boolean,
   ): Promise<SignInResult> {
     const generation = this.invalidateInMemorySession();
     this.signInGeneration = generation;
-    this.enrollmentIntentGeneration = employeeEnrollmentIntent ? generation : null;
     this.setState({ status: 'signing_in' });
     try {
       await this.enqueueStorageClear(generation);
@@ -686,11 +614,6 @@ export class MobileSessionCoordinator implements
   }
 
   private async performRefresh(generation: number): Promise<void> {
-    const pauseRevision = this.pauseRevision;
-    const enrollmentNotice = this.state.status === 'enrollment_only'
-      && this.enrollmentIntentGeneration === generation
-      ? this.state.notice
-      : undefined;
     let storedRefreshToken: string | null;
     try {
       storedRefreshToken = this.refreshToken ?? await this.refreshTokenStore.read();
@@ -759,11 +682,6 @@ export class MobileSessionCoordinator implements
       await this.persistTokens(result.tokens.refreshToken, generation, tokenRevision);
     } catch {
       await this.handleStorageFailure(generation, tokenRevision);
-      return;
-    }
-    if (enrollmentNotice !== undefined) {
-      if (pauseRevision !== this.pauseRevision) return;
-      this.setState({ status: 'enrollment_only', notice: enrollmentNotice });
       return;
     }
     await this.resolveBackendContext(result.tokens.accessToken, generation, tokenRevision);
@@ -856,7 +774,6 @@ export class MobileSessionCoordinator implements
       this.confirmedIdentity = identity;
       this.signInGeneration = null;
       this.offlineCredentialsChanged = false;
-      this.enrollmentIntentGeneration = null;
       this.offlineCaptureRestorationAllowed = true;
       this.offlineRestorationRevision += 1;
       this.contextUnavailableSource = null;
@@ -876,14 +793,6 @@ export class MobileSessionCoordinator implements
     if (result.status === 'unavailable') {
       this.publishBackendContextUnavailable();
       return { status: 'context_unavailable' };
-    }
-    if (
-      this.enrollmentIntentGeneration === generation
-      && this.providerSessionAllowed
-      && this.accessToken === accessToken
-    ) {
-      this.setState({ status: 'enrollment_only', notice: null });
-      return { status: 'enrollment_required' };
     }
     await this.clearRejectedSession('authority_rejected');
     return { status: 'authority_rejected' };
@@ -937,13 +846,9 @@ export class MobileSessionCoordinator implements
       return;
     }
     const generation = this.generation;
-    const preserveEnrollmentShell = this.state.status === 'enrollment_only'
-      && this.enrollmentIntentGeneration === generation;
     const tokenRevision = this.acceptProviderTokens(event.tokens);
     const operation = this.persistTokens(event.tokens.refreshToken, generation, tokenRevision).then(
-      () => preserveEnrollmentShell
-        ? undefined
-        : this.resolveBackendContext(event.tokens.accessToken, generation, tokenRevision),
+      () => this.resolveBackendContext(event.tokens.accessToken, generation, tokenRevision),
       () => this.handleStorageFailure(generation, tokenRevision),
     ).catch(() => undefined);
     this.providerEventFlight = operation.then(() => undefined);
@@ -997,7 +902,6 @@ export class MobileSessionCoordinator implements
     this.offlineCaptureRestorationAllowed = false;
     this.tokenRevision += 1;
     this.unauthorizedRefreshFlight = null;
-    this.enrollmentIntentGeneration = null;
     return this.generation;
   }
 
@@ -1149,7 +1053,7 @@ export class MobileSessionCoordinator implements
   }
 
   private setState(state: MobileSessionState): void {
-    if (state.status === 'unauthenticated' || state.status === 'enrollment_only') {
+    if (state.status === 'unauthenticated') {
       void this.branding?.signOut();
     }
     if (state.status === 'context_unavailable' && this.pausedOrganization) state = { ...state, organizationPaused: true };

@@ -260,7 +260,6 @@ describe('T140 confirmed baseline and RAM projection with the real queue',()=>{
     {status:'initializing'}, {status:'signing_in'}, {status:'context_unavailable'},
     {status:'recovery_required',reason:'token_persistence'},
     {status:'runtime_unavailable',reason:'runtime_start_failed'},
-    {status:'enrollment_only',notice:null},
     ...(['not_signed_in','invalid_credentials','sign_in_unavailable','rate_limited'] as const)
       .map(reason=>({status:'unauthenticated' as const,reason})),
   ] satisfies MobileSessionState[])('TL: transient session $status retains the persisted baseline',async(state)=>{

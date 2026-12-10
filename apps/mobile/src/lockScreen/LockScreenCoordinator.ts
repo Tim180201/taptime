@@ -136,7 +136,7 @@ export class LockScreenCoordinator implements LockScreenCapability, CaptureBound
         this.owner=owner;this.sessionGeneration=snapshot.generation;this.epoch++;this.readRevision=undefined;this.lastOwnState=undefined;this.native.bind(owner);
         if(['saved_locally','synchronizing'].includes(this.scan.getState().status))this.native.awaitOwnCapture();
         void this.refresh();}
-    }else if(['signed_out','unauthenticated','signing_in','enrollment_only'].includes(this.session.getState().status)){
+    }else if(['signed_out','unauthenticated','signing_in'].includes(this.session.getState().status)){
       this.owner=null;this.sessionGeneration=undefined;this.epoch++;this.readRevision=undefined;this.native.clear();this.updateUi();
     }
   }

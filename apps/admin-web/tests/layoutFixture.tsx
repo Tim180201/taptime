@@ -76,8 +76,6 @@ const readyState: Extract<AdminWebState, { readonly status: 'ready' }> = {
     nextCursor: null,
   },
   creating: false,
-  creatingEmployee: false,
-  invitation: null,
   reassignmentIntent: null,
   reassigning: false,
   locationsEnabled: false,
@@ -209,11 +207,9 @@ class FakeCapability implements AdminWebCapability {
   retrySection = async () => undefined;
   loadMore = async () => undefined;
   createCustomer = async () => undefined;
-  createEmployeeInvitation = async () => undefined;
   revokeMembership = async () => undefined;
   changeMembershipRole = async () => undefined;
   loadMoreEmployees = async () => undefined;
-  dismissInvitation = () => undefined;
   prepareReassignment = () => undefined;
   cancelReassignment = () => undefined;
   removeTag = async (nfcTagId:string,expectedAssignmentId:string):Promise<import('@taptime/mobile-work-contract').RemoveNfcTagResult> => {

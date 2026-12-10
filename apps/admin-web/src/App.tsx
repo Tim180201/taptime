@@ -78,7 +78,6 @@ export function App({
   const [password, setPassword] = useState('');
   const [recoveryLinkError, setRecoveryLinkError] = useState(initialRecoveryLinkError);
   const [route, setRoute] = useState<AdminRoute>(() => currentRoute());
-  const previousView = useRef(route.view);
   const mainHeading = useRef<HTMLHeadingElement>(null);
   const [version,setVersion]=useState<string|null>(null);
   useEffect(()=>{let current=true;void fetch('/version.txt').then(r=>r.ok?r.text():null).then(v=>{if(current&&v&&/^[a-zA-Z0-9._-]{1,80}$/.test(v.trim()))setVersion(v.trim());}).catch(()=>{});return()=>{current=false;};},[]);
@@ -98,14 +97,8 @@ export function App({
   }, []);
 
   useEffect(() => {
-    if (
-      previousView.current === 'beschaeftigte'
-      && route.view !== 'beschaeftigte'
-      && state.status === 'ready'
-    ) administration.dismissInvitation();
-    previousView.current = route.view;
     mainHeading.current?.focus();
-  }, [administration, route.view]);
+  }, [route.view]);
 
   useEffect(() => {
     if (state.status !== 'ready' || route.view !== 'lohnexport') return;
