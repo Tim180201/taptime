@@ -4,6 +4,7 @@
 
 ### Geändert
 
+- Impressum und Datenschutzerklärung nennen „Tim Bartz - Software Solutions“ als Betreiber von Taptura.
 - Impressum und Datenschutzerklärung sind auf der Website, im Portal und in der App erreichbar. Kartenlinks unterstützen auch die neuen Android-Apps.
 
 - Die automatische Prüfung der Webadressen wartet auf alle HTTPS-Zertifikate und nennt beim Startfehler die noch fehlenden Adressen.

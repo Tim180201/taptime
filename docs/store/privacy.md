@@ -6,7 +6,7 @@
 > Technische Vorlage einschließlich noch auszuliefernder Server-/App-Funktionen; keine
 > veröffentlichte Datenschutzerklärung und keine bereits eingereichten Store-Antworten.
 
-Anbieter: Tim Bartz - Software Solutions, Einzelunternehmen (D-116), Hauptstraße 94, 56727 Mayen-Kürrenberg, kontakt@taptura.de.
+Anbieter: Tim Bartz - Software Solutions, Einzelunternehmen (D-116), Hauptstraße 94, 56727 Mayen-Kürrenberg.
 Der PO verantwortet die Store-Antworten und gleicht vor Einreichung den eingereichten Build,
 die Verträge, Anbieter-Einstellungen und die öffentliche Datenschutz-/Löschkontaktseite ab.
 

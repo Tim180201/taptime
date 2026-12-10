@@ -68,7 +68,7 @@ Stand: Dezember 2026
 
 ## 1. Wer verantwortlich ist
 
-Tim Bartz
+Tim Bartz - Software Solutions
 Hauptstraße 94, 56727 Mayen-Kürrenberg
 E-Mail: kontakt@taptura.de · Telefon: +49 151 56875983
 
