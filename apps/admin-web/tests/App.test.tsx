@@ -63,6 +63,68 @@ const reviewItem = {
 };
 type ReadyStateForTest = Extract<AdminWebState, { readonly status: 'ready' }>;
 
+const earlierCaseHint = 'Erst den älteren Fall dieser Person entscheiden. Er steht weiter oben.';
+const decisionLabels = ['Ende nachtragen', 'Zeit ändern', 'So lassen'];
+
+it.each(['offline_v2', 'server_legacy'] as const)('unlocks the next %s case when the first decision is confirmed', async source => {
+  window.history.replaceState(null, '', '/pruefungen');
+  const first = { ...reviewItem, source };
+  const second = { ...first, reviewItemId: 'second', occurredAt: '2026-07-19T08:00:00.000Z' };
+  const otherPerson = { ...first, reviewItemId: 'other-person', employeeMembershipId: 'other-member' };
+  const otherSource = { ...first, reviewItemId: 'other-source', source: source === 'offline_v2' ? 'server_legacy' as const : 'offline_v2' as const };
+  const initial = { ...readyState, reviewItems: [first, otherPerson, otherSource, second] };
+  const capability = new FakeCapability(initial);
+  capability.prepareAdjudication.mockImplementation((id, resolution, _record, startedAt, stoppedAt, reason) => {
+    expect(id).toBe(first.reviewItemId);
+    capability.emit({ ...initial, adjudicationIntent: { commandId: 'decision', reviewItem: first, resolution, timeRecord: null, startedAt, stoppedAt, reason } });
+  });
+  capability.confirmAdjudication.mockImplementation(async () => {
+    capability.emit({ ...initial, reviewItems: [otherPerson, otherSource, second] });
+  });
+  await render(<App administration={capability}/>);
+  const rows = within(screen.getByRole('region', { name: 'Ungeklärte Erfassungen' })).getAllByRole('listitem');
+  const [firstRow, otherPersonRow, otherSourceRow, secondRow] = rows.map(row => within(row));
+  for (const name of decisionLabels) {
+    expect(firstRow.getByRole('button', { name })).toBeEnabled();
+    expect(otherPersonRow.getByRole('button', { name })).toBeEnabled();
+    expect(otherSourceRow.getByRole('button', { name })).toBeEnabled();
+    expect(secondRow.getByRole('button', { name })).toBeDisabled();
+  }
+  expect(secondRow.getByText(earlierCaseHint)).toBeVisible();
+  await userEvent.click(firstRow.getByRole('button', { name: 'So lassen' }));
+  await userEvent.type(firstRow.getByLabelText('Begründung'), 'Geprüft');
+  await userEvent.click(firstRow.getByRole('button', { name: 'Änderung prüfen' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Abschluss bestätigen' }));
+  expect(capability.confirmAdjudication).toHaveBeenCalledOnce();
+  expect(rows[0]).not.toBeInTheDocument();
+  expect(screen.queryByText(earlierCaseHint)).toBeNull();
+  for (const name of decisionLabels) expect(secondRow.getByRole('button', { name })).toBeEnabled();
+});
+
+it('closes the decision form if a refresh reveals an earlier case', async () => {
+  window.history.replaceState(null, '', '/pruefungen');
+  const capability = new FakeCapability(readyState);
+  await render(<App administration={capability}/>);
+  await userEvent.click(screen.getByRole('button', { name: 'So lassen' }));
+  expect(screen.getByLabelText('Begründung')).toBeVisible();
+  act(() => capability.emit({ ...readyState, reviewItems: [{ ...reviewItem, reviewItemId: 'earlier' }, reviewItem] }));
+  expect(screen.getByText(earlierCaseHint)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Änderung prüfen' })).toBeNull();
+});
+
+it.each(['offline_skip', 'restore_recovery'] as const)('keeps multiple %s cases independently actionable', async source => {
+  window.history.replaceState(null, '', '/pruefungen');
+  const recovery = source === 'restore_recovery' ? {
+    state: 'open' as const, closedAt: null, closureReason: null, localState: 'confirmed' as const,
+    deviceId: 'b'.repeat(64), evidenceDigest: 'a'.repeat(64), serverContext: null,
+  } : null;
+  const first = { ...reviewItem, source, recovery };
+  await render(<App administration={new FakeCapability({ ...readyState, reviewItems: [first, { ...first, reviewItemId: 'second' }] })}/>);
+  const rows = within(screen.getByRole('region', { name: 'Ungeklärte Erfassungen' })).getAllByRole('listitem');
+  for (const row of rows) expect(within(row).getByRole('button', { name: recovery ? 'Keine Änderung' : 'So lassen' })).toBeEnabled();
+  expect(screen.queryByText(earlierCaseHint)).toBeNull();
+});
+
 it.each(['offline_v2','server_legacy'] as const)('T097: %s break can only be closed with a required note',async source=>{
   window.history.replaceState(null,'','/pruefungen');
   const pause={...reviewItem,source,targetType:'break' as const,targetDisplayName:'Pause'};

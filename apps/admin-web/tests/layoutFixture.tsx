@@ -310,6 +310,9 @@ if(variant.startsWith('t055c')) {
   ready={...ready,reviewItemsNextCursor:variant==='t055c-closed-page'?'next-page':null,reviewItems:variant.startsWith('t055c-closed')?[{...item,recovery:{...item.recovery,state:'completeness_unconfirmed',closedAt:'2026-07-21T14:00:00.000Z',closureReason:'Mit der Person geklärt; ein weiteres Gerät ist nicht erreichbar.'}}]:[item]};
 }
 if (variant==='review-location') ready={...ready,reviewItems:[{...reviewItem,reviewReason:'work_location_unavailable',predecessorBlocked:false}]};
+if (variant === 'ordered-reviews') ready = { ...ready, reviewItems: [
+  reviewItem, { ...reviewItem, reviewItemId: '90000000-0000-4000-8000-000000000002', deviceSequence: 8 },
+] };
 if (variant==='customers-employee' || variant==='quota-employee') ready={...ready,role:'employee',availableSections:['own_time','manual_capture']};
 if (variant==='customers-manager' || variant==='quota-manager') ready={...ready,role:'standortleitung',availableSections:['employees','own_time','manual_capture','review_items']};
 if (['employee-calendar','employee-backfill','employee-comment','employee-void'].includes(variant)) ready = { ...ready, role: 'employee', availableSections: ['own_time','manual_capture'] };

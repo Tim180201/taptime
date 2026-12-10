@@ -1075,6 +1075,23 @@ describe('AdminWebCoordinator', () => {
     expect(coordinator.getState()).toMatchObject({adjudicationIntent:{resolution:'no_time_record_change'}});
   });
 
+  it.each([
+    ['offline_v2', 'conflict', 'Ein älterer Fall dieser Person muss zuerst entschieden werden. Laden Sie „Zeiten prüfen“ neu.'],
+    ['server_legacy', 'conflict', 'Ein älterer Fall dieser Person muss zuerst entschieden werden. Laden Sie „Zeiten prüfen“ neu.'],
+    ['offline_skip', 'conflict', 'Der Prüffall wurde inzwischen geändert; Ihre Entscheidung wurde nicht gespeichert. Prüfen Sie die neu geladenen Daten und versuchen Sie es erneut.'],
+    ['offline_v2', 'command_id_conflict', 'Die Entscheidung wurde nicht gespeichert, weil dieser Speichervorgang bereits verwendet wurde. Laden Sie „Zeiten prüfen“ neu und versuchen Sie es erneut.'],
+  ] as const)('explains HTTP 409 for %s with code %s after reloading the visible cases', async (source, code, text) => {
+    const { api, coordinator } = setup();
+    api.reviewItems.mockResolvedValue({ status: 'succeeded', value: { items: [{ ...reviewItem, source }], nextCursor: null } });
+    const client = new AdminWebApiClient(async () => Response.json({ error: { code } }, { status: 409 }));
+    api.adjudicateReviewItem.mockImplementation(client.adjudicateReviewItem.bind(client));
+    await coordinator.signIn('administrator@example.test', 'secret');
+    coordinator.prepareAdjudication(reviewItem.reviewItemId, 'no_time_record_change', null, null, null, 'Geprüft');
+    await coordinator.confirmAdjudication();
+    expect(api.reviewItems).toHaveBeenCalledTimes(2);
+    expect(coordinator.getState()).toMatchObject({ adjudicationIntent: null, notice: { kind: 'error', text } });
+  });
+
   it('requires an explicit review decision and submits its exact selected evidence', async () => {
     const { api, coordinator } = setup();
     api.reviewItems.mockResolvedValue({

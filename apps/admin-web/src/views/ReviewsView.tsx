@@ -1,6 +1,7 @@
 import type {WorkMode} from '@taptime/core';
 import {WorkModeField,workModeLabel} from '../WorkModeField';
 import { useReviewDays } from '../reviewDays';
+import { reviewsWithEarlierCase } from '../reviewOrder';
 import { useArchiveStatus } from '../archiveStatus';
 import {MissingNameNotice, MissingNameLink} from './MissingName';
 import type {AdminRoute} from '../navigation';
@@ -46,13 +47,15 @@ export default function ReviewsView({state,administration,navigate}: {readonly s
     lastIntent.current=null;
   },[state.adjudicationIntent,state.sections.reviewItems.status,state.reviewItems]);
   if (!isTimeReviewRole(state.role)) return null;
+  const blockedCases = reviewsWithEarlierCase(state.reviewItems);
   return <><PageHeader organization={state.projection.organization.name} title="Zeiten prüfen"
     subtitle={`${openCount===0&&state.reviewItemsNextCursor?'Weitere Fälle vorhanden':`${state.reviewItemsNextCursor?'Mindestens ':''}${openCount} ${openCount===1?'offener Fall':'offene Fälle'}`}${state.reviewItems.length>openCount?` · ${state.reviewItems.length-openCount} mit unbestätigter Vollständigkeit`:''}`}
     onRefresh={()=>void administration.refresh()}/><section ref={focusFallback} tabIndex={-1} aria-label="Ungeklärte Erfassungen"><SectionBoundary state={state.sections.reviewItems} retryButtonRef={retry} onRetry={()=>void administration.retrySection('reviewItems')}>
       {state.reviewItems.some(item => !item.employeeDisplayName.trim()) ? <MissingNameNotice /> : null}
       {archive.notice}
       <ul className="review-list">{state.reviewItems.map(item=><ReviewDecisionRow key={item.reviewItemId}
-        archive={archive} navigate={navigate} item={item} state={state} administration={administration} open={selectedCase===item.reviewItemId}
+        hasEarlierCase={blockedCases.has(item.reviewItemId)}
+        archive={archive} navigate={navigate} item={item} state={state} administration={administration} selected={selectedCase===item.reviewItemId}
         setOpen={open=>setSelectedCase(open?item.reviewItemId:null)} day={days.day(item)}
         retryDay={()=>days.retry(item.reviewItemId)}/>)}</ul>
       {state.reviewItems.length === 0 && state.reviewItemsNextCursor === null ? <p className="empty">Keine ungeklärten Erfassungen.</p> : null}
@@ -60,9 +63,11 @@ export default function ReviewsView({state,administration,navigate}: {readonly s
   </SectionBoundary></section>{administration.loadSelfTimeChanges &&
     <SelfTimeChanges key={[state.projection.organization.id,state.membershipId,state.role,state.selectedLocation?.id,state.sections.reviewItems.status].join('/')} administration={administration}/>}</>;
 }
-function ReviewDecisionRow({archive,item,state,administration,day,open,setOpen,retryDay,navigate}: {readonly archive:ReturnType<typeof useArchiveStatus>;readonly navigate?:(route:AdminRoute)=>void;readonly item:SafeReviewItem;readonly state:ReadyState;readonly administration:AdminWebCapability;
-  readonly day:ReadyState['reviewDay'];readonly open:boolean;readonly setOpen:(open:boolean)=>void;readonly retryDay:()=>void}) {
+function ReviewDecisionRow({archive,item,state,administration,day,selected,setOpen,retryDay,navigate,hasEarlierCase}: {readonly archive:ReturnType<typeof useArchiveStatus>;readonly navigate?:(route:AdminRoute)=>void;readonly item:SafeReviewItem;readonly state:ReadyState;readonly administration:AdminWebCapability;readonly hasEarlierCase:boolean;
+  readonly day:ReadyState['reviewDay'];readonly selected:boolean;readonly setOpen:(open:boolean)=>void;readonly retryDay:()=>void}) {
   const recovery=item.recovery;
+  const open = selected && !hasEarlierCase;
+  const decisionsDisabled = hasEarlierCase || state.timeReviewBusy || state.adjudicationIntent !== null;
   const [workMode,setWorkMode]=useState<WorkMode|''>('');
   const closed=recovery?.state==='completeness_unconfirmed';
   const noteOnly=item.source!=='restore_recovery' && (item.source==='offline_skip' || item.targetType==='break');
@@ -124,11 +129,12 @@ function ReviewDecisionRow({archive,item,state,administration,day,open,setOpen,r
     </section>}
     {item.source==='offline_skip' ? <p className="supporting">Fehlende Zeit über „Zeit hinzufügen“ bei der Person ergänzen, danach diesen Fall mit Notiz schließen.</p> : null}
   </div>{closed ? null : <div className="entity-actions">
-    {!canCreate ? null : <button className={open&&resolution==='create_recovered_time_record'?'primary-action':'secondary'} aria-pressed={open&&resolution==='create_recovered_time_record'} disabled={state.timeReviewBusy || state.adjudicationIntent !== null} onClick={event=>choose(event,'create_recovered_time_record')}>{recovery?'Zeit nachtragen':'Ende nachtragen'}</button>}
-    {noteOnly ? null : <button className={open&&resolution==='adjust_existing_time_record'?'primary-action':'secondary'} aria-pressed={open&&resolution==='adjust_existing_time_record'} disabled={state.timeReviewBusy || state.adjudicationIntent !== null} onClick={event=>choose(event,'adjust_existing_time_record')}>Zeit ändern</button>}
-    <button className={open&&resolution==='no_time_record_change'?'primary-action':'secondary'} aria-pressed={open&&resolution==='no_time_record_change'} disabled={state.timeReviewBusy || state.adjudicationIntent !== null} onClick={event=>choose(event,'no_time_record_change')}>{recovery?'Keine Änderung':'So lassen'}</button>
-    {recovery ? <button className="secondary" aria-pressed={open&&resolution==='completeness_unconfirmed'} disabled={state.timeReviewBusy || state.adjudicationIntent !== null} onClick={event=>choose(event,'completeness_unconfirmed')}>Vollständigkeit unbestätigt</button> : null}
+    {!canCreate ? null : <button className={open&&resolution==='create_recovered_time_record'?'primary-action':'secondary'} aria-pressed={open&&resolution==='create_recovered_time_record'} disabled={decisionsDisabled} onClick={event=>choose(event,'create_recovered_time_record')}>{recovery?'Zeit nachtragen':'Ende nachtragen'}</button>}
+    {noteOnly ? null : <button className={open&&resolution==='adjust_existing_time_record'?'primary-action':'secondary'} aria-pressed={open&&resolution==='adjust_existing_time_record'} disabled={decisionsDisabled} onClick={event=>choose(event,'adjust_existing_time_record')}>Zeit ändern</button>}
+    <button className={open&&resolution==='no_time_record_change'?'primary-action':'secondary'} aria-pressed={open&&resolution==='no_time_record_change'} disabled={decisionsDisabled} onClick={event=>choose(event,'no_time_record_change')}>{recovery?'Keine Änderung':'So lassen'}</button>
+    {recovery ? <button className="secondary" aria-pressed={open&&resolution==='completeness_unconfirmed'} disabled={decisionsDisabled} onClick={event=>choose(event,'completeness_unconfirmed')}>Vollständigkeit unbestätigt</button> : null}
   </div>}</div>
+  {hasEarlierCase && <p className="supporting">Erst den älteren Fall dieser Person entscheiden. Er steht weiter oben.</p>}
   {open && !closed ? <div className="row-decision">
     <p className="supporting">{resolutionLabel(resolution)}. Bitte begründen Sie Ihre Entscheidung.</p>
     {resolution==='completeness_unconfirmed' ? <p>Sie klären diesen Fall, ohne Arbeitszeiten zu ändern. Weitere Geräte der Person können noch Erfassungen haben.</p> : null}
