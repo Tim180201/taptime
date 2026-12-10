@@ -1,9 +1,10 @@
-# TapTim.e — Bekannte Kleinigkeiten (P2/P3, offen)
+# Taptura — Bekannte Kleinigkeiten (P2/P3, offen)
 
 Hierher gehören die nicht blockierenden Befunde aus Reviews und Tests (AGENTS 5): je Befund eine Zeile, Herkunft in
 Klammern, Einzelheiten in Git. Erledigte Zeilen werden entfernt, nicht durchgestrichen. Keine Seitengrenze, aber nichts
 als diese Liste. Einordnung in die Analyse-Pakete mit B16. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
 
+- **T-157g, TL 10.12. (P3):** Der Testname zu DS-4 steht in `acceptance.yml` und in `runtimeConfiguration.test.ts` noch mit dem alten Produktnamen. Beim nächsten Abgleich von `acceptance.yml` (PO) beide zusammen auf „Taptura“ ändern und die Ausnahme im Wächter `scripts/productName.test.mjs` streichen. Ebenso kosmetisch: Das Hetzner-Projekt heißt noch „Taptime“; benennt der PO es um, `infrastructure/DEPLOY.md` und `infrastructure/RESTORE.md` anpassen.
 - **T-164, Review Development (P2):** `siteBlocks` erkennt Caddy-Adresslisten über mehrere Zeilen nicht; der Browser-Test der Pflichtseiten erwartet fest genau einen Telefonlink. Vor der nächsten Änderung an Caddyfile oder Impressum beachten.
 - **T-164, Development (P3):** Wortlaut der Datenschutzerklärung: Abschnitt 3 „Ohne sie kann die Seite nicht ausgeliefert werden“ gilt nicht für die Angaben des Browsers; Abschnitt 8 „Bei jeder Verbindung“ gilt nur für die Produkt-API, nicht für die Anmeldung. Bei der nächsten Überarbeitung präzisieren, Text und Seite zusammen.
 - **T-164, TL-Review (P3):** Verwaister Kommentar in `scripts/browser/layout.test.mjs` nach dem Verschieben von `shard.assertNotEmpty()`.

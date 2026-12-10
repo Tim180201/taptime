@@ -1,61 +1,9 @@
 # Aktuelle Aufgabe
 
-> **Stand 10.12.2026:** Produktion läuft seit dem 09.12. auf `c2763f8`; auf `main` liegt zusätzlich T-167 (`72c11f0`,
-> Betreibername auf den Pflichtseiten). Diese Datei enthält T-168 und T-169, je ein eigener Chat und ein eigener PR,
-> nacheinander im selben Arbeitsordner: zuerst T-168. Der Brief für T-165 folgt; T-166 wartet auf C-015 und C-016.
-
-## T-168 · Einrichten und Prüfen einer Karte stempeln nie (Android)
-
-**Für:** Development (Astra, Extra High) · **Risiko:** hoch. Erfassungsweg, natives Android-Modul, Prüffälle. Unabhängiges
-Review und zweite Abnahme nach AGENTS · **Zeitbox:** eine Sitzung. Reißt sie oder liegt die Ursache woanders als unten
-vermutet: melden, bevor umgebaut wird.
-
-**Befund (PO, 10.12.2026, Test-Betrieb):** Android-App im Einsatz aus `5ba70b8`, alte Karten (NTAG21x) und neue
-(NTAG 424 DNA) verhalten sich gleich.
-
-1. „Karte prüfen“ in der App startet eine Zeit für die prüfende Person.
-2. „Karte einrichten“ erzeugt sofort einen Prüffall mit `historical_configuration_not_valid` für die einrichtende Person,
-   mit dem Zeitpunkt des Einrichtens, auch wenn die Karte sofort entfernt wird. Ein danach bewusst gestempeltes
-   Ereignis wird `predecessor_requires_review`. Die Uhr des Handys wich nur 1,1 s ab.
-
-**Vermutung des TL (belegen, nicht ungeprüft übernehmen):** Android liefert die Karte zusätzlich als Intent an
-`modules/taptime-nfc-ingress` (`activity_delivery_intent`, Filter aus `plugins/withNfcTagDispatch.js`), während die
-Verwaltung sie über den Leser liest. `ExclusiveNfcCaptureArbiter.scan()` verbraucht den Ingress-Eintrag nur für den
-Eigentümer `lifecycle`; für `administration` bleibt er liegen, und der Lebenszyklus verarbeitet ihn danach wie
-„Stempeln ohne Antippen“. Beim Einrichten liegt dieser Zeitpunkt vor dem Beginn der neuen Zuordnung, deshalb meldet
-`OfflineLifecycleIngestionCoordinator.ts` (um Zeile 1046) `historical_configuration_not_valid`.
-
-### Umfang
-
-1. **Ursache belegen**, mit Datei:Zeile, und mit Tests, die vor der Änderung rot sind: Einrichten und Prüfen, während ein
-   Ingress-Eintrag derselben Karte eintrifft (vor, während und kurz nach dem Lesen der Verwaltung).
-2. **Beheben in der App:** Ein Kartenvorgang der Verwaltung (Einrichten, Prüfen und jeder andere Lese- oder Schreibvorgang
-   der Verwaltung) besitzt die Karte allein. Ingress-Einträge, die während des Vorgangs oder kurz danach für dieselbe Karte
-   eintreffen, werden verworfen und werden nie zu einer Erfassung. Das Fenster danach begründest du im Bericht.
-   Normales Stempeln, auch ohne Antippen und bei geschlossener App, bleibt unverändert.
-3. **Keine Serveränderung**, es sei denn, die Ursache verlangt sie. Dann zuerst melden.
-4. **iPhone:** Prüfen, ob es dort einen vergleichbaren Weg gibt, auf dem Einrichten oder Prüfen eine Erfassung auslöst.
-   Nur berichten.
-5. **Tests:** Die neuen Tests sind nach der Änderung grün, die bestehenden Tests zu Ingress, „ohne Antippen“ und Einrichten
-   bleiben grün. Die mobile Testsuite ist vollständig grün.
-6. **DEPLOY.md**, Abschnitt Geräteprüfung: drei Schritte für den PO am Android. Karte einrichten ergibt keinen Prüffall
-   und keine Zeit. Karte prüfen ergibt keine Zeit. Stempeln bei geschlossener App startet und beendet eine Zeit.
-7. **CHANGELOG.md:** ein Eintrag.
-
-### Nicht-Ziele
-
-Keine Änderung an Prüfregeln, Leases oder Prüffällen auf dem Server. Keine neue Abhängigkeit, nichts installieren, keine
-Image-Pulls, kein manueller Workflow-Start. `logcat` und `adb` nur nach Freigabe des PO. Nicht mergen, nicht deployen.
-
-### Abnahme
-
-Bericht mit: Ursache mit Datei:Zeile (bestätigt oder widerlegt, dann die echte), Tests rot vorher und grün nachher mit
-Namen, Diff-Statistik, Befund zum iPhone, Head-SHA, PR-Nummer, CI-Lauf mit Ergebnis. Die Geräteprüfung am Handy macht
-der PO nach dem App-Build.
-
-### Git
-
-Eigener Branch `task/t168`, Pull Request gegen `main`.
+> **Stand 10.12.2026:** Produktion läuft seit dem 09.12. auf `c2763f8`; auf `main` liegen zusätzlich T-167 (`72c11f0`,
+> Betreibername auf den Pflichtseiten) und T-168 (`c256132`, Karten-Verwaltung stempelt nie). Diese Datei enthält T-169
+> (läuft) und T-157g, je ein eigener Chat und ein eigener PR, nacheinander im selben Arbeitsordner: T-157g erst nach
+> dem Merge von T-169. Der Brief für T-165 folgt; T-166 wartet auf C-015 und C-016.
 
 ## T-169 · Prüffälle derselben Person der Reihe nach (Portal)
 
@@ -87,3 +35,83 @@ nicht schließen.
 
 Keine Serveränderung, keine neue Abhängigkeit, nichts installieren, keine Image-Pulls, kein manueller Workflow-Start.
 Eigener Branch `task/t169`, Pull Request gegen `main`, nicht mergen. Bericht: Head-SHA, PR-Nummer, CI-Lauf, Testzahlen.
+
+## T-157g · Alter Produktname raus
+
+**Für:** Development (Astra, Extra High) · **Risiko:** niedrig. Nur Texte; Bezeichner, Pfade, Schema, Header und
+Dateinamen bleiben · **Zeitbox:** eine Sitzung. Start erst nach dem Merge von T-169.
+
+**Auftrag (PO, 10.12.2026):** Wo der alte Produktname „TapTim.e“ als Name steht, steht künftig „Taptura“:
+Dokumente, READMEs, Paketbeschreibungen, Kommentare, Fehlermeldungen, systemd-Beschreibungen, der Titel der
+Betriebsmeldungen und Testdaten. Der technische Name `taptime` bleibt (D-180 (2)): Ordner, Dateinamen, Pakete
+`@taptime/…`, Bezeichner wie `TapTimeNfcIngress` oder `normalizeTapTimeNameV1`, Variablen `TAPTIME_*`, Header
+`X-TapTime-…`, Medientypen `application/vnd.taptime.…`, Schema und Rollen `taptime_*`, Server-Pfade, Images und
+Repository. Teil der Inventur (T-157, D-180), auf Wunsch des PO vorgezogen.
+
+**Bestand (gezählt vom TL auf `c256132`):** „TapTim.e“ 245-mal in 97 Dateien. „TapTime“ als eigenes Wort (nicht Teil
+eines Bezeichners oder Headers) zwölfmal: zehn angewendete Migrationen, ein Test dazu, eine Meldung in
+`taptime-restore-verify`. Kopfzeilen und Einträge in `ADO/STATUS.md`, `ADO/PLAN.md`, `ADO/DECISIONS.md` und
+`ADO/BEKANNTE_KLEINIGKEITEN.md` hat der TL schon auf `main` geändert.
+
+### Umfang
+
+1. Ersetze „TapTim.e“ durch „Taptura“ in allen Dateien des Repositorys, außer den Ausnahmen in Punkt 3. Rein
+   mechanisch: Jede geänderte Zeile unterscheidet sich von der alten nur durch diese Ersetzung. Kein Umformulieren,
+   kein Aufräumen nebenbei. Das gilt auch für Testdaten (Organisationsnamen wie „TapTim.e GmbH“ werden „Taptura GmbH“).
+2. Dazu drei einzelne Stellen:
+   - `infrastructure/backup/taptime-restore-verify`: „RLS check found no TapTime application table.“ wird
+     „RLS check found no Taptura application table.“
+   - `infrastructure/MONITORING.md`: die Testnachricht `-d 'Taptime Test'` wird `-d 'Taptura Test'`.
+   - `apps/admin-web/tests/T109DeliverySources.test.ts`: In `diagnosticOnly` wird die alte Schreibweise zu „Taptura“,
+     passend zu den Abbruchgründen in `AdminWebApiClient.ts` und `AuthenticatedHttpRequestExecutor.ts`. `literalBrand`
+     und die Prüfung der Store-Vorlagen bleiben, wie sie sind.
+3. Ausnahmen, sie bleiben wörtlich:
+   - Angewendete Migrationen in `apps/backend-schema/migrations/` (D-180 (5)) und der Test, der deren Meldung erwartet
+     (`apps/backend-identity/tests/B4IdentityResolution.test.ts`, „TapTime roles must not be SUPERUSER“).
+   - Die zwei festen Prüfwerte zum Bootstrap-Digest: die Eingabe `'TapTim.e GmbH'` direkt vor `'937b69e1…'` in
+     `apps/backend-bootstrap/tests/C3BNameAndCoordinator.test.ts` und
+     `packages/administration-contract/tests/AdministrationContract.test.ts`. Ein fester Prüfwert wird nie neu
+     berechnet. Die übrigen Testdaten in beiden Dateien werden ersetzt.
+   - Der Testtitel „rejects an unsafe TapTim.e API base URL %s“ in `apps/mobile/tests/runtime/runtimeConfiguration.test.ts`:
+     `acceptance.yml` (DS-4) nennt ihn wörtlich, und `acceptance.yml` gehört dem PO. Beide ändern sich später zusammen
+     (BEKANNTE).
+   - `acceptance.yml`, `ADO/TASK.md` und die vier vom TL geänderten Dateien unter `ADO/` (siehe oben): nicht anfassen.
+   - Namen außerhalb des Repositorys, so wie sie dort heißen: Hetzner-Projekt *Taptime*, Einträge im Passwortmanager
+     (`infrastructure/DEPLOY.md`, `infrastructure/RESTORE.md`, `ADO/04_Operations/Betriebsfakten.md`).
+   - Alles Technische, auch wenn es „TapTime“ oder „Taptime“ enthält: `TapTime…`-Bezeichner, `withTaptimeLiveActivity`,
+     `TaptimeMark`, `X-TapTime-…`.
+   Bist du bei einer Stelle unsicher: nicht ändern und im Bericht nennen.
+4. Wächter: neuer Test `scripts/productName.test.mjs` (`node:test`, keine neue Abhängigkeit) und ein eigener Schritt
+   dafür in `.github/workflows/ci.yml` im Job „Typecheck, test, and build“ (neben „Verify CI workspace build
+   dependencies“). Der Test liest alle Dateien aus `git ls-files`, überspringt Binärdateien und sucht (a) die alte
+   Schreibweise mit Punkt und (b) „TapTime“ als eigenes Wort (davor und danach weder Buchstabe noch Ziffer, `_` oder
+   `-`). Erlaubt sind genau die Ausnahmen aus Punkt 3, je Datei mit fester Anzahl: zu (a) je einmal `ADO/DECISIONS.md`
+   (D-180 nennt die alte Schreibweise), `acceptance.yml`, `runtimeConfiguration.test.ts`,
+   `C3BNameAndCoordinator.test.ts` und `AdministrationContract.test.ts`; zu (b) je einmal die zehn Migrationen 004, 006
+   bis 012, 016 und 023 sowie `B4IdentityResolution.test.ts`. `ADO/TASK.md` ist ganz ausgenommen, Briefe zitieren den
+   alten Namen. Der Test enthält die alten Schreibweisen selbst nicht wörtlich (Muster aus Teilen zusammensetzen). Bei
+   einem Fund nennt er Datei, Zeile und Text. Belege, dass er rot wird, wenn du eine Fundstelle zurücksetzt.
+5. Betrieb: Die geänderten Betriebsdateien (systemd-Beschreibungen, Titel in den Monitor-Skripten,
+   `taptime-restore-verify`) liefert der Deploy als Betriebsdateien aus. Nenne im Bericht jede geänderte Betriebsdatei
+   und was der Deploy deswegen tut (Dienst oder Timer neu starten oder nicht, Quelle `infrastructure/deploy`).
+   Konsolenarbeit darf nicht nötig sein; wäre sie es, stoppe und melde dich. App-Teile (Podspecs, Meldungen der
+   Module und Plugins) wirken erst mit dem nächsten App-Build, ohne Änderung im Verhalten.
+6. `CHANGELOG.md`: ein Eintrag, ohne den alten Namen wörtlich, etwa: „Dokumente, Meldungen und Kommentare nennen
+   das Produkt einheitlich Taptura.“
+
+### Beweis (D-180 (7), für diese Aufgabe angepasst)
+
+- Probe des TL auf `c256132` mit den Ausnahmen oben: genau 94 Dateien und 236 Zeilen reine Ersetzung, dazu der neue
+  Test, `ci.yml` und `CHANGELOG.md`. Neue Fundstellen aus T-169 kommen dazu; nenne sie. Weicht deine Zahl sonst ab,
+  begründe es je Datei.
+- Im Bericht: `git diff --stat main...HEAD | tail -1`, die Liste aller verbleibenden Fundstellen, die Zahl der Tests
+  vorher und nachher (gleich, plus der neue Wächter) und die Liste der Testtitel, die sich nur durch den Namen ändern.
+- Typecheck und alle Tests der Workspaces lokal, dazu die Betriebs- und Monitor-Tests, die lokal laufen; CI grün.
+
+### Nicht-Ziele und Git
+
+Keine Umbenennung von Dateien, Ordnern, Paketen, Bezeichnern, Variablen, Headern, Schema, Rollen, Images oder des
+Repositorys. Keine Änderung im Verhalten. Keine neue Abhängigkeit, nichts installieren, keine Image-Pulls, kein
+manueller Workflow-Start. `acceptance.yml`, `.dossier/` und `Claude outputs/` nicht anfassen. Commit-Nachrichten auf
+Englisch. Eigener Branch `task/t157g`, Pull Request gegen `main`, nicht mergen. Bericht: Head-SHA, PR-Nummer, CI-Lauf,
+Testzahlen und die Belege aus „Beweis“.

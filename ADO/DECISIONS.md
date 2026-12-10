@@ -1,4 +1,4 @@
-# TapTim.e — Entscheidungen
+# Taptura — Entscheidungen
 
 Append-only. Ein Eintrag pro echter Entscheidung, maximal zehn Zeilen.
 Kein Verlauf, keine Korrektur-Abschnitte — bei Änderung wird ein neuer Eintrag ergänzt,
@@ -122,7 +122,7 @@ bauen. Sie beruhte auf der falschen Annahme, kein Zielkunde brauche sie.
 
 ---
 
-## D-009 · TapTim.e bleibt generisch · 22.08.2026 · Tim
+## D-009 · Taptura bleibt generisch · 22.08.2026 · Tim
 
 **Entscheidung:** Es wird nicht für einen konkreten Kunden oder eine Branche gebaut. Jede
 Anforderung wird auf einen allgemeinen Begriff abgebildet, den das Modell bereits kennt.
@@ -472,7 +472,7 @@ Zugang zu einem echten Betrieb mit echtem Personal — nicht der Beweis, dass je
 | **Trockenlauf** | Der Inhaber klickt sich durch, erfundene Schüler, erfundene Lehrkräfte | keine — startet sofort |
 | **Echtbetrieb** | Echte Beschäftigte stempeln echte Zeiten | UG eingetragen **und** AVV unterschrieben |
 
-**Warum:** Mit der ersten echten Arbeitszeit einer fremden Beschäftigten wird TapTim.e
+**Warum:** Mit der ersten echten Arbeitszeit einer fremden Beschäftigten wird Taptura
 Auftragsverarbeiter nach Art. 28 DSGVO. Ohne Firma haftet der Product Owner dafür mit seinem
 Privatvermögen.
 
@@ -943,7 +943,7 @@ Decision." ist auf Android heute nicht erfuellt.
 
 ## D-043 · Befund: Ein Test hat den Fehler beglaubigt
 
-15.09. — Bei geschlossener App startete ein Tag TapTim.e, erzeugte aber keinen Stempel: die
+15.09. — Bei geschlossener App startete ein Tag Taptura, erzeugte aber keinen Stempel: die
 Erfassung entsteht vor der Laufzeitinitialisierung und wird von der danach gesetzten
 Authority-Grenze als zu alt verworfen (TapTimeNfcIngressModule.kt:23,
 OfflineCaptureCoordinator.ts:243, DefaultProductMobileRuntime.ts:187).

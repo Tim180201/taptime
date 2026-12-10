@@ -1,4 +1,4 @@
-# TapTim.e — Status
+# Taptura — Status
 
 **Stand 10.12.2026.** Höchstens eine Seite, überschreiben statt anhängen (AGENTS 6). Frühere Fassung mit allen
 Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
@@ -16,10 +16,10 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
   bestanden. Prüf-Builds aus `2ffcd34`: iPhone-Build 16 liegt in TestFlight (06.12.), das Ergebnis für Android ist offen
   (lokales Schema 11: keine ältere App darüber installieren). Die Builds für den Pilot entstehen nach dem Deploy von
   T-165.
-- **Aufgabe:** T-167 auf `main` (`72c11f0`, #24), nicht ausgeliefert. Als Nächstes T-168, T-169 und T-165 (Codex,
-  je ein PR), dann Deploy und App-Builds. T-166 wartet auf C-015 und C-016 im Agenten-System. T-150 bis T-152 und
-  T-123b warten auf frogs.
-- **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #24. Ein CI-Lauf
+- **Aufgabe:** T-167 und T-168 auf `main` (`72c11f0`, #24; `c256132`, #25), nicht ausgeliefert. In Arbeit T-169,
+  danach T-157g (alter Produktname, Wunsch PO) und T-165 (Codex, je ein PR), dann Deploy und App-Builds. T-166
+  wartet auf C-015 und C-016 im Agenten-System. T-150 bis T-152 und T-123b warten auf frogs.
+- **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #25. Ein CI-Lauf
   verbraucht 49 Minuten Kontingent und läuft fest auf `ubuntu-24.04`, wie der Server (Ubuntu 26.04: T-153). Der TL
   prüft nach Risiko und baut die CI nur vor einem Deploy ganz nach (D-171). Schutz von `main`: T-155.
 - **frogs:** Der Pilot ist zugesagt (CEO, Ende November). Wünsche: nur zugeordnete Schüler, Gruppenstunden, online und
@@ -28,7 +28,7 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Weg zum Pilot
 
-Geräteabnahme der Prüf-Builds → T-168, T-169 und T-165, Deploy → App-Builds und Mindest-Builds
+Geräteabnahme der Prüf-Builds → T-169, T-157g und T-165, Deploy → App-Builds und Mindest-Builds
 (DEPLOY.md); daneben die Inventur (T-157) und die Website (T-161) → T-150 (strenge Zuordnung) → T-151 (Gruppenstunden,
 Entwurf zuerst) → T-152 (Monatsabschluss) → T-123b (Lohnformat) → Pilot (D-152). Ziel des TL: 1. März 2027.
 Vorschlag an den PO vom 02.12., noch nicht entschieden: Stufe 1 im Januar mit einem Standort, alle zum 1. Februar.
@@ -57,8 +57,8 @@ Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen 
 - **Support (D-194, D-195):** KI-Dienst Mistral AI mit Zero Data Retention; AVV und Datenschutzerklärung
   freigegeben (nicht anwaltlich geprüft). Echte Kundenmails erst nach C-015, C-016 und T-166.
 - **Karten:** Musterset NTAG 424 DNA da (10.12.). Am Android mit der heutigen App: Einrichten und Stempeln
-  funktionieren wie mit den alten Karten; dabei fiel T-168 auf (bei alten Karten genauso). iPhone noch nicht geprüft;
-  bis T-168 behoben ist, keine Karten mehr einrichten.
+  funktionieren wie mit den alten Karten; dabei fiel T-168 auf (bei alten Karten genauso, behoben auf `main`).
+  iPhone noch nicht geprüft; bis T-168 nach den App-Builds am Gerät geprüft ist, keine Karten mehr einrichten.
 - **Inventur (D-181):** Offen ist `acceptance.yml` (60 Testnamen, drei Texte; der TL legt sie erneut vor), dazu der
   Rechte-Hinweis nach dem Gewerbe. Die Löschliste ist ausgeführt (07.12., Sicherung in `~/taptime-archiv/`).
 - **Website (D-186 bis D-188, D-191):** Pflichtseiten öffentlich seit 09.12. Preise netto zzgl. 19 % USt. (D-198).
