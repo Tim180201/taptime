@@ -2494,3 +2494,20 @@ nur mit P0 oder P1, der Rest kommt nach BEKANNTE.
 **Warum:** Ein Fehler in der App kostet zwei neue Builds, eine zweite Geräteabnahme und einen Deploy für die
 Mindest-Builds; im Portal und auf dem Server fährt eine Korrektur beim nächsten Deploy mit. Anlass: T-165, Runde 2
 (Knopf „Einladung erneut senden“ bei ausgeschiedenen Personen).
+
+## D-200 · Fälschungssichere Karten vor dem Pilotstart · 10.12.2026 · Tim (PO)
+Löst D-111 ab. T-073 (NTAG 424 DNA mit SUN, iPhone ohne geöffnete App) wird jetzt gebaut und ist Voraussetzung
+für den Pilot. Die Karten für frogs werden einmal im endgültigen Format eingerichtet. Der kleine Deploy für die
+Mindest-Builds entfällt; die Mindest-Builds kommen mit den T-073-Builds.
+**Warum:** T-150 bis T-152 und T-123b warten auf frogs, Development hat sonst keinen Pilot-Auftrag. Später müsste
+frogs jede Karte ein zweites Mal einrichten. Dazu der Befund vom 10.12.: Karten nur mit Web-Adresse lösen am
+Android bis 15 „Taptura oder Chrome“ aus, ab Android 17 eine zusätzliche Mitteilung.
+
+## D-201 · Kartenformat, Schlüssel und Prüfregeln für NTAG 424 DNA · 10.12.2026 · Tim (PO), Claude (TL)
+Ergänzt D-119. Erster Datensatz ein eigener Typ `taptura.de:t`, zweiter die Adresse mit dem SUN-Nachweis, kein AAR.
+Schlüssel nur auf dem Server; die App reicht beim Einrichten nur durch. Jeder Zähler einer Karte gilt einmal; ohne
+Netz wird der Nachweis beim Abgleich geprüft. Fehlender, ungültiger oder wiederholter Nachweis bei einer SUN-Karte
+ergibt einen Prüffall statt einer Ablehnung. Alte Karten bleiben gültig, bis sie getauscht sind. Einzelheiten in
+ADR-0026. Bevor die Karten für frogs eingerichtet werden, wird das Format an Android und iPhone geprüft.
+**Warum:** Empfehlungen des TL zum Entwurf vom 10.12., vom PO alle übernommen. Prüffall statt Ablehnung, damit
+keine echte Zeit verloren geht.
