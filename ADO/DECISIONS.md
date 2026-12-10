@@ -2486,3 +2486,11 @@ Darstellung geht mit der IHK-Anfrage zur Bestätigung (D-197). Hinweis aus D-116
 umsatzsteuerbefreit und kann die Umsatzsteuer dann nicht als Vorsteuer abziehen; für frogs zählt der Bruttopreis.
 **Warum:** Entscheidung des PO vom 09.12. Die Steuerangabe war die offene Frage für die Preise auf der Website
 (T-161) und im Support (D-194).
+
+## D-199 · Vor einem App-Build blockiert auch ein sichtbarer P2 in der App · 10.12.2026 · Tim (PO), Claude (TL)
+Ergänzt D-171. Steht ein App-Build an, blockiert der TL auch einen P2, wenn er in der App sichtbar ist (Text, Knopf,
+Ablauf, Geräteprüfung) und sich in einer kurzen Runde beheben lässt. Alles andere bleibt bei D-171: Blockiert wird
+nur mit P0 oder P1, der Rest kommt nach BEKANNTE.
+**Warum:** Ein Fehler in der App kostet zwei neue Builds, eine zweite Geräteabnahme und einen Deploy für die
+Mindest-Builds; im Portal und auf dem Server fährt eine Korrektur beim nächsten Deploy mit. Anlass: T-165, Runde 2
+(Knopf „Einladung erneut senden“ bei ausgeschiedenen Personen).

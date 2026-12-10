@@ -5,30 +5,30 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Jetzt
 
-- **Produktion:** `c2763f8` seit dem Deploy am 09.12. (T-160, T-163, T-164; keine Migration, vorher `14c8225`), Tag
-  `deploy/2026-12-09-c2763f8`. Geprüft von PO und TL: `health`, `current-version` und dreimal `version.txt`,
-  `assetlinks.json` mit sechs Kennungen, Impressum und Datenschutzerklärung ohne Passwort, Startseite weiter mit
-  Passwort. Mindest-Builds unverändert.
+- **Produktion:** `9113fa5` seit dem Deploy am 10.12. (T-167, T-168, T-169, T-157g, T-165; keine Migration, neue
+  Betriebsdateien, vorher `c2763f8`), Tag `deploy/2026-12-10-9113fa5`. Geprüft von PO und TL: Deploy-Protokoll mit
+  allen Belegen, `health`, `current-version` und dreimal `version.txt`, Betreibername im Impressum. Voller CI-Nachbau
+  des TL vorher grün bis auf die bekannten Docker-Schritte (D-171). Mindest-Builds unverändert.
 - **Sicherung:** Aufräumen täglich `ok` (06.12.: 55 Basen, 4 Marker); WAL wächst gewollt bis zur ältesten
   aufbewahrten Basis. Die Wochenprobe ist grün. T-144 wirkt (6 s statt 59 s, kein Alarm seit dem Deploy). Der erste
   Durchlauf mit Upload nach einer neuen Basis ist noch nicht gemessen (BEKANNTE).
 - **Apps:** in Benutzung iPhone aus `62266b4` (Build 14) und Android aus `5ba70b8`, Geräteprüfung PO 10.11.
   bestanden. Prüf-Builds aus `2ffcd34`: iPhone-Build 16 liegt in TestFlight (06.12.), das Ergebnis für Android ist offen
-  (lokales Schema 11: keine ältere App darüber installieren). Die Builds für den Pilot entstehen nach dem Deploy von
-  T-165.
-- **Aufgabe:** T-167, T-168, T-169 und T-157g auf `main` (bis `d8e7b16`, #24 bis #27), nicht ausgeliefert. Als
-  Nächstes T-165 (Codex, ein PR), dann Deploy und App-Builds. T-166 wartet auf C-015 und C-016 im Agenten-System.
-  T-150 bis T-152 und T-123b warten auf frogs.
-- **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #27. Ein CI-Lauf
+  (lokales Schema 11: keine ältere App darüber installieren). Als Nächstes die Builds für den Pilot aus `9113fa5`.
+- **Aufgabe:** Kein offener Auftrag für Development. Als Nächstes App-Builds (der TL führt) und Geräteabnahme, dann
+  die Mindest-Builds als kleiner Commit mit Deploy; T-166 und T-161 fahren mit, wenn sie fertig sind. T-166 wartet
+  auf C-015 und C-016 im Agenten-System. T-150 bis T-152 und T-123b warten auf frogs.
+- **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #28. Ein CI-Lauf
   verbraucht 49 Minuten Kontingent und läuft fest auf `ubuntu-24.04`, wie der Server (Ubuntu 26.04: T-153). Der TL
-  prüft nach Risiko und baut die CI nur vor einem Deploy ganz nach (D-171). Schutz von `main`: T-155.
+  prüft nach Risiko und baut die CI nur vor einem Deploy ganz nach (D-171); vor einem App-Build blockiert auch ein
+  sichtbarer P2 in der App (D-199). Schutz von `main`: T-155.
 - **frogs:** Der Pilot ist zugesagt (CEO, Ende November). Wünsche: nur zugeordnete Schüler, Gruppenstunden, online und
   vor Ort getrennt, White Label, später ein Identity Provider. Der Folgetermin klärt die Fragen im PLAN. Ein Entwurf
   für das White Label ging am 30.11. an den CEO (`Claude outputs/`). Preis nach Nutzung (D-170), Betrag offen.
 
 ## Weg zum Pilot
 
-Geräteabnahme der Prüf-Builds → T-165, Deploy → App-Builds und Mindest-Builds
+App-Builds aus `9113fa5` → Geräteabnahme (T-165, T-168 und die Liste unten) → Mindest-Builds mit Deploy
 (DEPLOY.md); daneben die Inventur (T-157) und die Website (T-161) → T-150 (strenge Zuordnung) → T-151 (Gruppenstunden,
 Entwurf zuerst) → T-152 (Monatsabschluss) → T-123b (Lohnformat) → Pilot (D-152). Ziel des TL: 1. März 2027.
 Vorschlag an den PO vom 02.12., noch nicht entschieden: Stufe 1 im Januar mit einem Standort, alle zum 1. Februar.
@@ -50,7 +50,7 @@ Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen 
   Auftragsverarbeiter mit Daten Minderjähriger, Art. 82 DSGVO und AVV, Inhalt des Cyber-Bausteins.
 - **Umzug (D-182):** Stufe 2 ist erledigt (08.12.). Neue Karten mit `taptura.de` erst nach den Mindest-Builds. Die
   zwei veralteten `.env`-Einträge im Passwortmanager löschen. **T-160:** Schlüssel und Fingerabdrücke liegen vor
-  (09.12.); nach dem Deploy von T-165 die Build-Nummern fortsetzen und bauen (der TL führt).
+  (09.12.); jetzt die Build-Nummern fortsetzen und bauen (der TL führt).
 - **Mail und Verträge:** AVV Hetzner und INWX abgeschlossen, Supabase über die Nutzungsbedingungen (09.12.).
   Mails über INWX (D-192, geprüft); Brevo-Konto in einigen Tagen schließen, dann DNS aufräumen (Betriebsfakten).
 - **Konten:** neue Abos über `verwaltung@taptura.de`, bestehende Konten einzeln umstellen, INWX nicht (D-193).
@@ -62,7 +62,7 @@ Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen 
 - **Inventur (D-181):** Offen ist `acceptance.yml` (60 Testnamen, drei Texte; der TL legt sie erneut vor), dazu der
   Rechte-Hinweis nach dem Gewerbe. Die Löschliste ist ausgeführt (07.12., Sicherung in `~/taptime-archiv/`).
 - **Website (D-186 bis D-188, D-191):** Pflichtseiten öffentlich seit 09.12. Preise netto zzgl. 19 % USt. (D-198).
-  Offen: Texte; Betreibername auf den Pflichtseiten mit T-167 (D-196).
+  Betreibername auf den Pflichtseiten seit 10.12. (T-167, D-196). Offen: Texte der Startseite (T-161).
 - **Store-Links:** TestFlight- und Play-Test-Link liefern. Nach Supabase Pro: Schutz vor geleakten Passwörtern (D-130).
 
 ## Restliche Geräteabnahme (PO)
