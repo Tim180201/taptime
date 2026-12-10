@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { SupabaseJwtAccessTokenVerifier } from '@taptime/backend-identity';
 import {
+  sunCaptureReview,
   workEventLocationUnavailable,
   B3_CONTENT_HASH_ALGORITHM,
   B3_CONTENT_HASH_VERSION,
@@ -26,7 +27,8 @@ import {
   isBreakWorkEvent,
   projectWorkTarget,
   type BusinessEngineDecision,
-  type BusinessEngineEscalationReason,
+  isBusinessEngineEscalationReason,
+  isCaptureProofReviewReason,
   type MembershipId,
   type StartedTimeEntry,
   type StartedBreakInterval,
@@ -290,7 +292,7 @@ export class ServerCanonicalLifecycleIngestionCoordinator {
         }
         const persisted = await findPersistedDecision(client, workEvent);
         if (policy === 'defer_only' && persisted !== null && !(
-          persisted.status === 'escalation_required' && persisted.reason === 'work_location_unavailable'
+          persisted.status === 'escalation_required' && (persisted.reason === 'work_location_unavailable' || isCaptureProofReviewReason(persisted.reason))
         )) {
           await rollback(client);
           transactionOpen = false;
@@ -347,125 +349,11 @@ export class ServerCanonicalLifecycleIngestionCoordinator {
         return { status: 'restore_review_required' };
       }
 
-      if (policy === 'defer_only') {
-        if (!configurationIsCurrentlyActive(configuration)) {
-          await rollback(client);
-          transactionOpen = false;
-          return nonDurableDeferredResult();
-        }
-        const inserted = await insertWorkEvent(client, workEvent, contentHash);
-        if (!inserted) {
-          await rollback(client);
-          transactionOpen = false;
-          return { status: 'conflict', reason: 'work_event_content_conflict' };
-        }
-        await afterWrite('work_event', controls);
-
-        if (await workEventLocationUnavailable(client, workEvent.organizationId, workEvent.id)) {
-          const locationDecision = this.businessEngine.evaluate(workEvent, {
-            workLocationUnavailable: true,
-            activeTimeEntryForUser: null,
-            previousAcceptedWorkEventForUserAndTarget: null,
-          });
-          await insertDecision(client, workEvent, locationDecision);
-          await afterWrite('canonical_decision', controls);
-          const persistedLocationDecision = toPersistedDecision(locationDecision);
-          if (!await insertReceipt(client, command, workEvent, persistedLocationDecision)) {
-            await rollback(client);
-            transactionOpen = false;
-            return { status: 'conflict', reason: 'receipt_metadata_conflict' };
-          }
-          await afterWrite('sync_receipt', controls);
-          await insertAuditEvent(client, command, workEvent, {
-            eventType: 'LifecycleDeferred', payload: decisionDiagnosticPayload(locationDecision),
-          });
-          await afterWrite('audit_event', controls);
-          await query(client, 'COMMIT');
-          transactionOpen = false;
-          return await this.requireOffsiteArchive(client, actor,
-            durableDeferredResult(command, false));
-        }
-
-        if (!await insertDeferredReceipt(client, command, workEvent)) {
-          await rollback(client);
-          transactionOpen = false;
-          return { status: 'conflict', reason: 'receipt_metadata_conflict' };
-        }
-        await afterWrite('sync_receipt', controls);
-
-        await insertAuditEvent(client, command, workEvent, {
-          eventType: 'LifecycleDeferred',
-          payload: { reason: 'cached_context_requires_review' },
-        });
-        await afterWrite('audit_event', controls);
-
-        await query(client, 'COMMIT');
+      if (policy === 'defer_only' && !configurationIsCurrentlyActive(configuration)) {
+        await rollback(client);
         transactionOpen = false;
-        return await this.requireOffsiteArchive(
-          client,
-          actor,
-          durableDeferredResult(command, false),
-        );
+        return nonDurableDeferredResult();
       }
-
-      if (!configurationIsAutomaticallyEvaluable(configuration, command.workEvent.occurredAt)) {
-        const inserted = await insertWorkEvent(client, workEvent, contentHash);
-        if (!inserted) {
-          await rollback(client);
-          transactionOpen = false;
-          return { status: 'conflict', reason: 'work_event_content_conflict' };
-        }
-        await afterWrite('work_event', controls);
-        if (await workEventLocationUnavailable(client, workEvent.organizationId, workEvent.id)) {
-          const locationDecision = this.businessEngine.evaluate(workEvent, {
-            workLocationUnavailable: true,
-            activeTimeEntryForUser: null,
-            previousAcceptedWorkEventForUserAndTarget: null,
-          });
-          await insertDecision(client, workEvent, locationDecision);
-          await afterWrite('canonical_decision', controls);
-          const persistedLocationDecision = toPersistedDecision(locationDecision);
-          if (!await insertReceipt(client, command, workEvent, persistedLocationDecision)) {
-            await rollback(client);
-            transactionOpen = false;
-            return { status: 'conflict', reason: 'receipt_metadata_conflict' };
-          }
-          await afterWrite('sync_receipt', controls);
-          await insertAuditEvent(client, command, workEvent, {
-            eventType: 'LifecycleEvaluated', payload: decisionDiagnosticPayload(locationDecision),
-          });
-          await afterWrite('audit_event', controls);
-          await query(client, 'COMMIT');
-          transactionOpen = false;
-          return await this.requireOffsiteArchive(client, actor,
-            synchronizedResult(command, persistedLocationDecision, false));
-        }
-
-        if (!await insertDeferredReceipt(client, command, workEvent)) {
-          await rollback(client);
-          transactionOpen = false;
-          return { status: 'conflict', reason: 'receipt_metadata_conflict' };
-        }
-        await afterWrite('sync_receipt', controls);
-        await insertAuditEvent(client, command, workEvent, {
-          eventType: 'LifecycleDeferred',
-          payload: { reason: configurationIsCurrentlyActive(configuration)
-            ? 'configuration_not_valid_at_event_time'
-            : 'current_configuration_inactive' },
-        });
-        await afterWrite('audit_event', controls);
-        await query(client, 'COMMIT');
-        transactionOpen = false;
-        return await this.requireOffsiteArchive(
-          client,
-          actor,
-          durableDeferredResult(command, false),
-        );
-      }
-
-      const activeTimeEntry = await findActiveTimeEntry(client, actor);
-      const activeBreakInterval = await findActiveBreakInterval(client, actor, activeTimeEntry);
-      const previousWorkEvent = await findPreviousCanonicalWorkEvent(client, workEvent);
       const inserted = await insertWorkEvent(client, workEvent, contentHash);
       if (!inserted) {
         await rollback(client);
@@ -473,11 +361,49 @@ export class ServerCanonicalLifecycleIngestionCoordinator {
         return { status: 'conflict', reason: 'work_event_content_conflict' };
       }
       await afterWrite('work_event', controls);
+      const captureProofReview = await sunCaptureReview(client, workEvent, command.sunProof, false);
+      const locationUnavailable = await workEventLocationUnavailable(client, workEvent.organizationId, workEvent.id);
+      if (policy === 'defer_only' || !configurationIsAutomaticallyEvaluable(configuration, command.workEvent.occurredAt)) {
+        const decision = captureProofReview || locationUnavailable ? this.businessEngine.evaluate(workEvent, {
+          captureProofReview,
+          workLocationUnavailable: locationUnavailable,
+          activeTimeEntryForUser: null,
+          previousAcceptedWorkEventForUserAndTarget: null,
+        }) : null;
+        const persisted = decision && toPersistedDecision(decision);
+        if (decision) {
+          await insertDecision(client, workEvent, decision);
+          await afterWrite('canonical_decision', controls);
+        }
+        const received = persisted ? await insertReceipt(client, command, workEvent, persisted)
+          : await insertDeferredReceipt(client, command, workEvent);
+        if (!received) {
+          await rollback(client);
+          transactionOpen = false;
+          return { status: 'conflict', reason: 'receipt_metadata_conflict' };
+        }
+        await afterWrite('sync_receipt', controls);
+        const reason = policy === 'defer_only' ? 'cached_context_requires_review'
+          : configurationIsCurrentlyActive(configuration) ? 'configuration_not_valid_at_event_time' : 'current_configuration_inactive';
+        await insertAuditEvent(client, command, workEvent, {
+          eventType: decision && policy === 'canonical' ? 'LifecycleEvaluated' : 'LifecycleDeferred',
+          payload: decision ? decisionDiagnosticPayload(decision) : { reason },
+        });
+        await afterWrite('audit_event', controls);
+        await query(client, 'COMMIT');
+        transactionOpen = false;
+        return await this.requireOffsiteArchive(client, actor, persisted && policy === 'canonical'
+          ? synchronizedResult(command, persisted, false) : durableDeferredResult(command, false));
+      }
+      const activeTimeEntry = await findActiveTimeEntry(client, actor);
+      const activeBreakInterval = await findActiveBreakInterval(client, actor, activeTimeEntry);
+      const previousWorkEvent = await findPreviousCanonicalWorkEvent(client, workEvent);
       await controls.beforeEngineEvaluation?.();
       const serverTime = await query<{ now: Date }>(client, 'SELECT pg_catalog.transaction_timestamp() AS now');
       const decision = this.businessEngine.evaluate(workEvent, {
         serverNow: createTimestamp(serverTime.rows[0]!.now.toISOString()),
-        workLocationUnavailable: await workEventLocationUnavailable(client, workEvent.organizationId, workEvent.id),
+        captureProofReview,
+        workLocationUnavailable: locationUnavailable,
         administrationStoppedBeforeTrigger: (await client.query(
           'SELECT taptime_server.was_stopped_by_administration_v1($1::timestamptz) AS stopped',
           [workEvent.occurredAt],
@@ -1415,33 +1341,13 @@ function persistedDecisionFromRow(row: DecisionRow): PersistedLifecycleDecision 
         activeBreakIntervalId: row.active_break_interval_id,
       };
     case 'escalation_required':
-      if (!isEscalationReason(row.reason)) {
+      if (!isBusinessEngineEscalationReason(row.reason)) {
         throw new Error('Persisted escalation Decision has an unsupported reason');
       }
       return { status: row.decision_type, reason: row.reason };
     default:
       throw new Error('Persisted canonical Decision has an unsupported type');
   }
-}
-
-function isEscalationReason(value: string | null): value is BusinessEngineEscalationReason {
-  return value !== null && [
-    'active_time_entry_organization_mismatch',
-    'active_time_entry_user_mismatch',
-    'previous_work_event_organization_mismatch',
-    'previous_work_event_user_mismatch',
-    'previous_work_event_target_mismatch',
-    'capture_time_out_of_bounds',
-    'work_location_unavailable',
-    'administration_stopped',
-    'previous_work_event_subject_mismatch',
-    'active_break_organization_mismatch',
-    'active_break_user_mismatch',
-    'active_break_time_entry_mismatch',
-    'work_event_precedes_active_break',
-    'work_event_precedes_active_time_entry',
-    'work_event_precedes_previous_accepted_work_event',
-  ].includes(value);
 }
 
 function resultTimeEntryId(decision: PersistedLifecycleDecision): TimeEntryId | null {

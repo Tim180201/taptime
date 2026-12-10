@@ -7,7 +7,17 @@ import type { StartedBreakInterval, StoppedBreakInterval } from '../domain/Break
 import type { BreakIntervalStarted } from '../domain/events/BreakIntervalStarted';
 import type { BreakIntervalStopped } from '../domain/events/BreakIntervalStopped';
 
+export const CAPTURE_PROOF_REVIEW_REASONS = [
+  'sun_proof_missing', 'sun_proof_invalid', 'sun_uid_mismatch', 'sun_counter_reused', 'sun_counter_stale',
+] as const;
+export type CaptureProofReviewReason = typeof CAPTURE_PROOF_REVIEW_REASONS[number];
+
+export function isCaptureProofReviewReason(value: unknown): value is CaptureProofReviewReason {
+  return typeof value === 'string' && (CAPTURE_PROOF_REVIEW_REASONS as readonly string[]).includes(value);
+}
+
 export const BUSINESS_ENGINE_ESCALATION_REASONS = [
+  ...CAPTURE_PROOF_REVIEW_REASONS,
   'capture_time_out_of_bounds',
   'work_location_unavailable',
   'administration_stopped',

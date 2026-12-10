@@ -350,3 +350,19 @@ export * from './quotaAlerts.js';
 export * from './archive.js';
 
 export * from './lockScreen.js';
+
+export const SUN_LIFECYCLE_PATH = '/v2/lifecycle-events';
+export interface NfcLifecycleRequestV2 {
+  readonly organizationId: string;
+  readonly workEvent: {
+    readonly id: string;
+    readonly assignmentId: string;
+    readonly nfcTagId: string;
+    readonly occurredAt: string;
+  } & (
+    | { readonly subject?: { readonly type: 'work' }; readonly target: { readonly targetType: 'customer'; readonly targetId: string } }
+    | { readonly subject: { readonly type: 'break' }; readonly target?: never }
+  );
+  readonly receipt: { readonly id: string; readonly attemptNumber: number; readonly clientTimeEntryId?: string };
+  readonly sunProof?: import('@taptime/core').SunProof;
+}

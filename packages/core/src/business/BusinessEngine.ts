@@ -12,9 +12,10 @@ import { timeEntryStarted } from '../domain/events/TimeEntryStarted';
 import { timeEntryStopped } from '../domain/events/TimeEntryStopped';
 import { breakIntervalStarted } from '../domain/events/BreakIntervalStarted';
 import { breakIntervalStopped } from '../domain/events/BreakIntervalStopped';
-import type { BusinessEngineDecision, BusinessEngineEscalationReason } from './BusinessEngineDecision';
+import type { BusinessEngineDecision, BusinessEngineEscalationReason, CaptureProofReviewReason } from './BusinessEngineDecision';
 
 export interface BusinessEngineEvaluationContext {
+  readonly captureProofReview?: CaptureProofReviewReason | null;
   readonly serverNow?: Timestamp;
   readonly workLocationUnavailable?: boolean;
   readonly administrationStoppedBeforeTrigger?: boolean;
@@ -42,6 +43,9 @@ export class BusinessEngine {
   ) {}
 
   evaluate(workEvent: WorkEvent, context: BusinessEngineEvaluationContext): BusinessEngineDecision {
+    if (context.captureProofReview) {
+      return { status: 'escalation_required', reason: context.captureProofReview, workEvent };
+    }
     if (context.serverNow !== undefined
       && milliseconds(workEvent.occurredAt) > milliseconds(context.serverNow) + CAPTURE_CLOCK_TOLERANCE_MILLISECONDS) {
       return { status: 'escalation_required', reason: 'capture_time_out_of_bounds', workEvent };

@@ -753,3 +753,36 @@ it.each([1,2,3,4] as const)('T100 keeps old v%s offline clients able to acknowle
   expect(await response.json()).toMatchObject({status:'review_pending',reason:'historical_configuration_not_valid'});
  }
 });
+
+describe('versioned SUN capture', () => {
+  const sunProof = {k:1,e:'AA'.repeat(16),c:'BB'.repeat(8)};
+  it('forwards online evidence including invalid evidence for review, only in v2', async () => {
+    const ingest = vi.fn<BackendApiDependencies['lifecycleIngestor']['ingest']>(async () => ({
+      status:'deferred',evidenceStored:false,reason:'configuration_unavailable_or_inactive',
+    }));
+    const origin = await start({lifecycleIngestor:{ingest}});
+    const {workEvent, receipt, organizationId} = offlineEventBody();
+    for (const proof of [sunProof, null]) {
+      const body = {workEvent,receipt,organizationId,sunProof:proof};
+      expect((await post(origin,'/v2/lifecycle-events',body)).status).toBe(202);
+      expect(ingest.mock.lastCall?.[0].sunProof).toEqual(proof);
+      expect((await post(origin,'/v1/lifecycle-events',body)).status).toBe(400);
+    }
+  });
+  it('forwards offline evidence only in v6 and returns the review reason without proof', async () => {
+    const command=offlineEventBody();
+    const ingest=vi.fn<BackendApiDependencies['offlineLifecycleIngestor']['ingest']>(async () => ({
+      status:'review_pending',reason:'sun_proof_invalid',idempotentRetry:false,workEventId:ids.event,
+      receiptId:ids.receipt,deviceSequence:1,archiveStatus:'offsite_archived',
+    }));
+    const origin=await start({offlineLifecycleIngestor:{ingest}});
+    const body={...command,sunProof};
+    const result=await post(origin,'/v6/lifecycle-events/offline',body);
+    expect(result.status).toBe(202);
+    expect(await result.json()).toEqual(await ingest.mock.results[0]!.value);
+    expect(ingest.mock.lastCall?.[0]).toMatchObject({command,sunProof});
+    expect((await post(origin,'/v5/lifecycle-events/offline',body)).status).toBe(400);
+    const legacy=await post(origin,'/v5/lifecycle-events/offline',command);
+    expect(await legacy.json()).toMatchObject({reason:'historical_configuration_not_valid'});
+  });
+});

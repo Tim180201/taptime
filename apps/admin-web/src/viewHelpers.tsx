@@ -28,6 +28,11 @@ export function reviewReasonLabel(value: string, facts: Partial<Pick<import('./c
     capture_time_out_of_bounds:`Der Zeitpunkt der Erfassung${who}${date?` am ${date} (${time} laut Handy)`:''} ließ sich nicht bestätigen.`,
     automatic_window_elapsed:`${captured} erfasst; das Handy hat es zu spät übertragen, um die Zeit automatisch zu bilden.`,
     customer_deleted:`${captured}${target?` für ${target}`:''} erfasst; dieser Kunde ist inzwischen gelöscht.`,
+    sun_proof_missing:'Der Nachweis der Karte fehlt.',
+    sun_proof_invalid:'Der Nachweis der Karte ist ungültig.',
+    sun_uid_mismatch:'Der Nachweis gehört zu einer anderen Karte.',
+    sun_counter_reused:'Dieser Kartennachweis wurde bereits verwendet.',
+    sun_counter_stale:'Ein neuerer Kartennachweis wurde bereits angenommen.',
     historical_configuration_not_valid:`${name?`${name} hat${when} eine Karte benutzt`:`Es wurde${when} eine Karte benutzt`}, deren damalige Zuordnung sich nicht mehr bestätigen lässt.`,
     // The response carries neither the predecessor date nor its ID; do not invent either.
     predecessor_requires_review:`Vor dieser Erfassung${who} liegt ein offener Fall.`,

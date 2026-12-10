@@ -43,7 +43,7 @@ import {
   type JWK,
 } from 'jose';
 import { Pool } from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 import {
   OfflineCaptureLeaseCoordinator,
   OfflineEventReconciliationCoordinator,
@@ -1741,7 +1741,7 @@ async function canonicalCommand(occurredAt: string): Promise<LifecycleIngestionC
   };
 }
 
-async function canonicalAccessToken(): Promise<string> {
+async function canonicalAccessToken(tokenSubject = subject): Promise<string> {
   const now = Math.floor(Date.now() / 1_000);
   return new SignJWT({
     aal: 'aal1',
@@ -1754,7 +1754,7 @@ async function canonicalAccessToken(): Promise<string> {
     .setProtectedHeader({ alg: 'RS256', kid: canonicalKeyId, typ: 'JWT' })
     .setIssuer(issuer)
     .setAudience('authenticated')
-    .setSubject(subject)
+    .setSubject(tokenSubject)
     .setIssuedAt(now)
     .setExpirationTime(now + 300)
     .sign(canonicalSigningKey);
@@ -2427,4 +2427,87 @@ it('T148a synchronizes a manual work mode with a version 3 lease, including exac
   expect(await eventCoordinator.ingest({accessToken:'valid',command})).toMatchObject({status:'synchronized',idempotentRetry:true});
   const stored=await installerPool.query('SELECT w.work_mode AS event,t.work_mode AS entry FROM taptime_server.time_entries t JOIN taptime_server.work_events w ON w.id=t.start_work_event_id WHERE w.id=$1',[ids.event1]);
   expect(stored.rows).toEqual([{event:'online',entry:'online'}]);
+});
+
+describe('SUN capture through canonical and offline ingestion', () => {
+  // Synthetic receipts calculated independently with OpenSSL CMAC and all-zero fixtures.
+  const lower = {k: 1, e: '15A6935ACC999AAF3D9EA9E2666F590B', c: '70B1899E097FAFE9'};
+  const higher = {k: 1, e: '4479554DE4F31FFAEE7EC25A7ABB5CFC', c: 'FEBEC77AA31E6DDF'};
+  beforeEach(async () => {
+    vi.stubEnv('TAPTIME_SUN_V1_META_KEY','00'.repeat(16));
+    vi.stubEnv('TAPTIME_SUN_V1_MASTER_SECRET','00'.repeat(32));
+    await installerPool.query(`UPDATE taptime_server.nfc_tags SET payload_value='nfc:uid:v1:04DE5F1EACC040',
+      card_kind='sun',sun_key_version=1,sun_provisioned_at=now() WHERE id=$1`, [ids.tag]);
+  });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  async function online(sunProof?: unknown, tokenSubject = subject) {
+    const clock = await installerPool.query('SELECT clock_timestamp() AS now');
+    const command = await canonicalCommand(clock.rows[0].now.toISOString());
+    return canonicalCoordinator.ingest({...command, accessToken:await canonicalAccessToken(tokenSubject), sunProof, workEvent:{...command.workEvent,id:WorkEventId(randomUUID())},
+      receipt:{...command.receipt,id:randomUUID()}});
+  }
+  it('accepts one of two simultaneous captures and retains the other for review', async () => {
+    const user = randomUUID();
+    await installerPool.query('INSERT INTO taptime_server.users(id) VALUES($1)',[user]);
+    await installerPool.query('INSERT INTO taptime_server.identity_bindings(id,user_id,issuer,subject) VALUES($1,$2,$3,$4)',
+      [randomUUID(),user,issuer,'sun-second']);
+    await installerPool.query(`INSERT INTO taptime_server.memberships (id,organization_id,user_id,role,created_by_user_id,display_name)
+      VALUES($1,$2,$3,'employee',$3,'SUN synthetic')`,[randomUUID(),ids.organization,user]);
+    const results = await Promise.all([online(higher), online(higher,'sun-second')]);
+    expect(results).toEqual(expect.arrayContaining([
+      expect.objectContaining({decision:{status:'escalation_required',reason:'sun_counter_reused'}}),
+      expect.objectContaining({decision:expect.objectContaining({status:'time_entry_started'})}),
+    ]));
+    expect((await installerPool.query('SELECT counter FROM taptime_server.sun_accepted_counters')).rows)
+      .toEqual([{counter:2}]);
+  });
+  it('keeps UID cards usable and checks the UID of an accompanying valid proof', async () => {
+    await installerPool.query("UPDATE taptime_server.nfc_tags SET card_kind='uid',sun_key_version=null,sun_provisioned_at=null");
+    expect(await online(higher)).toMatchObject({decision:{status:'time_entry_started'}});
+    expect((await installerPool.query('SELECT FROM taptime_server.sun_accepted_counters')).rowCount).toBe(0);
+    await installerPool.query("UPDATE taptime_server.nfc_tags SET payload_value='nfc:uid:v1:04010203040506'");
+    expect(await online(lower)).toMatchObject({decision:{reason:'sun_uid_mismatch'}});
+  });
+  it('rolls back the accepted counter together with the failed event', async () => {
+    const command = {...await canonicalCommand(new Date(Date.now()+1000).toISOString()),sunProof:higher};
+    await expect(canonicalCoordinator.ingest(command, undefined, {beforeEngineEvaluation:async () => {
+      throw new Error('synthetic interruption');
+    }})).rejects.toThrow('synthetic interruption');
+    expect((await installerPool.query('SELECT FROM taptime_server.sun_accepted_counters')).rowCount).toBe(0);
+    expect(await canonicalCoordinator.ingest(command)).toMatchObject({decision:{status:'time_entry_started'}});
+  });
+  it('reviews a lower online counter and a proof from a different card', async () => {
+    await online(higher);
+    expect(await online(lower)).toMatchObject({decision:{reason:'sun_counter_stale'}});
+    await installerPool.query("UPDATE taptime_server.nfc_tags SET payload_value='nfc:uid:v1:04010203040506' WHERE id=$1",[ids.tag]);
+    expect(await online(lower)).toMatchObject({decision:{reason:'sun_uid_mismatch'}});
+  });
+  it('persists missing and invalid evidence as separate review cases', async () => {
+    expect(await online()).toMatchObject({decision:{reason:'sun_proof_missing'}});
+    expect(await online({...higher,k:2})).toMatchObject({decision:{reason:'sun_proof_invalid'}});
+    vi.stubEnv('TAPTIME_SUN_V1_META_KEY','');
+    expect(await online(higher)).toMatchObject({decision:{reason:'sun_proof_missing'}});
+    expect((await installerPool.query('SELECT FROM taptime_server.sun_accepted_counters')).rowCount).toBe(0);
+  });
+  it.each([true,false])('a lower offline counter depends on capture before acceptance (%s)', async earlier => {
+    const lease = await issueLease();
+    await online(higher);
+    const at = (await installerPool.query('SELECT accepted_at FROM taptime_server.sun_accepted_counters')).rows[0].accepted_at;
+    const occurredAt = new Date(at.getTime() + (earlier ? -1 : 1)).toISOString();
+    const command = eventCommand(lease,lease.items[0]!.itemId,ids.event1,ids.receipt1,1,occurredAt);
+    const request = {accessToken:'valid', command, sunProof:lower};
+    const result = await eventCoordinator.ingest(request);
+    if (earlier) {
+      // The independent chronological engine may also review the historical event.
+      expect((await installerPool.query('SELECT counter FROM taptime_server.sun_accepted_counters ORDER BY counter')).rows)
+        .toEqual([{counter:1},{counter:2}]);
+    } else {
+      expect(result).toMatchObject({status:'review_pending',reason:'sun_counter_stale'});
+      expect((await installerPool.query('SELECT counter FROM taptime_server.sun_accepted_counters')).rows).toEqual([{counter:2}]);
+    }
+    expect(await eventCoordinator.ingest({...request,sunProof:{c:lower.c,e:lower.e,k:lower.k}}))
+      .toMatchObject({...result,idempotentRetry:true});
+    expect(await eventCoordinator.ingest({...request,sunProof:higher})).toMatchObject({status:'conflict'});
+  });
 });

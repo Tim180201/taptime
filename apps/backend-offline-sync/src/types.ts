@@ -30,6 +30,7 @@ export interface AuthenticatedOfflineCaptureLeasePageCommand {
 }
 
 export interface AuthenticatedOfflineLifecycleEventCommand {
+  readonly sunProof?: unknown;
   readonly accessToken: string;
   readonly command: OfflineLifecycleEventCommand | OfflineLifecycleEventCommandV2 | OfflineLifecycleEventCommandV3 | OfflineLifecycleEventCommandV4;
 }

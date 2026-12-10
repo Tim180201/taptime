@@ -1,5 +1,5 @@
-import { BRANDING_MAX_BYTES, BRANDING_ERRORS } from '@taptime/core';
-import { WORK_MODE_ACCEPT } from '@taptime/mobile-work-contract';
+import { isCaptureProofReviewReason, BRANDING_MAX_BYTES, BRANDING_ERRORS } from '@taptime/core';
+import { SUN_LIFECYCLE_PATH, WORK_MODE_ACCEPT } from '@taptime/mobile-work-contract';
 import {validateManualLifecycleRequestV2, isBackfillTimeRequestV2} from '@taptime/mobile-work-contract';
 import {isSelfTimeChangesRequest, validateTimeRecordCorrectionRequestV3, validateTimeRecordCorrectionRequestV2, parseRestoreReviewRequestV2} from '@taptime/time-review-contract';
 import { isRestoreEvidenceCommandV1 } from '@taptime/offline-sync-contract';
@@ -15,7 +15,7 @@ import {isInspectTagRequest,isRemoveNfcTagRequest} from '@taptime/mobile-work-co
 import {isManageCustomerRequest} from '@taptime/mobile-work-contract';
 import { APP_VERSION_HEADER, APP_UPDATE_MESSAGE, MOBILE_SESSION_V2, MOBILE_SESSION_V3, MOBILE_SESSION_V4, WEB_SESSION_V3, parseAppVersion } from '@taptime/mobile-work-contract';
 import minimumAppBuilds from './minimumAppBuilds.json';
-import { isOfflineSequenceSkipCommand } from '@taptime/offline-sync-contract';
+import { SUN_OFFLINE_LIFECYCLE_PATH, isOfflineSequenceSkipCommand } from '@taptime/offline-sync-contract';
 import {isVoidTimeRequest,isVoidedTimeQuery} from '@taptime/mobile-work-contract';
 import { isCustomerHoursRequest, isSetCustomerQuotaRequest } from '@taptime/mobile-work-contract';
 import { isOrganizationPausedError } from '@taptime/backend-identity';
@@ -217,6 +217,7 @@ export const BACKEND_HTTP_ROUTES = Object.freeze({
   '/v2/session': 'session_v2',
   '/v1/scan-context/resolve': 'scan_context',
   '/v2/scan-context/resolve': 'scan_context_v2',
+  [SUN_LIFECYCLE_PATH]: 'lifecycle_v2',
   '/v1/lifecycle-events': 'lifecycle',
   '/v1/lifecycle-events/deferred': 'deferred_lifecycle',
   '/v1/offline-capture-leases': 'offline_capture_lease',
@@ -228,6 +229,7 @@ export const BACKEND_HTTP_ROUTES = Object.freeze({
   '/v1/lifecycle-events/offline': 'offline_lifecycle',
   '/v2/lifecycle-events/offline': 'offline_lifecycle_v2',
   '/v3/lifecycle-events/offline': 'offline_lifecycle_v3',
+  [SUN_OFFLINE_LIFECYCLE_PATH]: 'offline_lifecycle_v6',
   '/v5/lifecycle-events/offline': 'offline_lifecycle_v5',
   '/v4/lifecycle-events/offline': 'offline_lifecycle_v4',
   '/v1/lifecycle-events/reconcile': 'offline_reconciliation',
@@ -565,7 +567,7 @@ async function handleRequest(
     return;
   }
 
-  const expectedMembershipId = route === 'lifecycle' || route === 'deferred_lifecycle'
+  const expectedMembershipId = route === 'lifecycle' || route === 'lifecycle_v2' || route === 'deferred_lifecycle'
     ? expectedMembershipHeader(request, route === 'deferred_lifecycle')
     : undefined;
   if (expectedMembershipId === null) {
@@ -1381,9 +1383,9 @@ async function handleRequest(
     }
     return;
   }
-  if (route === 'offline_lifecycle_v4' || route === 'offline_lifecycle_v5') {
+  if (route === 'offline_lifecycle_v4' || route === 'offline_lifecycle_v5' || route === 'offline_lifecycle_v6') {
     await handleOfflineLifecycle(response, accessToken, body, dependencies, options,
-      correlationId, timeoutMilliseconds, route === 'offline_lifecycle_v5' ? 5 : 4, acceptsTimeDetails(request.headers.accept), request.headers.accept === TIME_DETAILS_ACCEPT_V3);
+      correlationId, timeoutMilliseconds, route === 'offline_lifecycle_v6' ? 6 : route === 'offline_lifecycle_v5' ? 5 : 4, acceptsTimeDetails(request.headers.accept), request.headers.accept === TIME_DETAILS_ACCEPT_V3);
     return;
   }
   if (route === 'offline_reconciliation') {
@@ -1438,7 +1440,7 @@ async function handleRequest(
     dependencies,
     options,
     correlationId,
-    timeoutMilliseconds, acceptsTimeDetails(request.headers.accept), (request.headers.accept === TIME_DETAILS_ACCEPT_V3 || request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT), request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT);
+    timeoutMilliseconds, acceptsTimeDetails(request.headers.accept), (request.headers.accept === TIME_DETAILS_ACCEPT_V3 || request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT), request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT, route === 'lifecycle_v2');
 }
 
 async function handleHealth(
@@ -2903,9 +2905,11 @@ async function handleLifecycle(
   includeTimeDetails = false,
   includeLocationDecisions = false,
   includeRecoveryState = false,
+  acceptsProof = false,
 ): Promise<void> {
   response.setHeader('Vary','Accept');
-  const command = parseLifecycleBody(accessToken, body);
+  const { capture, evidence } = splitCaptureProof(body, acceptsProof);
+  const command = parseLifecycleBody(accessToken, capture);
   if (command === null) {
     respondError(response, 400, 'invalid_request');
     return;
@@ -2913,19 +2917,19 @@ async function handleLifecycle(
 
   try {
     const result = await withTimeout(
-      dependencies.lifecycleIngestor.ingest(command, expectedMembershipId),
+      dependencies.lifecycleIngestor.ingest({...command, ...evidence}, expectedMembershipId),
       timeoutMilliseconds,
     );
     switch (result.status) {
       case 'restore_review_required': respondRestoreReviewRequired(response, includeRecoveryState); return;
       case 'synchronized':
-        respondJson(response, 200, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions));
+        respondJson(response, 200, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions, acceptsProof));
         return;
       case 'deferred':
-        respondJson(response, 202, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions));
+        respondJson(response, 202, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions, acceptsProof));
         return;
       case 'conflict':
-        respondJson(response, 409, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions));
+        respondJson(response, 409, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions, acceptsProof));
         return;
       case 'rejected':
         respondError(response, 401, 'unauthorized');
@@ -3124,34 +3128,35 @@ async function handleOfflineLifecycle(
   options: BackendHttpServerOptions,
   correlationId: string,
   timeoutMilliseconds: number,
-  version: 1 | 2 | 3 | 4 | 5 = 1,
+  version: 1 | 2 | 3 | 4 | 5 | 6 = 1,
   includeTimeDetails = false,
   includeLocationDecisions = false,
 ): Promise<void> {
   response.setHeader('Vary','Accept');
-  const command = version === 5 && isOfflineLifecycleEventCommandV4(body) ? body : version >= 4
-    ? parseOfflineLifecycleBodyV4(body)
+  const { capture, evidence } = splitCaptureProof(body, version === 6);
+  const command = version >= 5 && isOfflineLifecycleEventCommandV4(capture) ? capture : version >= 4
+    ? parseOfflineLifecycleBodyV4(capture)
     : version === 3
-    ? parseOfflineLifecycleBodyV3(body)
+    ? parseOfflineLifecycleBodyV3(capture)
     : version === 2
-      ? parseOfflineLifecycleBodyV2(body)
-      : parseOfflineLifecycleBody(body);
+      ? parseOfflineLifecycleBodyV2(capture)
+      : parseOfflineLifecycleBody(capture);
   if (command === null) {
     respondError(response, 400, 'invalid_request');
     return;
   }
   try {
     const result = await withTimeout(
-      dependencies.offlineLifecycleIngestor.ingest({ accessToken, command }),
+      dependencies.offlineLifecycleIngestor.ingest({ accessToken, command, ...evidence }),
       timeoutMilliseconds,
     );
     const responseResult = version >= 4 ? result : legacyOfflineLifecycleResult(result);
     switch (responseResult.status) {
       case 'synchronized':
-        respondJson(response, 200, negotiatedLifecycleResult(responseResult, includeTimeDetails, includeLocationDecisions));
+        respondJson(response, 200, negotiatedLifecycleResult(responseResult, includeTimeDetails, includeLocationDecisions, version === 6));
         return;
       case 'review_pending':
-        respondJson(response, 202, negotiatedLifecycleResult(responseResult, includeTimeDetails, includeLocationDecisions));
+        respondJson(response, 202, negotiatedLifecycleResult(responseResult, includeTimeDetails, includeLocationDecisions, version === 6));
         return;
       case 'pending':
         if (
@@ -3160,10 +3165,10 @@ async function handleOfflineLifecycle(
         ) {
           response.setHeader('Retry-After', String(responseResult.retryAfterSeconds));
         }
-        respondJson(response, 202, negotiatedLifecycleResult(responseResult, includeTimeDetails, includeLocationDecisions));
+        respondJson(response, 202, negotiatedLifecycleResult(responseResult, includeTimeDetails, includeLocationDecisions, version === 6));
         return;
       case 'conflict':
-        respondJson(response, 409, negotiatedLifecycleResult(responseResult, includeTimeDetails, includeLocationDecisions));
+        respondJson(response, 409, negotiatedLifecycleResult(responseResult, includeTimeDetails, includeLocationDecisions, version === 6));
         return;
       case 'authority_rejected':
         respondError(response, 401, 'unauthorized');
@@ -3368,6 +3373,7 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
     case 'lock_screen_capability':
     case 'lock_screen_action':
       return 'lock_screen_failed';
+    case 'lifecycle_v2':
     case 'lifecycle':
     case 'deferred_lifecycle':
     case 'manual_lifecycle_v2':
@@ -3391,6 +3397,7 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
     case 'offline_lifecycle':
     case 'offline_lifecycle_v2':
     case 'offline_lifecycle_v3':
+    case 'offline_lifecycle_v6':
     case 'offline_lifecycle_v5':
     case 'offline_lifecycle_v4':
     case 'restore_evidence_v2':
@@ -3477,6 +3484,7 @@ function isOfflineRoute(route: Route): boolean {
     || route === 'offline_lifecycle'
     || route === 'offline_lifecycle_v2'
     || route === 'offline_lifecycle_v3'
+    || route === 'offline_lifecycle_v6'
     || route === 'offline_lifecycle_v5'
     || route === 'offline_lifecycle_v4'
     || route === 'offline_sequence_skip'
@@ -4294,6 +4302,16 @@ function parseOfflineReconciliationBody(
   return { workEventIds: Object.freeze([...body.workEventIds]) };
 }
 
+// The capture remains valid when its evidence is malformed. The verifier then
+// routes the event for human review, retaining no raw proof in the event.
+function splitCaptureProof(body: unknown, enabled: boolean) {
+  if (enabled && isRecord(body) && Object.hasOwn(body, 'sunProof')) {
+    const { sunProof, ...capture } = body;
+    return { capture, evidence: { sunProof } };
+  }
+  return { capture: body, evidence: {} };
+}
+
 function parseLifecycleBody(
   accessToken: string,
   body: unknown,
@@ -4550,15 +4568,25 @@ function acceptsTimeDetails(accept: string | undefined): boolean {
   return accept === TIME_DETAILS_ACCEPT || accept === TIME_DETAILS_ACCEPT_V3 || accept === RECOVERY_LIFECYCLE_ACCEPT;
 }
 
-function negotiatedLifecycleResult<T>(value: T, includeTimeDetails: boolean, includeLocationDecisions = false): T {
+function negotiatedLifecycleResult<T>(value: T, includeTimeDetails: boolean, includeLocationDecisions = false, includeProofReasons = false): T {
   // Customer deletion is persisted precisely; existing mobile protocol versions use the historical-config reason.
   const map = (item: unknown): unknown => {
     if (Array.isArray(item)) return item.map(map);
     if (item === null || typeof item !== 'object') return item;
-    return Object.fromEntries(Object.entries(item).map(([key, value]) =>
-      [key, key === 'reason' && value === 'capture_time_out_of_bounds' && (item as { status?: unknown }).status === 'escalation_required' ? 'work_event_precedes_previous_accepted_work_event' : key === 'reason' && value === 'customer_deleted' ? 'historical_configuration_not_valid' : key === 'reason' && ((!includeTimeDetails && value === 'administration_stopped')
-        || (!includeLocationDecisions && value === 'work_location_unavailable'))
-        ? 'work_event_precedes_previous_accepted_work_event' : map(value)]));
+    const escalation = (item as {status?: unknown}).status === 'escalation_required';
+    return Object.fromEntries(Object.entries(item).map(([key, value]) => {
+      if (key !== 'reason') return [key, map(value)];
+      if (!includeProofReasons && isCaptureProofReviewReason(value)) {
+        return [key, escalation ? 'work_event_precedes_previous_accepted_work_event' : 'historical_configuration_not_valid'];
+      }
+      if (value === 'customer_deleted') return [key, 'historical_configuration_not_valid'];
+      if ((escalation && value === 'capture_time_out_of_bounds')
+        || (!includeTimeDetails && value === 'administration_stopped')
+        || (!includeLocationDecisions && value === 'work_location_unavailable')) {
+        return [key, 'work_event_precedes_previous_accepted_work_event'];
+      }
+      return [key, map(value)];
+    }));
   };
   return map(value) as T;
 }
