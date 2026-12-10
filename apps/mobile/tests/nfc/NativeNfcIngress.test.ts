@@ -42,6 +42,7 @@ describe('Native NFC ingress', () => {
 
   it('converts UID bytes and consumes a cold/warm Tag Dispatch capture once', () => {
     const source = {
+      administrationReadStart: () => ({ deliveryNumber: 0, elapsedMilliseconds: 0 }), finishUnidentifiedRead: vi.fn(), setAdministrationCardHeld: vi.fn(),
       hasPending: vi.fn(() => true),
       readPendingEvidence: vi.fn(() => pendingEvidence),
       consume: vi.fn()
@@ -64,6 +65,7 @@ describe('Native NFC ingress', () => {
 
   it('fails closed when native process-start evidence is inconsistent', () => {
     const source = {
+      administrationReadStart: () => ({ deliveryNumber: 0, elapsedMilliseconds: 0 }), finishUnidentifiedRead: vi.fn(), setAdministrationCardHeld: vi.fn(),
       hasPending: vi.fn(() => true),
       readPendingEvidence: vi.fn(() => ({
         ...pendingEvidence,
@@ -163,6 +165,36 @@ describe('Native NFC ingress', () => {
     expect(ingress.clear).not.toHaveBeenCalled();
     expect(authority.captureNativeNfcIngressAuthority)
       .toHaveBeenCalledWith(processStartEvidence);
+  });
+
+  it.each(['authority', 'capture'])('leaves a replacement delivery for a fresh poll after administration interrupted %s', async phase => {
+    let revision = 0;
+    let pending = true;
+    const gate = deferred<void>();
+    const scan = {
+      scan: vi.fn(async () => { if (phase === 'capture') await gate.promise; }),
+      nativeNfcIngressDiscarded: vi.fn(),
+    };
+    const source = {
+      get administrationRevision() { return revision; },
+      hasPending: () => pending,
+      readPendingEvidence: () => ({ ...pendingEvidence, elapsedRealtimeMilliseconds: 42 + revision }),
+      clear: vi.fn(() => { pending = false; }),
+    };
+    const lifecycle = new NativeNfcIngressLifecycle(source, scan, {
+      bindNativeNfcIngressRuntimeStart() {}, unbindNativeNfcIngressRuntimeStart() {},
+      captureNativeNfcIngressAuthority: async () => { if (phase === 'authority') await gate.promise; return {}; },
+      isNativeNfcIngressAuthorityCurrent: () => true,
+    }, vi.fn() as unknown as typeof setInterval, vi.fn() as typeof clearInterval);
+    lifecycle.start();
+    await Promise.resolve();
+    revision++;
+    gate.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(scan.scan).toHaveBeenCalledTimes(phase === 'capture' ? 1 : 0);
+    expect(source.clear).not.toHaveBeenCalled();
+    expect(scan.nativeNfcIngressDiscarded).not.toHaveBeenCalled();
+    lifecycle.stop();
   });
 
   it('discards a pending Tag when the coordinator rejects its authority', async () => {

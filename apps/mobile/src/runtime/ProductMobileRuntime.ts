@@ -143,7 +143,7 @@ export function createProductMobileRuntime(): ProductMobileRuntimeCreation {
     captureTimestamp: () => createTimestamp(new Date().toISOString()),
   });
   const nativeNfcIngress = new NativeNfcIngressCapturePort();
-  const nfcArbiter = new ExclusiveNfcCaptureArbiter(nfcAdapter, nativeNfcIngress);
+  const nfcArbiter = new ExclusiveNfcCaptureArbiter(nfcAdapter, Platform.OS === 'android' ? nativeNfcIngress : null);
   const lifecycleNfc = nfcArbiter.scope('lifecycle');
   const administrationNfc = nfcArbiter.scope('administration');
   const offlineLifecycle = new OfflineLifecycleClient(

@@ -23,6 +23,16 @@ describe('ExclusiveNfcCaptureArbiter', () => {
     await administration.cancelCapture(); expect(native.cancelCapture).toHaveBeenCalledTimes(1); capture.resolve({ status: 'cancelled' }); await active;
   });
 
+  it('keeps an explicit lifecycle scan out of administration before the reader is armed', async () => {
+    const native = { checkCapability: async () => 'ready' as const, scan: vi.fn(async () => ({ status: 'cancelled' as const })),
+      cancelCapture: async () => {}, stop: async () => {} };
+    const ingress = { waitingForAdministrationCard: true, consume: vi.fn(() => null) };
+    const lifecycle = new ExclusiveNfcCaptureArbiter(native, ingress).scope('lifecycle');
+    await expect(lifecycle.scan()).resolves.toEqual({ status: 'unavailable' });
+    expect(ingress.consume).not.toHaveBeenCalled();
+    expect(native.scan).not.toHaveBeenCalled();
+  });
+
   it('reserves native Tag Dispatch ingress for lifecycle capture and never administration setup', async () => {
     const ingressCapture: NfcScanCaptureResult = {
       status: 'captured',

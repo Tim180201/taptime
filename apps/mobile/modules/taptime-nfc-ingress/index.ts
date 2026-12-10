@@ -13,7 +13,15 @@ export interface NativeNfcIngressCaptureEvidence {
   readonly elapsedRealtimeMilliseconds: number;
 }
 
+export interface AdministrationReadStart {
+  readonly deliveryNumber: number;
+  readonly elapsedMilliseconds: number;
+}
+
 interface NativeNfcIngressModule {
+  administrationReadStart(): AdministrationReadStart;
+  finishUnidentifiedRead(afterDelivery: number): void;
+  setAdministrationCardHeld(uidHex: string, held: boolean, startedAt: number): void;
   hasPending(): boolean;
   readPendingEvidence(): NativeNfcIngressCaptureEvidence | null;
   consume(): NativeNfcIngressCapture | null;
@@ -24,6 +32,15 @@ interface NativeNfcIngressModule {
 const nativeModule = requireOptionalNativeModule<NativeNfcIngressModule>('TapTimeNfcIngress');
 
 export default {
+  administrationReadStart(): AdministrationReadStart {
+    return nativeModule?.administrationReadStart() ?? { deliveryNumber: 0, elapsedMilliseconds: 0 };
+  },
+  finishUnidentifiedRead(afterDelivery: number): void {
+    nativeModule?.finishUnidentifiedRead(afterDelivery);
+  },
+  setAdministrationCardHeld(uidHex: string, held: boolean, startedAt: number): void {
+    nativeModule?.setAdministrationCardHeld(uidHex, held, startedAt);
+  },
   hasPending(): boolean {
     return nativeModule?.hasPending() ?? false;
   },
