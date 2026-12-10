@@ -59,8 +59,10 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 cp --preserve=mode,ownership -- "$ENV_FILE" "$stage/original"
 cp --preserve=mode,ownership -- "$stage/original" "$stage/environment"
-meta="$(openssl rand -hex 16)" && [[ "$meta" =~ ^[0-9a-f]{32}$ ]] || fail 'Schlüsselerzeugung fehlgeschlagen.'
-master="$(openssl rand -hex 32)" && [[ "$master" =~ ^[0-9a-f]{64}$ ]] || fail 'Schlüsselerzeugung fehlgeschlagen.'
+meta="$(openssl rand -hex 16)" || fail 'Schlüsselerzeugung fehlgeschlagen.'
+[[ "$meta" =~ ^[0-9a-f]{32}$ ]] || fail 'Schlüsselerzeugung fehlgeschlagen.'
+master="$(openssl rand -hex 32)" || fail 'Schlüsselerzeugung fehlgeschlagen.'
+[[ "$master" =~ ^[0-9a-f]{64}$ ]] || fail 'Schlüsselerzeugung fehlgeschlagen.'
 printf '\n%s=%s\n%s=%s\n' "$META" "$meta" "$MASTER" "$master" >> "$stage/environment"
 unset meta master
 cmp -s "$ENV_FILE" "$stage/original" || fail 'Konfiguration zwischenzeitlich geändert.'
