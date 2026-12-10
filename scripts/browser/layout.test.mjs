@@ -99,6 +99,22 @@ layoutTest('admin-web', 'T149a brand colors, logo bounds, accessibility and sign
     } finally { await page.close(); }
   }
 });
+for (const width of [320, 1440]) layoutTest('admin-web', `ordered reviews at ${width}px`, { skip: !!process.env.TAPTIME_LAYOUT_SOURCE }, async () => {
+  const page = await browser.newPage({ viewport: { width, height: 900 } });
+  try {
+    await page.goto(webs['admin-web'].origin + '/pruefungen#ordered-reviews');
+    const row = page.locator('.review-case').nth(1);
+    const hint = row.getByText('Erst den älteren Fall dieser Person entscheiden. Er steht weiter oben.', { exact: true });
+    await hint.waitFor();
+    const buttons = row.locator('.entity-actions');
+    assert.ok(await buttons.getByRole('button', { name: 'So lassen' }).isDisabled());
+    const actionsBox = await buttons.boundingBox(), hintBox = await hint.boundingBox();
+    assert.ok(hintBox.y >= actionsBox.y + actionsBox.height - 1);
+    const { geometry, axe } = await measure(page);
+    assert.deepEqual(geometry, []);
+    assert.deepEqual(axe, []);
+  } finally { await page.close(); }
+});
 layoutTest('admin-web', 'T055c recovery cases, keyboard focus and retained incomplete closure', { skip: !!process.env.TAPTIME_LAYOUT_SOURCE }, async () => {
   await verifyT055c(browser, webs['admin-web']);
 });

@@ -44,6 +44,7 @@ import type {
 } from './contracts';
 import { isSafeEmployeeProjectionPage } from './employeeProjectionSafety';
 import { manualResultMessage } from './manualCapture';
+import { requiresOrderedReview } from './reviewOrder';
 import { monthTimeWindow } from './navigation';
 
 // T-040: the sign-in adapter names the cause; the coordinator never guesses "wrong password".
@@ -2274,7 +2275,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
         && followupRefreshEpoch === this.refreshEpoch
         && this.state.status === 'ready'
       ) {
-        this.setState({ ...this.state, notice: { kind: 'error', text: adjudicationConflictNotice(result.code) } });
+        this.setState({ ...this.state, notice: { kind: 'error', text: adjudicationConflictNotice(result.code, intent.reviewItem.source) } });
       }
     } else {
       this.setState({
@@ -3329,7 +3330,10 @@ function correctionConflictNotice(code: string): string {
   return 'Die Arbeitszeit wurde inzwischen geändert; Ihre Korrektur wurde nicht gespeichert. Prüfen Sie die neu geladenen Daten und versuchen Sie es erneut.';
 }
 
-function adjudicationConflictNotice(code: string): string {
+function adjudicationConflictNotice(code: string, source: SafeReviewItem['source']): string {
+  if (code === 'time_review_conflict' && requiresOrderedReview(source)) {
+    return 'Ein älterer Fall dieser Person muss zuerst entschieden werden. Laden Sie „Zeiten prüfen“ neu.';
+  }
   if (code === 'outside_window' || code === 'review_open' || code === 'overlap') return timeEditMessages[code];
   if (code === 'invalid_interval') return 'Das Ende liegt in der Zukunft oder die Zeit dauert länger als 24 Stunden.';
   if (code === 'after_departure') return 'Zeiten und Prüffälle dürfen nur bis zum Austritt der Person reichen.';
