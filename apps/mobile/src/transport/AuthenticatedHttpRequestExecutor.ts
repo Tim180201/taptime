@@ -125,10 +125,11 @@ export class AuthenticatedHttpRequestExecutor implements AuthenticatedJsonPostPo
           ) {
             return { status: 'completed', value: { status: 'unavailable' } };
           }
-          // T-047 has named business outcomes on 429/503. Only its dedicated client
-          // opts into reading their bounded bodies; existing transport behavior is unchanged.
-          const accountInvitation = this.preserveAccountInvitationErrors
-            && endpoint.pathname === '/v1/administration/employee-account-invitations';
+          // Only the invitation client reads named failures from these bounded response bodies.
+          const accountInvitation = this.preserveAccountInvitationErrors && (
+            endpoint.pathname === '/v1/administration/employee-account-invitations'
+            || (response.status === 429 && endpoint.pathname === '/v1/administration/employee-account-invitations/resend')
+          );
           if ((response.status === 429 || response.status >= 500) && !accountInvitation) {
             const retryAfter = parseRetryAfter(response.headers.get('retry-after'));
             if (retryAfter.status === 'invalid') {

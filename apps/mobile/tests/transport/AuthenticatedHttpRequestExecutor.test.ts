@@ -111,6 +111,17 @@ describe('AuthenticatedHttpRequestExecutor', () => {
     );
   });
 
+  it.each([
+    [false, '/v1/administration/employee-account-invitations/resend', 429],
+    [true, '/v1/administration/employee-account-invitations/resend', 503],
+    [true, '/v1/administration/managed-person-time', 429],
+  ] as const)('keeps transient handling with invitation errors %s on %s for HTTP %s', async (optIn, path, status) => {
+    const executor = new AuthenticatedHttpRequestExecutor(new FixedAuthentication(),
+      async () => Response.json({ error: { code: 'invitation_rate_limited' } }, { status }), undefined, optIn);
+    await expect(executor.post(new URL(path, 'https://api.example.test'), '{}'))
+      .resolves.toEqual({ status: 'transient_failure' });
+  });
+
   it.each([429, 500, 503])('maps HTTP %s to a typed transient failure', async (status) => {
     const executor = new AuthenticatedHttpRequestExecutor(
       new FixedAuthentication(),

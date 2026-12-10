@@ -6,6 +6,9 @@ import {
   type ProductSessionRuntimeOwner,
   type ProductMobileWorkRuntimeOwner,
 } from '../../src/runtime/DefaultProductMobileRuntime';
+import { EmployeesCoordinator } from '../../src/employees/EmployeesCoordinator';
+import { TapTimeEmployeesApiClient } from '../../src/employees/TapTimeEmployeesApiClient';
+import { AuthenticatedHttpRequestExecutor } from '../../src/transport/AuthenticatedHttpRequestExecutor';
 import { MobileWorkCoordinator } from '../../src/work/MobileWorkCoordinator';
 import type { ProductScanState } from '../../src/scan/contracts';
 import type { AdminSetupState } from '../../src/administration/contracts';
@@ -71,7 +74,7 @@ class FakeAdministrationRuntimeOwner {
   getState(): AdminSetupState { return { status: 'inactive' }; }
 }
 
-function setup(work?: ProductMobileWorkRuntimeOwner) {
+function setup(work?: ProductMobileWorkRuntimeOwner, employees?: EmployeesCoordinator) {
   const session = new FakeSessionRuntimeOwner();
   const scan = new FakeScanRuntimeOwner();
   const administration = new FakeAdministrationRuntimeOwner();
@@ -80,7 +83,8 @@ function setup(work?: ProductMobileWorkRuntimeOwner) {
     stop: vi.fn<() => void>(),
   };
   const serverTransport = Object.freeze({}) as ProductServerTransport;
-  const runtime = new DefaultProductMobileRuntime(session, appState, serverTransport, scan, administration, undefined, work);
+  const runtime = new DefaultProductMobileRuntime(session, appState, serverTransport, scan, administration,
+    undefined, work, undefined, undefined, undefined, employees);
   return { session, scan, administration, appState, runtime };
 }
 
@@ -333,3 +337,33 @@ describe('account-scoped scan protection', () => {
 });
 
 it('T116 refreshes the grant only after confirmed card removal',async()=>{const {runtime,scan,administration}=setup();administration.removeTag.mockResolvedValueOnce({status:'assignment_changed'});await runtime.administration.removeTag?.('tag','assignment');expect(scan.refreshOfflineGrant).not.toHaveBeenCalled();await runtime.administration.removeTag?.('tag','assignment');expect(scan.refreshOfflineGrant).toHaveBeenCalledOnce();});
+
+it('returns the resend cooldown through the employee capability for the selected person', async () => {
+  const snapshot = { generation: 1, session: { userId: '10000000-0000-4000-8000-000000000001',
+    membershipId: '20000000-0000-4000-8000-000000000001', organizationId: '30000000-0000-4000-8000-000000000001',
+    nfcSetupAvailable: false, role: 'administrator' as const, managementScope: { kind: 'organization' as const } } };
+  const person = { membershipId: '20000000-0000-4000-8000-000000000002', displayName: 'Testperson', role: 'employee' as const,
+    location: null, isRunning: false, runningSince: null, runningTargetDisplayName: null };
+  const request = vi.fn<typeof fetch>(async () => Response.json({ error: { code: 'invitation_rate_limited' } }, { status: 429 }));
+  const transport = new AuthenticatedHttpRequestExecutor({ executeAuthenticatedRequest: attempt => attempt(() => 'test-token') },
+    request, undefined, true);
+  const api = new TapTimeEmployeesApiClient('https://api.example.test', transport);
+  vi.spyOn(api, 'summary').mockResolvedValue({ status: 'ready', value: {
+    serverTime: '2026-10-19T12:00:00Z', runningCount: 0, totalCount: 1, people: [person], nextCursor: null,
+  } });
+  vi.spyOn(api, 'personTime').mockImplementation(async query => ({ status: 'ready', value: {
+    activeRecord: null, records: [], nextCursor: null, windowStartedAt: query.fromInclusive, windowEndedAt: query.toExclusive,
+  } }));
+  const commandId = '40000000-0000-4000-8000-000000000001';
+  const coordinator = new EmployeesCoordinator({ capture: () => snapshot, isCurrent: s => s === snapshot,
+    subscribe: () => () => {} }, api, () => commandId);
+  const { runtime } = setup(undefined, coordinator);
+  const employees = runtime.employees!;
+  await employees.refresh();
+  await employees.openPerson(person);
+  await expect(employees.resendInvitation!()).resolves.toBe('invitation_rate_limited');
+  const [url, init] = request.mock.calls[0]!;
+  expect(new URL(String(url)).pathname).toBe('/v1/administration/employee-account-invitations/resend');
+  expect(JSON.parse(String(init?.body))).toEqual({ expectedMembershipId: snapshot.session.membershipId,
+    targetMembershipId: person.membershipId, commandId });
+});

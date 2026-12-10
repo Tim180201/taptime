@@ -151,6 +151,7 @@ export class DefaultProductMobileRuntime implements ProductMobileRuntime {
       loadMore: () => employees.loadMore(), openPerson: (person: import('../employees/contracts').ManagedPerson) => employees.openPerson(person),
       loadPersonMonth: (month: string) => employees.loadPersonMonth(month),
       openInvitation: () => employees.openInvitation(), invite: (name: string,email: string,location: string|null) => employees.invite(name,email,location),
+      resendInvitation: () => employees.resendInvitation(),
       back: () => employees.back(), leave: () => employees.leave(),
     }) : undefined;
     // React receives a real narrow facade, not the coordinator object that owns C2 token access.
