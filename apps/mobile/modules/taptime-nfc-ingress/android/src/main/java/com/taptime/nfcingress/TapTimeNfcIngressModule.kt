@@ -4,6 +4,8 @@ import android.content.Intent
 import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import expo.modules.kotlin.modules.Module
@@ -21,6 +23,54 @@ data class PendingNfcCapture(
 object TapTimeNfcIngress {
   private const val PROCESS_START_INTENT = "process_start_intent"
   private const val ACTIVITY_DELIVERY_INTENT = "activity_delivery_intent"
+
+  // Reader teardown can redispatch the same tag. One second covers four JS polling intervals.
+  private const val REDISPATCH_WINDOW_MS = 1_000L
+  private class AdministrationCard(var holds: Int = 0, var untilElapsed: Long = 0)
+  private val administrationCards = mutableMapOf<String, AdministrationCard>()
+  private val cleanup by lazy { Handler(Looper.getMainLooper()) }
+
+  @Synchronized
+  fun setAdministrationCardHeld(uidHex: String, held: Boolean, startedAt: Long) {
+    if (held) {
+      administrationCards.getOrPut(uidHex) { AdministrationCard() }.holds++
+      val capture = pending
+      if (capture?.intentOrigin == ACTIVITY_DELIVERY_INTENT &&
+        capture.elapsedRealtimeMilliseconds >= startedAt - REDISPATCH_WINDOW_MS &&
+        capture.uid.toHex() == uidHex) pending = null
+    } else {
+      val card = administrationCards[uidHex] ?: return
+      if (--card.holds > 0) return
+      card.untilElapsed = SystemClock.elapsedRealtime() + REDISPATCH_WINDOW_MS
+      cleanup.postDelayed({ expireCard(uidHex) }, REDISPATCH_WINDOW_MS)
+    }
+  }
+
+  @Synchronized
+  private fun expireCard(uidHex: String) {
+    val card = administrationCards[uidHex] ?: return
+    if (card.holds == 0 && SystemClock.elapsedRealtime() >= card.untilElapsed) administrationCards.remove(uidHex)
+  }
+
+  private fun ByteArray.toHex() = joinToString("") { byte -> "%02X".format(byte) }
+
+  private var deliveries = 0L
+
+  @Synchronized
+  fun administrationReadStart() = mapOf(
+    "deliveryNumber" to deliveries.toDouble(),
+    "elapsedMilliseconds" to SystemClock.elapsedRealtime().toDouble()
+  )
+
+  @Synchronized
+  fun finishUnidentifiedRead(afterDelivery: Long) {
+    // Cancellation can beat DiscoverTag. Only a fresh Activity delivery belongs to that read.
+    val capture = pending ?: return
+    if (deliveries == afterDelivery || capture.intentOrigin != ACTIVITY_DELIVERY_INTENT) return
+    val uid = capture.uid.toHex()
+    setAdministrationCardHeld(uid, true, capture.elapsedRealtimeMilliseconds)
+    setAdministrationCardHeld(uid, false, capture.elapsedRealtimeMilliseconds)
+  }
 
   private var pending: PendingNfcCapture? = null
   private var processStartIntentWindowOpen = true
@@ -72,10 +122,14 @@ object TapTimeNfcIngress {
     if (pending != null) return
     val uid = tag?.id?.copyOf() ?: return
     if (uid.isEmpty() || uid.size > 32) return
+    val elapsed = SystemClock.elapsedRealtime()
+    val card = if (administrationCards.isEmpty()) null else administrationCards[uid.toHex()]
+    if (intentOrigin == ACTIVITY_DELIVERY_INTENT && card != null && (card.holds > 0 || elapsed < card.untilElapsed)) return
+    deliveries++
     pending = PendingNfcCapture(
       uid,
       System.currentTimeMillis(),
-      SystemClock.elapsedRealtime(),
+      elapsed,
       android.os.Process.getStartElapsedRealtime(),
       intentOrigin
     )
@@ -110,6 +164,15 @@ object TapTimeNfcIngress {
 class TapTimeNfcIngressModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("TapTimeNfcIngress")
+
+    Function("administrationReadStart") { TapTimeNfcIngress.administrationReadStart() }
+    Function("finishUnidentifiedRead") { afterDelivery: Double ->
+      TapTimeNfcIngress.finishUnidentifiedRead(afterDelivery.toLong())
+    }
+
+    Function("setAdministrationCardHeld") { uidHex: String, held: Boolean, startedAt: Double ->
+      TapTimeNfcIngress.setAdministrationCardHeld(uidHex, held, startedAt.toLong())
+    }
 
     Function("consume") {
       TapTimeNfcIngress.consume()?.let { capture ->

@@ -1,11 +1,16 @@
 import {
+  CANONICAL_NFC_UID_PREFIX,
   createCanonicalNfcUidPayload,
   createTimestamp,
   type NfcScanCaptureResult,
 } from '@taptime/core';
-import NativeIngress from '../../modules/taptime-nfc-ingress';
+import type { AdministrationCardOperation } from './ExclusiveNfcCaptureArbiter';
+import NativeIngress, { type AdministrationReadStart } from '../../modules/taptime-nfc-ingress';
 
 export interface NativeNfcIngressSource {
+  administrationReadStart(): AdministrationReadStart;
+  finishUnidentifiedRead(afterDelivery: number): void;
+  setAdministrationCardHeld(uidHex: string, held: boolean, startedAt: number): void;
   hasPending(): boolean;
   readPendingEvidence(): NativeNfcIngressCaptureEvidence | null;
   consume(): {
@@ -24,6 +29,34 @@ export interface NativeNfcIngressCaptureEvidence {
 }
 
 export class NativeNfcIngressCapturePort {
+  private unidentifiedCardOperations = 0;
+  administrationRevision = 0;
+
+  get waitingForAdministrationCard(): boolean { return this.unidentifiedCardOperations > 0; }
+
+  beginCardOperation(): AdministrationCardOperation {
+    const start = this.source.administrationReadStart();
+    this.unidentifiedCardOperations++;
+    this.administrationRevision++;
+    const cards = new Set<string>();
+    return {
+      claim: payload => {
+        const uidHex = payload.slice(CANONICAL_NFC_UID_PREFIX.length);
+        if (cards.has(uidHex)) return;
+        this.source.setAdministrationCardHeld(uidHex, true, start.elapsedMilliseconds);
+        if (cards.size === 0) this.unidentifiedCardOperations--;
+        cards.add(uidHex);
+      },
+      finish: () => {
+        if (cards.size === 0) {
+          this.unidentifiedCardOperations--;
+          this.source.finishUnidentifiedRead(start.deliveryNumber);
+        }
+        for (const uidHex of cards) this.source.setAdministrationCardHeld(uidHex, false, start.elapsedMilliseconds);
+      },
+    };
+  }
+
   constructor(private readonly source: NativeNfcIngressSource = NativeIngress) {}
 
   hasPending(): boolean {
@@ -108,7 +141,7 @@ export class NativeNfcIngressLifecycle {
     private readonly ingress: Pick<
       NativeNfcIngressCapturePort,
       'hasPending' | 'readPendingEvidence' | 'clear'
-    >,
+    > & Partial<Pick<NativeNfcIngressCapturePort, 'waitingForAdministrationCard' | 'administrationRevision'>>,
     private readonly scan: NativeNfcIngressScanCapability,
     private readonly authority: NativeNfcIngressAuthorityReader,
     private readonly schedule: typeof setInterval = setInterval,
@@ -131,7 +164,8 @@ export class NativeNfcIngressLifecycle {
   }
 
   private async tick(): Promise<void> {
-    if (this.checking || !this.ingress.hasPending()) return;
+    if (this.checking || this.ingress.waitingForAdministrationCard || !this.ingress.hasPending()) return;
+    const revision = this.ingress.administrationRevision;
     this.checking = true;
     try {
       const evidence = this.ingress.readPendingEvidence();
@@ -140,6 +174,9 @@ export class NativeNfcIngressLifecycle {
         return;
       }
       const authority = await this.authority.captureNativeNfcIngressAuthority(evidence);
+      // Administration may have claimed this delivery while authority was being restored.
+      // Poll the remaining slot afresh without clearing a different card or requesting a retry.
+      if (revision !== this.ingress.administrationRevision) return;
       const currentEvidence = this.ingress.readPendingEvidence();
       if (
         authority === null
@@ -157,7 +194,7 @@ export class NativeNfcIngressLifecycle {
       }
       if (this.scan.scanNativeNfcIngress) await this.scan.scanNativeNfcIngress();
       else await this.scan.scan();
-      if (this.ingress.hasPending()) this.discard();
+      if (revision === this.ingress.administrationRevision && this.ingress.hasPending()) this.discard();
     } finally {
       this.checking = false;
     }

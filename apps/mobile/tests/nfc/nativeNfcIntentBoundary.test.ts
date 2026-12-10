@@ -14,6 +14,30 @@ const native = vi.hoisted(() => ({
     processStartElapsedRealtimeMilliseconds: number; bootMarker: string;
     intentOrigin: 'process_start_intent' | 'activity_delivery_intent';
   },
+  now: 0,
+  deliveries: 0,
+  administrationReadStart() { return { deliveryNumber: this.deliveries, elapsedMilliseconds: this.now }; },
+  finishUnidentifiedRead(after: number) {
+    if (this.deliveries !== after && this.pending?.intentOrigin === 'activity_delivery_intent') {
+      const uid = Buffer.from(this.pending.uid).toString('hex').toUpperCase();
+      this.setAdministrationCardHeld(uid, true, this.now);
+      this.setAdministrationCardHeld(uid, false, this.now);
+    }
+  },
+  held: new Map<string, number>(),
+  until: new Map<string, number>(),
+  setAdministrationCardHeld(uid: string, held: boolean, startedAt: number) {
+    if (held) {
+      this.held.set(uid, (this.held.get(uid) ?? 0) + 1);
+      if (this.pending?.intentOrigin === 'activity_delivery_intent' && this.pending.elapsedRealtimeMilliseconds >= startedAt - 1_000
+        && Buffer.from(this.pending.uid).toString('hex').toUpperCase() === uid) this.clear();
+    } else {
+      const remaining = (this.held.get(uid) ?? 1) - 1;
+      if (remaining > 0) { this.held.set(uid, remaining); return; }
+      this.held.delete(uid);
+      this.until.set(uid, this.now + 1_000);
+    }
+  },
   hasPending() { return this.pending !== null; },
   readPendingEvidence() { return this.pending; },
   consume() { const capture = this.pending; this.pending = null; return capture; },
@@ -22,6 +46,9 @@ const native = vi.hoisted(() => ({
 }));
 vi.mock('expo-modules-core', () => ({ requireOptionalNativeModule: () => native }));
 
+import { createCanonicalNfcUidPayload, type NfcScanCaptureResult } from '@taptime/core';
+import { AdminSetupCoordinator } from '../../src/administration/AdminSetupCoordinator';
+import type { CapturedTagAction } from '../../src/nfc/IosNfcSession';
 import { NativeNfcIngressCapturePort, NativeNfcIngressLifecycle } from '../../src/nfc/NativeNfcIngress';
 import { ExclusiveNfcCaptureArbiter } from '../../src/nfc/ExclusiveNfcCaptureArbiter';
 import { OfflineCaptureCoordinator } from '../../src/offline/OfflineCaptureCoordinator';
@@ -49,6 +76,218 @@ const source = readFileSync(new URL(
 // Source boundary checks, not a Kotlin/device execution claim. All entrances must share the
 // same tag-required predicate; a normal web link must never turn into NFC time evidence.
 describe('native NFC intent boundary', () => {
+  describe.each(['setup', 'inspect'] as const)('%s card', operation => {
+    it.each(['before', 'during', 'after'] as const)('never stamps an intent delivered %s the administration read', async timing => {
+      const h = ingressHarness(false, { administration: true });
+      const scan = vi.spyOn(h.capture, 'scanNativeNfcIngress');
+      let finishRead!: (value: NfcScanCaptureResult) => void;
+      h.readerScan.mockImplementationOnce(() => new Promise(resolve => { finishRead = resolve; }));
+      try {
+        await h.runtime.start();
+        await h.ready();
+        await h.admin.start();
+        h.advance();
+        const deliver = () => h.deliver('activity_delivery_intent', h.elapsed());
+        if (timing === 'before') deliver();
+        const running = operation === 'setup' ? h.admin.provision(uuid(11), 'Eingang') : h.admin.inspectTag();
+        await vi.waitFor(() => expect(h.readerScan).toHaveBeenCalledOnce());
+        if (timing === 'during') deliver();
+        finishRead({ status: 'captured', payload: createCanonicalNfcUidPayload('04AABBCC') });
+        await running;
+        expect(h.admin.getState()).toMatchObject({ outcome: { status: operation === 'setup' ? 'tag_provisioned' : 'tag_checked' } });
+        if (timing === 'after') {
+          h.advance(200);
+          deliver();
+          h.advance(2_000); // A late poll must still use the delivery time.
+        }
+        h.poll();
+        await vi.waitFor(() => expect(native.hasPending()).toBe(false));
+        await Promise.all(scan.mock.results.map(result => result.value));
+        expect(h.appendEvent).not.toHaveBeenCalled();
+        expect(h.sent).toHaveLength(0);
+        expect(h.readerScan).toHaveBeenCalledOnce();
+      } finally { await h.admin.stop(); await h.close(); }
+    });
+  });
+
+  it('keeps a different pending card through inspection and an in-flight authority check', async () => {
+    const h = ingressHarness(false, { administration: true });
+    const readAuthority = vi.spyOn(h.capture, 'captureNativeNfcIngressAuthority');
+    const release = h.holdIngress();
+    try {
+      await h.runtime.start();
+      await h.ready();
+      await h.admin.start();
+      h.advance();
+      h.deliver('activity_delivery_intent', h.elapsed());
+      h.poll();
+      expect(readAuthority).toHaveBeenCalledOnce();
+      h.readerScan.mockResolvedValueOnce({ status: 'captured', payload: createCanonicalNfcUidPayload('04010203') });
+      await h.admin.inspectTag();
+      release();
+      await vi.waitFor(() => {
+        h.poll();
+        expect(h.sent).toHaveLength(1);
+      });
+      expect(h.readerScan).toHaveBeenCalledOnce();
+      expect(h.capture.getState().nativeNfcRetryRequired).toBeUndefined();
+    } finally { release(); await h.admin.stop(); await h.close(); }
+  });
+
+  it.each(['before', 'during'] as const)('handles a warm delivery from %s a cancelled reader', async timing => {
+    const h = ingressHarness(false, { administration: true });
+    let finishRead!: (value: NfcScanCaptureResult) => void;
+    h.readerScan.mockImplementationOnce(() => new Promise(resolve => { finishRead = resolve; }));
+    try {
+      await h.runtime.start();
+      await h.ready();
+      await h.admin.start();
+      h.advance();
+      if (timing === 'before') h.deliver('activity_delivery_intent', h.elapsed());
+      const inspection = h.admin.inspectTag();
+      if (timing === 'during') h.deliver('activity_delivery_intent', h.elapsed());
+      h.poll();
+      await Promise.resolve();
+      expect(h.readerScan).toHaveBeenCalledOnce();
+      expect(native.hasPending()).toBe(true);
+      finishRead({ status: 'cancelled' });
+      await inspection;
+      h.poll();
+      if (timing === 'before') await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+      else {
+        expect(native.hasPending()).toBe(false);
+        h.deliver('activity_delivery_intent', h.elapsed());
+        expect(native.hasPending()).toBe(false);
+        expect(h.appendEvent).not.toHaveBeenCalled();
+      }
+      expect(h.capture.getState().nativeNfcRetryRequired).toBeUndefined();
+    } finally { await h.admin.stop(); await h.close(); }
+  });
+
+  it.each([false, true])('owns a delivery during the setup network check when online=%s and no UID is read', async online => {
+    let finishCheck!: (value: boolean) => void;
+    const h = ingressHarness(false, { administration: true,
+      setupOnline: () => new Promise(resolve => { finishCheck = resolve; }) });
+    try {
+      await h.runtime.start();
+      await h.ready();
+      await h.admin.start();
+      h.advance();
+      h.readerScan.mockResolvedValueOnce({ status: 'timed_out' });
+      const setup = h.admin.provision(uuid(11), 'Eingang');
+      h.deliver('activity_delivery_intent', h.elapsed());
+      h.poll();
+      finishCheck(online);
+      await setup;
+      expect(h.admin.getState()).toMatchObject({ outcome: { status: online ? 'timed_out' : 'setup_offline' } });
+      expect(native.hasPending()).toBe(false);
+      expect(h.appendEvent).not.toHaveBeenCalled();
+    } finally { await h.admin.stop(); await h.close(); }
+  });
+
+  it('releases an abandoned setup while its network check is still pending', async () => {
+    let finishCheck!: (online: boolean) => void;
+    const h = ingressHarness(false, { administration: true,
+      setupOnline: () => new Promise(resolve => { finishCheck = resolve; }) });
+    try {
+      await h.runtime.start();
+      await h.ready();
+      await h.admin.start();
+      h.advance();
+      const setup = h.admin.provision(uuid(11), 'Eingang');
+      h.deliver('activity_delivery_intent', h.elapsed(), '04010203');
+      await h.admin.cancel();
+      h.deliver('activity_delivery_intent', h.elapsed());
+      h.poll();
+      await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+      finishCheck(true);
+      await setup;
+      expect(h.readerScan).not.toHaveBeenCalled();
+    } finally { finishCheck?.(true); await h.admin.stop(); await h.close(); }
+  });
+
+  it('stamps a different card while the inspection response is outstanding', async () => {
+    let release!: () => void;
+    const response = new Promise<void>(resolve => { release = resolve; });
+    const h = ingressHarness(false, { administration: true, inspectionResponse: response });
+    try {
+      await h.runtime.start();
+      await h.ready();
+      await h.admin.start();
+      h.advance();
+      h.readerScan.mockResolvedValueOnce({ status: 'captured', payload: createCanonicalNfcUidPayload('04010203') });
+      const inspection = h.admin.inspectTag();
+      await vi.waitFor(() => expect(native.held.has('04010203')).toBe(true));
+      h.advance(5_000);
+      h.deliver('activity_delivery_intent', h.elapsed(), '04010203');
+      expect(native.hasPending()).toBe(false);
+      h.deliver('activity_delivery_intent', h.elapsed());
+      h.poll();
+      await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+      release();
+      await inspection;
+      expect(h.readerScan).toHaveBeenCalledOnce();
+    } finally { release(); await h.admin.stop(); await h.close(); }
+  });
+
+  it('keeps the original cold-start tap when the same card is inspected during restoration', async () => {
+    const h = ingressHarness(true, { administration: true });
+    const release = h.holdIngress();
+    try {
+      h.deliver('process_start_intent', 50);
+      await h.runtime.start();
+      await vi.waitFor(() => expect(h.capture.getState().status).toBe('ready'));
+      await h.admin.start();
+      h.readerScan.mockResolvedValueOnce({ status: 'captured', payload: createCanonicalNfcUidPayload('04AABBCC') });
+      await h.admin.inspectTag();
+      expect(native.hasPending()).toBe(true);
+      release();
+      await vi.waitFor(() => { h.poll(); expect(h.sent).toHaveLength(1); });
+      h.deliver('activity_delivery_intent', h.elapsed());
+      expect(native.hasPending()).toBe(false);
+      expect(h.readerScan).toHaveBeenCalledOnce();
+    } finally { release(); await h.admin.stop(); await h.close(); }
+  });
+
+  it('keeps an older warm tap of the same card waiting for authority', async () => {
+    const h = ingressHarness(false, { administration: true });
+    const release = h.holdIngress();
+    try {
+      await h.runtime.start();
+      await h.ready();
+      await h.admin.start();
+      h.advance();
+      h.deliver('activity_delivery_intent', h.elapsed());
+      h.poll();
+      h.advance(5_000);
+      h.readerScan.mockResolvedValueOnce({ status: 'captured', payload: createCanonicalNfcUidPayload('04AABBCC') });
+      await h.admin.inspectTag();
+      expect(native.hasPending()).toBe(true);
+      release();
+      await vi.waitFor(() => { h.poll(); expect(h.sent).toHaveLength(1); });
+    } finally { release(); await h.admin.stop(); await h.close(); }
+  });
+
+  it('accepts a fresh tap of the inspected card after the redispatch window', async () => {
+    const h = ingressHarness(false, { administration: true });
+    try {
+      await h.runtime.start();
+      await h.ready();
+      await h.admin.start();
+      h.advance();
+      h.readerScan.mockResolvedValueOnce({ status: 'captured', payload: createCanonicalNfcUidPayload('04AABBCC') });
+      await h.admin.inspectTag();
+      h.advance(999);
+      h.deliver('activity_delivery_intent', h.elapsed());
+      expect(native.hasPending()).toBe(false);
+      h.advance(1);
+      h.deliver('activity_delivery_intent', h.elapsed());
+      h.poll();
+      await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+      expect(h.readerScan).toHaveBeenCalledOnce();
+    } finally { await h.admin.stop(); await h.close(); }
+  });
+
   it.each(['token', 'grant', 'lock-screen'] as const)('T139 keeps the cold-start card through %s renewal', async renewal => {
     const h = ingressHarness(true, { lockScreen: renewal === 'lock-screen' });
     const release = h.holdIngress();
@@ -313,9 +552,12 @@ describe('native NFC intent boundary', () => {
 function uuid(value: number) { return `00000000-0000-4000-8000-${String(value).padStart(12, '0')}`; }
 
 function ingressHarness(restoreSession = false, options: {
-  filename?: string; offline?: boolean; processStart?: number; elapsed?: number; lockScreen?: boolean;
+  filename?: string; offline?: boolean; processStart?: number; elapsed?: number; lockScreen?: boolean; administration?: boolean;
+  setupOnline?: () => Promise<boolean>; inspectionResponse?: Promise<void>;
 } = {}) {
   native.clear();
+  native.held.clear();
+  native.until.clear();
   let elapsed = options.elapsed ?? 100, leaseCalls = 0, sequence = 100;
   const processStart = options.processStart ?? 10;
   let offline = options.offline ?? false;
@@ -324,7 +566,7 @@ function ingressHarness(restoreSession = false, options: {
   let refreshGate: Promise<void> | null = null;
   const leases = new Map<string, { issuedAt: string; expiresAt: string }>();
   let poll = () => {}, resume = () => {};
-  let session: ProductSessionContext = { userId: uuid(1), organizationId: uuid(2), membershipId: uuid(3), role: 'employee', nfcSetupAvailable: false };
+  let session: ProductSessionContext = { userId: uuid(1), organizationId: uuid(2), membershipId: uuid(3), role: options.administration ? 'administrator' : 'employee', nfcSetupAvailable: options.administration === true };
   const snapshot = { generation: 1, session };
   const stubSessionReader = {
     capture: () => snapshot, isCurrent: (candidate: object) => candidate === snapshot,
@@ -359,11 +601,27 @@ function ingressHarness(restoreSession = false, options: {
     isOfflineRestorationSnapshotCurrent: auth.isOfflineRestorationSnapshotCurrent.bind(auth),
     retryContext: () => auth.retryContext(),
   } : stubSessionReader;
-  const readerScan = vi.fn(async () => ({ status: 'cancelled' as const }));
+  const readerScan = vi.fn(async (): Promise<NfcScanCaptureResult> => ({ status: 'cancelled' }));
   const ingress = new NativeNfcIngressCapturePort();
   const arbiter = new ExclusiveNfcCaptureArbiter({
-    checkCapability: async () => 'ready', scan: readerScan, cancelCapture: async () => {}, stop: async () => {},
+    checkCapability: async () => 'ready', scan: readerScan,
+    async scanWithTagAction(action: CapturedTagAction) {
+      const capture = await readerScan();
+      if (capture.status === 'captured') await action(capture);
+      return capture;
+    },
+    cancelCapture: async () => {}, stop: async () => {},
   }, ingress);
+  const admin = new AdminSetupCoordinator(stubSessionReader, arbiter.scope('administration'), {
+    readProjection: async () => ({ status: 'succeeded', organization: { id: uuid(2), name: 'Test' },
+      customers: [{ id: uuid(11), displayName: 'Kunde', active: true }], nfcTags: [], nextCursor: null }),
+    provisionTag: async () => ({ status: 'succeeded', validationFingerprint: 'A1B2C3D4E5F6' }),
+    inspectTag: async () => {
+      await options.inspectionResponse;
+      return { status: 'succeeded', assignment: 'customer', customerName: 'Kunde',
+        locationName: null, nfcTagId: uuid(10), activeAssignmentId: uuid(9) };
+    },
+  }, () => uuid(80), { write: async () => ({ status: 'written' }), cancel: async () => {} }, options.setupOnline);
   const nfc = arbiter.scope('lifecycle');
   const database = new OfflineCaptureDatabase(async () => new NodeSqliteOfflineConnection(options.filename), new Uint8Array(32).fill(8));
   const appendEvent = vi.spyOn(database, 'appendEvent');
@@ -420,7 +678,7 @@ function ingressHarness(restoreSession = false, options: {
     { start() {}, stop() {} }, {} as ProductServerTransport, capture,
     { start: async () => {}, stop: async () => {} } as unknown as ProductAdministrationRuntimeOwner,
     scheduling, undefined, lifecycle, undefined, undefined, undefined, undefined, undefined, lockScreen);
-  return { runtime, capture, auth, database, appendEvent, sent, readerScan, leases, lockIssue, lockScreen, latestLease: () => uuid(1000 + leaseCalls),
+  return { runtime, capture, admin, auth, database, appendEvent, sent, readerScan, leases, lockIssue, lockScreen, latestLease: () => uuid(1000 + leaseCalls),
     setOnline: () => { offline = false; },
     delayNextRefresh: () => { let release!: () => void; refreshGate = new Promise<void>(resolve => { release = resolve; }); return release; },
     changeSession: async (change: Partial<ProductSessionContext>) => { session = { ...session, ...change }; await auth.refresh(); },
@@ -437,9 +695,13 @@ function ingressHarness(restoreSession = false, options: {
     delayNextLease: () => { let release!: () => void; leaseGate = new Promise<void>(resolve => { release = resolve; }); return release; },
     advanceHours: (hours: number) => { const delta = hours * 60 * 60 * 1000; elapsed += delta; wallClock += delta; },
     poll: () => poll(), resume: () => { resume(); poll(); },
-    advance: () => { elapsed += 100; }, elapsed: () => elapsed, leaseCalls: () => leaseCalls, scheduler: () => scheduler,
-    deliver(intentOrigin: 'process_start_intent' | 'activity_delivery_intent', time: number) {
-      native.pending = { uid: [4, 0xaa, 0xbb, 0xcc], wallClockMilliseconds: wallClock,
+    advance: (milliseconds = 100) => { elapsed += milliseconds; native.now = elapsed; }, elapsed: () => elapsed, leaseCalls: () => leaseCalls, scheduler: () => scheduler,
+    deliver(intentOrigin: 'process_start_intent' | 'activity_delivery_intent', time: number, uid = '04AABBCC') {
+      native.now = time;
+      if (native.hasPending() || (intentOrigin === 'activity_delivery_intent'
+        && (native.held.has(uid) || time < (native.until.get(uid) ?? 0)))) return;
+      native.deliveries++;
+      native.pending = { uid: [...Buffer.from(uid, 'hex')], wallClockMilliseconds: wallClock,
         elapsedRealtimeMilliseconds: time, processStartElapsedRealtimeMilliseconds: processStart, bootMarker: 'boot-1', intentOrigin };
     },
     async close() { lockScreen?.stop(); scheduling.stop(); lifecycle.stop(); await capture.stop(); auth.stop(); native.clear(); },

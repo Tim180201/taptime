@@ -2,10 +2,9 @@ import type {SearchKind,SearchRequests,SearchResponses} from '@taptime/mobile-wo
 import type {ClientSearchRequest,PageResult} from '../search/search';
 import {normalizeCustomerNameV1} from '@taptime/administration-contract/names';
 import type {CustomerManagementChange,ManageCustomerResult} from '@taptime/mobile-work-contract';
-import type { NfcScanCaptureResult, NfcScanPort } from '@taptime/core';
 import type { CapturedTagAction, ConnectedTagSession, TagActionResult } from '../nfc/IosNfcSession';
 import type { ScanFeedbackPort } from '../feedback/NativeAndroidFeedback';
-import type { NfcCaptureLifecyclePort } from '../nfc/RnNfcScanAdapter';
+import type { ScopedNfcCapturePort } from '../nfc/ExclusiveNfcCaptureArbiter';
 import { TAG_URI } from '../nfc/tagAddress';
 import type { NfcTagWriter, TagWriteResult } from './NfcTagWriter';
 import type { AdminSessionContextReader, AdminSetupApiPort, AdminSetupCapability, AdminSetupOutcome, AdminSetupState, CustomerCreationOptions, CreateAdminCustomerResult, ProvisionAdminTagResult, AdminSetupProjection, AdminSessionSnapshot } from './contracts';
@@ -26,7 +25,7 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
 
   constructor(
     private readonly session: AdminSessionContextReader,
-    private readonly nfc: NfcScanPort & NfcCaptureLifecyclePort,
+    private readonly nfc: ScopedNfcCapturePort,
     private readonly api: AdminSetupApiPort,
     private readonly createCommandId: () => string,
     private readonly writer: NfcTagWriter,
@@ -120,9 +119,10 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
     const current=this.state,snapshot=this.session.capture();
     if(!this.active||current.status!=='ready'||!snapshot?.session.nfcSetupAvailable)return;
     const generation=++this.generation;
+    const card = this.nfc.beginCardOperation?.();
     this.setState({status:'capturing',projection:current.projection});
     try{
-      const capture=await this.nfc.scan();
+      const capture=await (card ?? this.nfc).scan();
       if(!this.isCurrent(generation,snapshot))return;
       if(capture.status!=='captured'){
         await this.finish(current.projection,{status:capture.status==='unavailable'?'nfc_unavailable':capture.status});return;
@@ -135,6 +135,7 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
       else if(result.status==='forbidden'||result.status==='unauthorized')this.rejectAuthority();
       else await this.finish(current.projection,{status:'request_failed'});
     }catch{if(this.isCurrent(generation,snapshot))await this.finish(current.projection,{status:'request_failed'});}
+    finally { card?.finish(); }
   }
 
   private pendingRemoval:{key:string;commandId:string}|null=null;
@@ -299,6 +300,7 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
     const operation = { snapshot, projection: current.projection, sent: false };
     this.tagReceipt = null;
     this.tagOperation = operation;
+    const card = this.pendingTag === null ? this.nfc.beginCardOperation?.() : undefined;
     this.setState({ status: 'capturing', projection: current.projection });
     let outcome: AdminSetupOutcome | null = null;
     const signal = (kind: 'tag_assigned' | 'failed', connected?: ConnectedTagSession) => {
@@ -370,15 +372,17 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
           customerId, displayName, canonicalPayload: capture.payload };
         return submit(connected);
       };
-      const capture = this.nfc.scanWithTagAction ? await this.nfc.scanWithTagAction(action) : await this.nfc.scan();
+      const reader = card ?? this.nfc;
+      const capture = reader.scanWithTagAction ? await reader.scanWithTagAction(action) : await reader.scan();
       if (operation.sent || !this.isCurrent(generation, snapshot)) return;
       if (capture.status !== 'captured') {
         outcome ??= { status: capture.status === 'unavailable' ? 'nfc_unavailable' : capture.status };
         if (capture.status !== 'cancelled') signal('failed');
-      } else if (!this.nfc.scanWithTagAction) await action(capture);
+      } else if (!reader.scanWithTagAction) await action(capture);
     } catch {
       if (this.isTagAuthorityCurrent(snapshot)) { outcome ??= { status: 'request_failed' }; signal('failed'); }
     } finally {
+      card?.finish();
       if (this.tagOperation === operation) this.tagOperation = null;
       if (outcome !== null && this.isTagAuthorityCurrent(snapshot) && (operation.sent || generation === this.generation)) {
         // A projection fetch must never replace an already confirmed registration.

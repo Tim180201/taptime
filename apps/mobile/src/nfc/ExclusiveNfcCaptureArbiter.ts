@@ -1,16 +1,25 @@
-import type { NfcScanCaptureResult, NfcScanPort } from '@taptime/core';
-import type { NfcCapabilityState, NfcCaptureLifecyclePort } from './RnNfcScanAdapter';
+import type { NfcPayload, NfcScanCaptureResult, NfcScanPort } from '@taptime/core';
+import type { NfcCaptureLifecyclePort } from './RnNfcScanAdapter';
 import type { CapturedTagAction } from './IosNfcSession';
 
 export type NfcCaptureOwner = 'lifecycle' | 'administration';
-export type ScopedNfcCapturePort = NfcScanPort & NfcCaptureLifecyclePort;
+export interface AdministrationCardOperation {
+  claim(payload: NfcPayload): void;
+  finish(): void;
+}
+type CardReader = NfcScanPort & Pick<NfcCaptureLifecyclePort, 'scanWithTagAction'>;
+export type ScopedNfcCapturePort = NfcScanPort & NfcCaptureLifecyclePort & {
+  beginCardOperation?(): CardReader & { finish(): void };
+};
 export interface NativeNfcIngressCapturePort {
+  readonly waitingForAdministrationCard?: boolean;
+  beginCardOperation?(): AdministrationCardOperation;
   consume(): NfcScanCaptureResult | null;
 }
 
 /** Ensures one native capture can belong to exactly one product flow. */
 export class ExclusiveNfcCaptureArbiter {
-  private activeOwner: NfcCaptureOwner | null = null;
+  private activeReader: { owner: NfcCaptureOwner; card?: AdministrationCardOperation } | null = null;
 
   constructor(
     private readonly native: ScopedNfcCapturePort,
@@ -18,44 +27,77 @@ export class ExclusiveNfcCaptureArbiter {
   ) {}
 
   scope(owner: NfcCaptureOwner): ScopedNfcCapturePort {
-    return Object.freeze({
-      checkCapability: () => this.native.checkCapability(),
-      scan: () => this.scan(owner),
-      cancelCapture: () => this.cancel(owner),
-      stop: () => this.cancel(owner),
+    const reader = (operation?: AdministrationCardOperation): CardReader => ({
+      scan: () => this.scan(owner, undefined, operation),
       ...(owner === 'administration' && this.native.scanWithTagAction !== undefined
-        ? { scanWithTagAction: (action: CapturedTagAction) => this.scan(owner, action) } : {}),
+        ? { scanWithTagAction: (action: CapturedTagAction) => this.scan(owner, action, operation) } : {}),
+    });
+    const begin = this.ingress?.beginCardOperation?.bind(this.ingress);
+    const open = new Set<AdministrationCardOperation>();
+    const finish = (card: AdministrationCardOperation) => {
+      if (open.delete(card)) card.finish();
+    };
+    const cancel = () => {
+      // An abandoned network check or inspection response no longer owns the card.
+      // An active reader releases it once its native work drains.
+      for (const card of open) {
+        if (card !== this.activeReader?.card) finish(card);
+      }
+      return this.cancel(owner);
+    };
+    return Object.freeze({
+      ...reader(),
+      checkCapability: () => this.native.checkCapability(),
+      cancelCapture: cancel,
+      stop: cancel,
+      ...(owner === 'administration' && begin ? {
+        beginCardOperation: () => {
+          const operation = begin();
+          open.add(operation);
+          return { ...reader(operation), finish: () => finish(operation) };
+        },
+      } : {}),
     });
   }
 
   async stop(): Promise<void> {
-    this.activeOwner = null;
+    this.activeReader = null;
     await this.native.stop();
   }
 
-  private async scan(owner: NfcCaptureOwner, action?: CapturedTagAction): Promise<NfcScanCaptureResult> {
-    if (this.activeOwner !== null) {
-      return { status: 'unavailable' };
+  private async scan(
+    owner: NfcCaptureOwner,
+    action?: CapturedTagAction,
+    operation?: AdministrationCardOperation,
+  ): Promise<NfcScanCaptureResult> {
+    if (owner === 'lifecycle' && this.activeReader?.owner !== 'lifecycle') {
+      if (this.ingress?.waitingForAdministrationCard) return { status: 'unavailable' };
+      // A different card's Intent needs no reader, even while administration is writing.
+      const capture = this.ingress?.consume();
+      if (capture) return capture;
     }
-    this.activeOwner = owner;
+    if (this.activeReader !== null) return { status: 'unavailable' };
+    const card = operation ?? (owner === 'administration' ? this.ingress?.beginCardOperation?.() : undefined);
+    const active = { owner, card };
+    this.activeReader = active;
     try {
-      const ingressCapture = owner === 'lifecycle'
-        ? this.ingress?.consume() ?? null
-        : null;
-      if (ingressCapture !== null) return ingressCapture;
       if (action !== undefined && this.native.scanWithTagAction !== undefined) {
-        return await this.native.scanWithTagAction(action);
+        return await this.native.scanWithTagAction((capture, session) => {
+          card?.claim(capture.payload);
+          return action(capture, session);
+        });
       }
-      return await this.native.scan();
+      const capture = await this.native.scan();
+      if (capture.status === 'captured') card?.claim(capture.payload);
+      return capture;
     } finally {
-      if (this.activeOwner === owner) {
-        this.activeOwner = null;
-      }
+      if (card !== operation) card?.finish();
+      if (this.activeReader === active) this.activeReader = null;
     }
   }
 
   private async cancel(owner: NfcCaptureOwner): Promise<void> {
-    if (this.activeOwner !== owner) {
+    if (this.activeReader?.owner !== owner) {
       return;
     }
     await this.native.cancelCapture();

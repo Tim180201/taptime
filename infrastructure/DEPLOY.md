@@ -324,6 +324,14 @@ Der Product Owner führt die Schritte in dieser Reihenfolge aus.
    erst einrichten, wenn alle Geräte einen Build mit beiden Karten-Adressen haben und die
    [Mindest-Builds](#po-schritte-für-t-055d-und-den-gemeinsamen-deploy-mit-t-144) wirksam sind.
 
+## Geräteprüfung nach dem Android-Build für T-168
+
+Im Testbetrieb mit einem zur Kartenverwaltung berechtigten Konto ohne laufende Zeit beginnen.
+
+1. Unter „Karte einrichten“ eine Arbeitskarte einem Testkunden zuordnen und die Karte wegnehmen. Nach dem Abgleich dürfen weder unter „Meine Zeiten“ eine neue Zeit noch im Portal unter „Zeiten prüfen“ ein neuer Prüffall für das Testkonto erscheinen.
+2. Dieselbe Karte mit „Karte prüfen“ lesen. Die App muss die Zuordnung anzeigen. Nach dem Abgleich darf unter „Meine Zeiten“ keine Zeit hinzugekommen sein.
+3. Die App schließen und die Karte an das entsperrte Android-Gerät halten. Die Zeit für den Testkunden muss starten. Die Karte wegnehmen, die App wieder schließen und nach dem üblichen Abstand erneut stempeln. Unter „Meine Zeiten“ muss genau eine abgeschlossene Zeit für beide Berührungen stehen.
+
 ## Einmalige Einrichtung
 
 Vor dem ersten T-068b-Deploy muss `betreiber.tb-infra.de` per DNS-A-Eintrag auf

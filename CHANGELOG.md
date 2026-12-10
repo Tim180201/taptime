@@ -4,6 +4,7 @@
 
 ### Geändert
 
+- In der Android-App lassen sich Karten einrichten und prüfen, ohne dass dabei eine Zeit oder ein Prüffall entsteht.
 - Impressum und Datenschutzerklärung nennen „Tim Bartz - Software Solutions“ als Betreiber von Taptura.
 - Impressum und Datenschutzerklärung sind auf der Website, im Portal und in der App erreichbar. Kartenlinks unterstützen auch die neuen Android-Apps.
 
