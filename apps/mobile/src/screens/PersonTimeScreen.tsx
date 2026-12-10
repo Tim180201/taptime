@@ -30,7 +30,7 @@ export function PersonTimeScreen({person,value,onBack,onRefresh,busy=false,faile
           : value ? 'Gerade inaktiv' : 'Arbeitszeiten werden geladen …'}</Text>
         {value?.activeRecord ? <WorkModeText record={value.activeRecord}/> : null}
         {value?.activeRecord ? <TimeRecordControls directStop personName={person.displayName} record={value.activeRecord} targetMembershipId={person.membershipId} onSaved={onRefresh}/> : null}</Card>
-      {onResend ? <ActionButton title="Einladung erneut senden" disabled={resending} onPress={async()=>{
+      {!person.departedAt && onResend ? <ActionButton title="Einladung erneut senden" disabled={resending} onPress={async()=>{
         setResending(true);
         try { const status=await onResend(); setResendNotice(status==='succeeded'?'Die Einladung wurde per E-Mail versendet.':
           status==='invitation_already_accepted'?'Bereits angemeldet. Bitte „Passwort vergessen“ nutzen.':

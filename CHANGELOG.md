@@ -4,7 +4,7 @@
 
 ### Geändert
 
-- Neue Mitarbeiter setzen ihr Passwort über die Einladungs-Mail und wählen in der App „Anmelden“. Beim erneuten Einladen erscheint die Wartezeit pro Person. Das Portal erklärt mögliche Ursachen, wenn eine Prüffallentscheidung nicht gespeichert wurde.
+- Neue Mitarbeiter setzen ihr Passwort über die Einladungs-Mail und wählen in der App „Anmelden“. In der App lässt sich die Einladung einer aktiven Person erneut senden. Beim erneuten Einladen erscheint die Wartezeit pro Person. Das Portal erklärt mögliche Ursachen, wenn eine Prüffallentscheidung nicht gespeichert wurde.
 - Dokumente, Meldungen und Kommentare nennen das Produkt einheitlich Taptura.
 - Unter „Zeiten prüfen“ zeigt das Portal, welchen offenen Fall einer Person Sie zuerst entscheiden können. Nach dessen Abschluss wird der nächste Fall derselben Quelle freigegeben.
 - In der Android-App lassen sich Karten einrichten und prüfen, ohne dass dabei eine Zeit oder ein Prüffall entsteht.

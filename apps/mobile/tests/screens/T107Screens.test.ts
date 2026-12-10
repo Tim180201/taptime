@@ -125,3 +125,16 @@ it('explains the per-person cooldown when resending an invitation', async () => 
   fireEvent.click(screen.getByRole('button', { name: 'Einladung erneut senden' }));
   expect(await screen.findByText('Eine Einladung an diese Person kann höchstens alle zehn Minuten verschickt werden. Bitte versuche es später erneut.')).toBeDefined();
 });
+
+it('only offers to resend the invitation while the person is active', async () => {
+  const { PersonTimeScreen } = await import('../../src/screens/PersonTimeScreen');
+  const person = { membershipId: 'other', displayName: 'Testperson', role: 'employee' as const,
+    location: null, isRunning: false, runningSince: null, runningTargetDisplayName: null };
+  const props = { value: null, onBack: vi.fn(), onRefresh: vi.fn(), onResend: vi.fn() };
+  const button = { name: 'Einladung erneut senden' };
+  const { rerender } = render(h(PersonTimeScreen, { ...props, person: { ...person, departedAt: null } }));
+  expect(screen.getByRole('button', button)).toBeDefined();
+
+  rerender(h(PersonTimeScreen, { ...props, person: { ...person, departedAt: '2026-10-04T08:30:00Z' } }));
+  expect(screen.queryByRole('button', button)).toBeNull();
+});
