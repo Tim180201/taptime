@@ -49,7 +49,9 @@ nicht anhängen. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
   Server heraus (`grep -io` mit Punkten statt Unterstrichen). Pfeil nach oben holt frühere Befehle. Der PO bekommt
   zu jedem Konsolenbefehl die Tastenfolge (Wunsch 07.12.). Vor jedem Konsolenfoto `clear`.
 - Domain und Post (07.12.): `taptura.de` liegt bei INWX. DNS: vier A-Einträge auf `46.225.58.30` (Apex, `www`,
-  `portal`, `api`); für Brevo ein TXT am Apex (`brevo-code`), die CNAME `brevo1._domainkey` und `brevo2._domainkey`
+  `portal`, `api`), seit 10.12. dazu `leitstand` auf `159.69.215.207` (Support-Server der Company AI Platform im
+  Hetzner-Projekt „Leitstand“, nicht Taptura; laut Meldung vom 10.12.; HSTS mit `includeSubDomains` gilt auch dort);
+  für Brevo ein TXT am Apex (`brevo-code`), die CNAME `brevo1._domainkey` und `brevo2._domainkey`
   und genau ein `_dmarc` (`p=none`, Berichte an Brevo); für das Postfach zwei MX auf `smtp-in0.prod0.webspace.bz` und
   `smtp-in1.prod0.webspace.bz`, der TXT `prod0.webspacebz._domainkey` und SPF `v=spf1 a mx include:_spf.webspace.bz
   ~all`. Paket „Mail Starter“ (Server in Berlin, 50 Postfächer, 10 GB, Versand per SMTP bis 500 Mails je Stunde und

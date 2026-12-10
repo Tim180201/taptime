@@ -44,8 +44,10 @@ Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen 
 - **Gewerbe:** Die Anmeldung bei der Stadt Mayen ist eingereicht (29.11.). Die steuerliche Erfassung über ELSTER folgt,
   sobald das Zertifikat erneuert ist. Mit der Bestätigung: Supabase Pro (D-130) und D-U-N-S.
 - **AVV mit frogs:** Entwurf liegt vor (D-178, `ADO/06_Recht/AVV_Vertrag_Entwurf.md`), seit 09.12. mit Mistral im
-  Support (D-195). Platzhalter füllen (Anschrift und Kontakt wie im Impressum, T-134), an frogs schicken.
-  Unterschreiben erst, wenn C-015 und C-016 fertig sind und Anhang III Abschnitt 10 geprüft ist.
+  Support (D-195), seit 10.12. mit dem eigenen Support-Server. Platzhalter füllen (Anschrift und Kontakt wie im
+  Impressum, T-134), an frogs schicken; das informiert frogs zugleich über den Support-Server (Regel 8).
+  Unterschreiben erst, wenn C-015 und C-016 fertig sind, Anhang III Abschnitt 10 geprüft ist und die
+  Aufbewahrungsdauer der Support-Sicherungen feststeht (Angabe vom TL der Company AI Platform offen).
 - **Haftpflicht:** Angebot einholen (Recherche TL 30.11.). Vorher schriftlich bestätigen lassen: SaaS als
   Auftragsverarbeiter mit Daten Minderjähriger, Art. 82 DSGVO und AVV, Inhalt des Cyber-Bausteins.
 - **Umzug (D-182):** Stufe 2 ist erledigt (08.12.). Neue Karten mit `taptura.de` erst nach den Mindest-Builds. Die
@@ -55,7 +57,9 @@ Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen 
   Mails über INWX (D-192, geprüft); Brevo-Konto in einigen Tagen schließen, dann DNS aufräumen (Betriebsfakten).
 - **Konten:** neue Abos über `verwaltung@taptura.de`, bestehende Konten einzeln umstellen, INWX nicht (D-193).
 - **Support (D-194, D-195):** KI-Dienst Mistral AI mit Zero Data Retention; AVV und Datenschutzerklärung
-  freigegeben (nicht anwaltlich geprüft). Echte Kundenmails erst nach C-015, C-016 und T-166.
+  freigegeben (nicht anwaltlich geprüft). Das Support-System läuft seit 10.12. auf einem eigenen Server (Hetzner
+  Nürnberg, Projekt „Leitstand“, Sicherungen in Falkenstein; Meldung nach Regel 8 vom 10.12., AVV angepasst).
+  Echte Kundenmails erst nach C-015, C-016, T-166, unterschriebenem AVV und Freigabe des PO.
 - **Karten:** Musterset NTAG 424 DNA da (10.12.). Am Android mit der heutigen App: Einrichten und Stempeln
   funktionieren wie mit den alten Karten; dabei fiel T-168 auf (bei alten Karten genauso, behoben auf `main`).
   iPhone noch nicht geprüft; bis T-168 nach den App-Builds am Gerät geprüft ist, keine Karten mehr einrichten.

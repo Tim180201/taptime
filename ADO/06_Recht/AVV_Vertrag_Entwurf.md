@@ -1,7 +1,7 @@
 # Vertrag zur Auftragsverarbeitung (Art. 28 DSGVO) – Entwurf
 
 > **Entwurf des Technical Lead, keine Rechtsberatung.** Zur Prüfung durch einen Fachanwalt empfohlen.
-> **Stand 09.12.2026 (KI-Support ergänzt, D-195; Betreibername, D-196) · Systemstand: Migration 077, ausgeliefert als
+> **Stand 10.12.2026 (KI-Support ergänzt, D-195; Betreibername, D-196; Support-System auf eigenem Server) · Systemstand: Migration 077, ausgeliefert als
 > `a81de55` am 01.12.2026**
 > Fassung für den Pilot mit frogs. Dieselbe Fassung liegt als Dokument zum Bearbeiten und Verschicken bei
 > Claude („AVV Taptura – frogs (Entwurf)“). Wer hier ändert, zieht dort nach, und umgekehrt.
@@ -21,7 +21,8 @@ unterschriftsreif: Alle Stellen in eckigen Klammern sind zu ergänzen oder zu be
   Fachanwältin oder einen Fachanwalt wird empfohlen.
 - **KI im Support (Mistral AI):** Ergänzt am 09.12.2026 aus den Vorlagen des Technical Lead der Company AI
   Platform und dem Vertrag von Mistral. Nicht anwaltlich geprüft; eine Prüfung folgt frühestens nach dem Pilot
-  (Entscheidung des PO vom 09.12.2026).
+  (Entscheidung des PO vom 09.12.2026). Am 10.12.2026 an den Umzug des Support-Systems auf einen eigenen Server
+  angepasst (Meldung des Technical Lead der Company AI Platform vom 10.12.2026).
 - **Vor der Unterschrift:** Dieser Abschnitt wird gelöscht.
 
 ## Vertragsparteien
@@ -234,7 +235,7 @@ Grenzen stehen in Abschnitt 9.
 | Anmeldung und Einladungen | Supabase, Region EU (Frankfurt) |
 | Versand der E-Mails | INWX in Berlin, im Auftrag des Anmeldedienstes |
 | Postfach für Supportanfragen | INWX in Berlin |
-| Bearbeitung der Supportanfragen | Rechner des Inhabers, Inhalte verschlüsselt |
+| Bearbeitung der Supportanfragen | Eigener Server bei Hetzner in Nürnberg, getrennt vom Server der Anwendung, Inhalte verschlüsselt; verschlüsselte Sicherungen bei Hetzner in Falkenstein |
 | Einordnung und Antwortentwürfe im Support | Mistral AI, Sitz Paris; Rechenzentren in der EU und im EWR |
 
 **2. Zugang zu den Systemen**
@@ -354,7 +355,7 @@ Grenzen stehen in Abschnitt 9.
 **10. Supportanfragen mit KI-Unterstützung**
 
 Dieser Abschnitt betrifft den Support per E-Mail an support@taptura.de, nicht die App. Die Angaben stammen vom
-Technical Lead des Support-Systems (Stand 09.12.2026) und sind nicht am Quelltext von Taptura geprüft. [Vor der
+Technical Lead des Support-Systems (Stand 10.12.2026) und sind nicht am Quelltext von Taptura geprüft. [Vor der
 Unterschrift am umgesetzten Ablauf prüfen.]
 
 - Jede Mail gilt als nicht vertrauenswürdige Eingabe. Datenschutzanfragen, Mails mit versteckten Anweisungen und
@@ -372,9 +373,12 @@ Unterschrift am umgesetzten Ablauf prüfen.]
 - Beim KI-Dienst ist Zero Data Retention aktiviert und die Nutzung für das Training abgeschaltet
   (Verwaltungskonsole von Mistral, 09.12.2026). Das System ruft nur die zustandslose Schnittstelle für
   Chat Completions auf, für die Zero Data Retention gilt; andere Schnittstellen und Modelle lehnt es ab.
-- Im Support-System liegen Anfrage, Entwurf und Zusammenfassung verschlüsselt auf dem Rechner des Inhabers
-  (AES-256-GCM, Schlüssel im Schlüsselbund des Betriebssystems, Festplattenverschlüsselung). Sie werden 30 Tage
-  nach der letzten Änderung automatisch gelöscht. Protokolle enthalten keine Inhalte und keine Adressen.
+- Im Support-System liegen Anfrage, Entwurf und Zusammenfassung verschlüsselt auf einem eigenen Server bei Hetzner
+  in Nürnberg (AES-256-GCM; die Schlüssel liegen getrennt von der Datenbank in einer nur für den Administrator
+  lesbaren Datei). Zugang nur über HTTPS mit Passwort und zweitem Faktor, Wartung nur per SSH mit Schlüssel. Die
+  Inhalte werden 30 Tage nach der letzten Änderung automatisch gelöscht. Sicherungen werden vor der Übertragung
+  verschlüsselt und bei Hetzner in Falkenstein gespeichert. [Aufbewahrungsdauer der Sicherungen offen; vor der
+  Unterschrift ergänzen.] Protokolle enthalten keine Inhalte und keine Adressen.
 - Im Postfach werden eingehende Anfragen 30 Tage nach ihrer Erledigung gelöscht. Versendete Antworten bleiben als
   Geschäftsbriefe sechs Jahre im Ordner „Gesendet“. [Stand 09.12.2026: festgelegt, Umsetzung offen.]
 - Die Übertragung zum KI-Dienst ist mit TLS verschlüsselt.
@@ -386,7 +390,7 @@ eigenen Vertrag zur Auftragsverarbeitung, bevor echte Daten verarbeitet werden.
 
 | Dienstleister | Leistung und Daten | Ort | Vertrag |
 | --- | --- | --- | --- |
-| Hetzner Online GmbH, Industriestr. 25, 91710 Gunzenhausen | Server mit Anwendung und Datenbank: alle Daten aus Anhang II außer den Supportanfragen. Verschlüsselte Sicherungen. Tägliche Kopie der Serverplatte. | Nürnberg und Falkenstein, Deutschland | AVV abgeschlossen am 09.12.2026 |
+| Hetzner Online GmbH, Industriestr. 25, 91710 Gunzenhausen | Server mit Anwendung und Datenbank: alle Daten aus Anhang II außer den Supportanfragen. Verschlüsselte Sicherungen. Tägliche Kopie der Serverplatte. Eigener Server für das Support-System: Supportanfragen mit Entwürfen und Zusammenfassungen, Inhalte verschlüsselt, samt verschlüsselter Sicherungen. | Nürnberg und Falkenstein, Deutschland | AVV abgeschlossen am 09.12.2026 |
 | Supabase [Firma und Anschrift laut Vertrag des Anbieters] | Anmeldung, Sitzungen, Einladung, Zurücksetzen des Passworts: E-Mail-Adresse, Prüfwert des Passworts, Verbindungsdaten | Region EU (Frankfurt); Unternehmen mit Sitz in den USA | AVV Teil der Nutzungsbedingungen von Supabase; Garantien für den Drittlandbezug: EU-Standardvertragsklauseln nach Durchführungsbeschluss (EU) 2021/914 |
 | INWX GmbH, Prinzessinnenstr. 30, 10969 Berlin | Versand der E-Mails für Einladung und Passwort im Auftrag des Anmeldedienstes: E-Mail-Adresse und Inhalt der E-Mail; Postfach support@taptura.de: E-Mail-Adressen, Inhalt der Anfragen und Antworten | Berlin, Deutschland | AVV abgeschlossen am 09.12.2026 |
 | Mistral AI, 15 rue des Halles, 75001 Paris, Frankreich | Nur Support per E-Mail: Einordnung der Anfrage, Erstellung und Prüfung von Antwortentwürfen. Daten: Betreff und Text der Anfrage, vorher um Namen und Kontaktdaten bereinigt, soweit diese automatisch erkennbar sind; der erstellte Entwurf. Keine Anhänge, keine Daten aus App, Verwaltung oder Datenbank. Speicherdauer: Zero Data Retention, also nur so lange, wie es für die Erstellung der Antwort nötig ist. Keine Nutzung zum Training. | Sitz in Frankreich. Rechenzentren für die Schnittstelle laut Liste der Unterauftragsverarbeiter von Mistral (Stand 09.12.2026) in Schweden, Norwegen, Frankreich, den Niederlanden, Belgien und im übrigen EWR. Einzelne Dienstleister von Mistral sitzen auch in den USA oder arbeiten weltweit, etwa für Netzwerk und Sicherheit. Das Support-System nutzt nur die Adresse api.mistral.ai, nicht den US-Endpunkt. | AVV (Data Processing Addendum, gültig ab 27.07.2026) Teil der Vertragsbedingungen von Mistral. Übermittlungen in Drittländer nur in Länder mit Angemessenheitsbeschluss oder auf Grundlage geeigneter Garantien, etwa der EU-Standardvertragsklauseln nach Durchführungsbeschluss (EU) 2021/914 (Ziffer 8.1 des DPA). Zero Data Retention und Abschaltung des Trainings: Verwaltungskonsole von Mistral, 09.12.2026. |
