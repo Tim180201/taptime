@@ -4,7 +4,7 @@
 >
 > **Entwurf des Technical Lead, keine Rechtsberatung, vom PO am 09.12.2026 freigegeben (Änderungen nach D-192 und
 > den Befunden zu T-164 ebenfalls 09.12.).** Geschrieben aus dem Code (Stand `9d2aef7` mit T-164) und den
-> Unterlagen in `ADO/06_Recht/`. Vor den ersten echten Daten prüft ein Anwalt (D-116, D-191).
+> Unterlagen in `ADO/06_Recht/`. Nicht anwaltlich geprüft; eine Prüfung folgt erst nach dem Pilot (D-197).
 >
 > **Erst veröffentlichen, wenn alles hiervon stimmt (PO, vor dem Deploy von T-164):**
 > 1. ✓ Verträge zur Auftragsverarbeitung (Abschnitt 11): Hetzner online abgeschlossen am 09.12.2026; INWX
@@ -14,8 +14,8 @@
 > 2. ✓ Anmelde-Mails ohne Verfolgen von Klicks und Öffnungen (Abschnitt 6): Seit dem 09.12.2026 verschickt
 >    Supabase über das INWX-Postfach `no-reply@taptura.de` (D-192); geprüft an einer Passwort-Mail (SPF, DKIM und
 >    DMARC bestanden, Link ohne Umleitung). Brevo wird nicht mehr genutzt.
-> 3. Die zwei Wochen in Abschnitt 3 gelten erst mit T-164: Heute schreibt der Caddy-Container sein Protokoll in
->    den Standard-Speicher von Docker ohne Frist; T-164 leitet es wie beim Backend nach journald
+> 3. ✓ Die zwei Wochen in Abschnitt 3 gelten seit dem Deploy von T-164 am 09.12.2026 (`c2763f8`): Der
+>    Caddy-Container schreibt sein Protokoll wie das Backend nach journald
 >    (`MaxRetentionSec=14day`, `MaxFileSec=1day`, `infrastructure/logging/taptime-journald.conf`). Die täglichen
 >    Hetzner-Kopien der ganzen Platte (sieben Plätze, D-151) enthalten das Journal; daher „spätestens sieben Tage
 >    später“. Abschnitte 3, 5, 6, 8 und 10 am 09.12. nach den Befunden von Development zu T-164 präzisiert.

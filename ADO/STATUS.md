@@ -1,24 +1,24 @@
 # TapTim.e — Status
 
-**Stand 09.12.2026.** Höchstens eine Seite, überschreiben statt anhängen (AGENTS 6). Frühere Fassung mit allen
+**Stand 10.12.2026.** Höchstens eine Seite, überschreiben statt anhängen (AGENTS 6). Frühere Fassung mit allen
 Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Jetzt
 
-- **Produktion:** `14c8225` seit dem Deploy am 08.12. (T-159b; keine Migration, vorher `175c223`), Tag
-  `deploy/2026-12-08-14c8225`. Deploy, Überwachung und Mails nutzen die Adressen unter `taptura.de`, die bisherigen
-  gelten weiter. PO geprüft: beide `health`, fünfmal `version.txt`, `assetlinks.json`, Einladung (`spf`, `dkim`,
-  `dmarc` bestanden) und „Passwort vergessen“. Mindest-Builds unverändert.
+- **Produktion:** `c2763f8` seit dem Deploy am 09.12. (T-160, T-163, T-164; keine Migration, vorher `14c8225`), Tag
+  `deploy/2026-12-09-c2763f8`. Geprüft von PO und TL: `health`, `current-version` und dreimal `version.txt`,
+  `assetlinks.json` mit sechs Kennungen, Impressum und Datenschutzerklärung ohne Passwort, Startseite weiter mit
+  Passwort. Mindest-Builds unverändert.
 - **Sicherung:** Aufräumen täglich `ok` (06.12.: 55 Basen, 4 Marker); WAL wächst gewollt bis zur ältesten
   aufbewahrten Basis. Die Wochenprobe ist grün. T-144 wirkt (6 s statt 59 s, kein Alarm seit dem Deploy). Der erste
   Durchlauf mit Upload nach einer neuen Basis ist noch nicht gemessen (BEKANNTE).
 - **Apps:** in Benutzung iPhone aus `62266b4` (Build 14) und Android aus `5ba70b8`, Geräteprüfung PO 10.11.
   bestanden. Prüf-Builds aus `2ffcd34`: iPhone-Build 16 liegt in TestFlight (06.12.), das Ergebnis für Android ist offen
-  (lokales Schema 11: keine ältere App darüber installieren). Die Builds für den Pilot entstehen nach T-160.
-- **Aufgabe:** T-164 (D-191): PR #23, Nachtrag D-192 umgesetzt (`7c36347`), Review des TL offen. Auf `main`: T-160 (#20)
-  und T-163 (`9d2aef7`, #22; CI `48273474140` und Image-Lauf `48274974039` laut Development grün, Baum vom TL
-  geprüft), nicht ausgeliefert; beide gehen mit T-164 aus. T-150 bis T-152 und T-123b warten auf frogs.
-- **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #22. Ein CI-Lauf
+  (lokales Schema 11: keine ältere App darüber installieren). Die Builds für den Pilot entstehen nach dem Deploy von
+  T-165.
+- **Aufgabe:** T-164 ausgeliefert (#23). Als Nächstes T-167 und T-165 (Codex, je ein PR), dann Deploy und
+  App-Builds. T-166 wartet auf C-015 und C-016 im Agenten-System. T-150 bis T-152 und T-123b warten auf frogs.
+- **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #23. Ein CI-Lauf
   verbraucht 49 Minuten Kontingent und läuft fest auf `ubuntu-24.04`, wie der Server (Ubuntu 26.04: T-153). Der TL
   prüft nach Risiko und baut die CI nur vor einem Deploy ganz nach (D-171). Schutz von `main`: T-155.
 - **frogs:** Der Pilot ist zugesagt (CEO, Ende November). Wünsche: nur zugeordnete Schüler, Gruppenstunden, online und
@@ -27,13 +27,14 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Weg zum Pilot
 
-Geräteabnahme der Prüf-Builds → T-164 (Pflichtseiten, Kartenlinks) und Deploy → App-Builds und Mindest-Builds
+Geräteabnahme der Prüf-Builds → T-165 und T-167, Deploy → App-Builds und Mindest-Builds
 (DEPLOY.md); daneben die Inventur (T-157) und die Website (T-161) → T-150 (strenge Zuordnung) → T-151 (Gruppenstunden,
 Entwurf zuerst) → T-152 (Monatsabschluss) → T-123b (Lohnformat) → Pilot (D-152). Ziel des TL: 1. März 2027.
 Vorschlag an den PO vom 02.12., noch nicht entschieden: Stufe 1 im Januar mit einem Standort, alle zum 1. Februar.
 
 **Vor echten Daten (D-116):** Gewerbeanmeldung, danach Supabase Pro (D-130) und D-U-N-S; AVV und eine IT-Haftpflicht
-(Vermögensschäden) mit Betriebshaftpflicht- und Cyber-Baustein; beide Apps in den Stores (D-129).
+(Vermögensschäden) mit Betriebshaftpflicht- und Cyber-Baustein; beide Apps in den Stores (D-129). Eine anwaltliche
+Prüfung folgt erst nach dem Pilot (D-197).
 
 Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen vollständigen Monatsabschluss übersteht.
 
@@ -48,8 +49,8 @@ Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen 
   Auftragsverarbeiter mit Daten Minderjähriger, Art. 82 DSGVO und AVV, Inhalt des Cyber-Bausteins.
 - **Umzug (D-182):** Stufe 2 ist erledigt (08.12.). Neue Karten mit `taptura.de` erst nach den Mindest-Builds. Die
   zwei veralteten `.env`-Einträge im Passwortmanager löschen. **T-160:** Schlüssel und Fingerabdrücke liegen vor
-  (09.12.); nach dem Deploy von T-164 die Build-Nummern fortsetzen und bauen (der TL führt).
-- **Vor dem Deploy von T-164:** AVV Hetzner und INWX abgeschlossen, Supabase über die Nutzungsbedingungen (09.12.).
+  (09.12.); nach dem Deploy von T-165 die Build-Nummern fortsetzen und bauen (der TL führt).
+- **Mail und Verträge:** AVV Hetzner und INWX abgeschlossen, Supabase über die Nutzungsbedingungen (09.12.).
   Mails über INWX (D-192, geprüft); Brevo-Konto in einigen Tagen schließen, dann DNS aufräumen (Betriebsfakten).
 - **Konten:** neue Abos über `verwaltung@taptura.de`, bestehende Konten einzeln umstellen, INWX nicht (D-193).
 - **Support (D-194, D-195):** KI-Dienst Mistral AI mit Zero Data Retention; AVV und Datenschutzerklärung
@@ -57,7 +58,8 @@ Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen 
 - **Karten:** Musterset NTAG 424 DNA bestellt; nach Eingang an beiden Geräten mit den heutigen Apps prüfen (TL).
 - **Inventur (D-181):** Offen ist `acceptance.yml` (60 Testnamen, drei Texte; der TL legt sie erneut vor), dazu der
   Rechte-Hinweis nach dem Gewerbe. Die Löschliste ist ausgeführt (07.12., Sicherung in `~/taptime-archiv/`).
-- **Website (D-186 bis D-188, D-191):** Pflichtseiten freigegeben (09.12.). Offen: Steuerangabe zu den Preisen, Texte.
+- **Website (D-186 bis D-188, D-191):** Pflichtseiten öffentlich seit 09.12. Preise netto zzgl. 19 % USt. (D-198).
+  Offen: Texte; Betreibername auf den Pflichtseiten mit T-167 (D-196).
 - **Store-Links:** TestFlight- und Play-Test-Link liefern. Nach Supabase Pro: Schutz vor geleakten Passwörtern (D-130).
 
 ## Restliche Geräteabnahme (PO)

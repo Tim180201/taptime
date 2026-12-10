@@ -2468,3 +2468,21 @@ verantwortlich“ im Impressum und die Unterschrift im AVV bleiben „Tim Bartz�
 **Warum:** ein Name in allen Unterlagen. Bei einem Einzelunternehmen ohne Handelsregister muss der volle Vor- und
 Nachname erkennbar sein; die Geschäftsbezeichnung ergänzt ihn (allgemeine Hinweise der IHK, nicht geprüft).
 Vorschlag vom TL der Company AI Platform, vom TL gegen `main` geprüft und um die Website-Seiten ergänzt.
+
+## D-197 · Anwaltliche Prüfung erst nach dem Pilot · 09.12.2026 · Tim (PO)
+Ändert D-191 im Satz „vor echten Daten prüft sie ein Anwalt“. Der PO beauftragt eine anwaltliche Prüfung von AVV,
+Datenschutzerklärung, Impressum und Verträgen erst nach dem Pilot. Bis dahin: Der Datenschutzbeauftragte von frogs
+sieht AVV und Datenschutzerklärung vor der Unterschrift; offene Fragen zu Datenschutz, Vertragsbedingungen und
+Preisangaben gehen an die IHK (Anfrage vom TL vorbereitet, 09.12.); bietet die Haftpflichtversicherung eine
+Rechtsberatung, nutzt der PO sie. Alle Rechtstexte tragen den Vermerk „nicht anwaltlich geprüft“. Der PO trägt das
+Restrisiko bewusst.
+**Warum:** Für eine Prüfung fehlt vor dem Pilot das Kapital (PO, 09.12.). Die Texte sind am Quelltext und an den
+Verträgen geprüft; offen bleibt vor allem die rechtliche Einordnung.
+
+## D-198 · Preise netto zuzüglich 19 % Umsatzsteuer · 09.12.2026 · Tim (PO)
+Ersetzt den Prüfauftrag zur Kleinunternehmerregelung in D-116. Der PO nutzt die Kleinunternehmerregelung bewusst
+nicht. Preise auf der Website, in Angeboten und im Support stehen netto mit dem Zusatz „zzgl. 19 % USt.“. Die
+Darstellung geht mit der IHK-Anfrage zur Bestätigung (D-197). Hinweis aus D-116: frogs ist vermutlich
+umsatzsteuerbefreit und kann die Umsatzsteuer dann nicht als Vorsteuer abziehen; für frogs zählt der Bruttopreis.
+**Warum:** Entscheidung des PO vom 09.12. Die Steuerangabe war die offene Frage für die Preise auf der Website
+(T-161) und im Support (D-194).
