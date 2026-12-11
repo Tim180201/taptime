@@ -35,7 +35,7 @@ BEGIN
   SELECT min(b.subject) INTO account FROM taptime_server.memberships m
   LEFT JOIN taptime_server.identity_bindings b ON b.user_id=m.user_id AND b.issuer=requested_issuer AND b.revoked_at IS NULL
   WHERE m.organization_id=organization AND m.role='administrator' AND m.created_by_user_id=m.user_id AND m.revoked_at IS NULL
-  HAVING count(*)=1;
+  HAVING count(*)=1 AND min(m.created_at)=(SELECT o.created_at FROM taptime_server.organizations o WHERE o.id=organization);
   IF account IS NULL OR position('@' IN account)>0 THEN
     result := jsonb_build_object('status','invitation_needs_attention');
   ELSIF EXISTS (SELECT FROM taptime_server.platform_audit_events
@@ -87,7 +87,10 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
     SELECT jsonb_agg(item || jsonb_build_object('first_administrator_signed_in',EXISTS (
       SELECT FROM taptime_server.memberships m JOIN taptime_server.membership_sign_ins s
         ON s.organization_id=m.organization_id AND s.membership_id=m.id
-      WHERE m.organization_id=(item->>'organization_id')::uuid AND m.role='administrator' AND m.created_by_user_id=m.user_id
+      -- The operator creates the organization and its self-created membership in
+      -- the same transaction. Both creation timestamps survive role changes.
+      WHERE m.organization_id=(item->>'organization_id')::uuid AND m.created_by_user_id=m.user_id
+        AND m.created_at=(item->>'created_at')::timestamptz
     )) ORDER BY pos)
     FROM jsonb_array_elements(data->'organizations') WITH ORDINALITY AS rows(item,pos)
   ),'[]')) FROM overview

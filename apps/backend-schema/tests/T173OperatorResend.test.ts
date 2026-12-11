@@ -40,11 +40,12 @@ const reserve = (org:string|null, cmd:string|null=randomUUID(), provider:string|
   (await c.query(`SELECT taptime_server.${reserveFn}($1,$2,$3) r`,[cmd,org,provider])).rows[0].r,who);
 const finish = (cmd:string, status:string|null, who=operator) => asOperator(async c=>
   (await c.query(`SELECT taptime_server.${finishFn}($1,$2) r`,[cmd,status])).rows[0].r,who);
-async function addMember(org:string, role:string, creator?:string) {
+async function addMember(org:string, role:string, creator?:string, createdWithOrg?:string) {
   const user=randomUUID(), member=randomUUID();
   await pool.query('INSERT INTO taptime_server.users(id) VALUES($1)',[user]);
-  await pool.query('INSERT INTO taptime_server.memberships(id,organization_id,user_id,role,created_by_user_id) VALUES($1,$2,$3,$4,$5)',
-    [member,org,user,role,creator??user]);
+  await pool.query(`INSERT INTO taptime_server.memberships(id,organization_id,user_id,role,created_by_user_id,created_at)
+    VALUES($1,$2,$3,$4,$5,coalesce((SELECT created_at FROM taptime_server.organizations WHERE id=$6),now()))`,
+    [member,org,user,role,creator??user,createdWithOrg??null]);
   await pool.query('INSERT INTO taptime_server.identity_bindings(id,user_id,issuer,subject) VALUES(gen_random_uuid(),$1,$2,$3)',[user,issuer,randomUUID()]);
   return {member,user};
 }
@@ -159,16 +160,32 @@ it('persists audited reservations, scopes the window per organization and serial
   expect(await reserve(org,winner)).toEqual({status:'reserved',organization_id:org});
 });
 
-it('adds only the founding administrator sign-in to the new overview, including after revocation',async()=>{
+it('adds only the founding administrator sign-in to the new overview, including after a role change and revocation',async()=>{
   const first=await createOrg(), other=await createOrg();
-  const additional=await addMember(first.org,'administrator',first.user);
+  const additional=await addMember(first.org,'administrator',first.user,first.org);
   const employee=await addMember(first.org,'employee');
+  const simultaneous=await addMember(other.org,'administrator',undefined,first.org);
   const mark = (org:string, member:string)=>pool.query('INSERT INTO taptime_server.membership_sign_ins VALUES($1,$2,now(),now())',[org,member]);
-  await mark(first.org,additional.member); await mark(other.org,other.member); await mark(first.org,employee.member);
+  await mark(first.org,additional.member); await mark(other.org,other.member); await mark(other.org,simultaneous.member); await mark(first.org,employee.member);
   const rows = (version:number)=>asOperator(async c=>(await c.query(`SELECT item FROM jsonb_array_elements(taptime_server.read_operator_overview_v${version}()->'organizations') item WHERE item->>'organization_id'=$1`,[first.org])).rows[0].item);
   expect(await rows(6)).toEqual({...await rows(5),first_administrator_signed_in:false});
   await mark(first.org,first.member);
   expect((await rows(6)).first_administrator_signed_in).toBe(true);
+  // A second administrator can demote the founder through the production capability.
+  const manager=await pool.connect(), change=randomUUID();
+  try {
+    await manager.query('BEGIN; SET LOCAL ROLE taptime_membership_manager');
+    await manager.query(`SELECT set_config('app.organization_id',$1,true),set_config('app.user_id',$2,true),
+      set_config('app.membership_id',$3,true),set_config('app.membership_role','administrator',true),set_config('app.correlation_id',$4,true)`,
+      [first.org,additional.user,additional.member,change]);
+    expect((await manager.query("SELECT result_status FROM taptime_server.manage_membership_v1($1,$2,1,'change_role','employee')",[change,first.member])).rows)
+      .toEqual([{result_status:'succeeded'}]);
+    await manager.query('COMMIT');
+  } finally {await manager.query('ROLLBACK');manager.release();}
+  expect((await rows(6)).first_administrator_signed_in).toBe(true);
+  expect(await reserve(first.org)).toEqual({status:'invitation_needs_attention'});
+  await addMember(first.org,'administrator');
+  expect(await reserve(first.org)).toEqual({status:'invitation_needs_attention'});
   await pool.query('UPDATE taptime_server.memberships SET revoked_at=clock_timestamp(),row_version=row_version+1 WHERE id=$1',[first.member]);
   expect((await rows(6)).first_administrator_signed_in).toBe(true);
 });
