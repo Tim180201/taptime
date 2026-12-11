@@ -27,7 +27,7 @@ const organization = {
   name: "Werkstatt",
   status: "active",
   created_at: "2026-09-01T10:00:00Z",
-  row_version: 3, work_mode_enabled: false, branding_set: false, monthly_usage: {months:[{month:'2026-10',people:8},{month:'2026-09',people:3},{month:'2026-08',people:2},{month:'2026-07',people:2}],average:2.3},
+  row_version: 3, work_mode_enabled: false, branding_set: false, first_administrator_signed_in: false, monthly_usage: {months:[{month:'2026-10',people:8},{month:'2026-09',people:3},{month:'2026-08',people:2},{month:'2026-07',people:2}],average:2.3},
   administrators: 1,
   location_managers: 0,
   employees: 8,
@@ -130,8 +130,8 @@ beforeEach(() => {
     sessionStorage,
     async (input, init) => {
       const path = String(input).replace("/v1/operator/", "");
-      if (path === 'overview' && new Headers(init?.headers).get('accept') !== 'application/vnd.taptime.operator.v6+json') {
-        const {monthly_usage, ...legacy} = organization;
+      if (path === 'overview' && new Headers(init?.headers).get('accept') !== 'application/vnd.taptime.operator.v7+json') {
+        const {first_administrator_signed_in, ...legacy} = organization;
         return response({...overview,organizations:[legacy]});
       }
       calls.push({ path, body: JSON.parse(String(init?.body ?? "{}")) });
@@ -521,7 +521,57 @@ it('T122b puts navigation and theme in the sidebar, with the page action in its 
 
 it('T156 rejects an invalid usage projection and still checks the previous overview fields',async()=>{
   const {overviewResultV5} = await import('../src/contracts');
+  const {first_administrator_signed_in, ...v5} = organization;
+  expect(()=>overviewResultV5({...overview,organizations:[v5]})).not.toThrow();
   for (const patch of [{monthly_usage:null},{branding_set:'true'},{extra:1}]) {
-    expect(()=>overviewResultV5({...overview,organizations:[{...organization,...patch}]})).toThrow();
+    expect(()=>overviewResultV5({...overview,organizations:[{...v5,...patch}]})).toThrow();
   }
+});
+
+it('T173 shows the action only for the unsigned first administrator and confirms for that organization',async()=>{
+  replies.overview=()=>({...overview,organizations:[organization,{...organization,organization_id:'other',name:'Anderer Betrieb',first_administrator_signed_in:true}]});
+  await ready();
+  expect(screen.getByRole('columnheader',{name:'Erster Admin'})).toBeInTheDocument();
+  expect(screen.getByText('angemeldet').closest('tr')).toHaveTextContent('Anderer Betrieb');
+  expect(within(screen.getByText('angemeldet').closest('tr')!).queryByRole('button',{name:'Einladung erneut senden'})).toBeNull();
+  const row=screen.getByText('noch nicht angemeldet').closest('tr')!;
+  const path='organizations/administrator-invitation/resend';
+  replies[path]=()=>({status:'succeeded'});
+  fireEvent.click(within(row).getByRole('button',{name:'Einladung erneut senden'}));
+  const panel=screen.getByRole('dialog',{name:/Einladung erneut senden.*Werkstatt/});
+  expect(within(panel).getByText('Der Link in der Einladung gilt eine Stunde.')).toBeVisible();
+  expect(calls.some(call=>call.path===path)).toBe(false);
+  fireEvent.click(within(panel).getByRole('button',{name:'Versand bestätigen'}));
+  await screen.findByText('Einladung verschickt.');
+  expect(calls.find(call=>call.path===path)?.body).toEqual({commandId:expect.stringMatching(/^[0-9a-f-]{36}$/),organizationId:organization.organization_id});
+});
+it.each([
+  ['invitation_already_accepted',200,'Bereits angemeldet. Bitte „Passwort vergessen“ nutzen.'],
+  ['invitation_rate_limited',429,'Eine Einladung an diese Person kann höchstens alle zehn Minuten verschickt werden. Bitte versuchen Sie es später erneut.'],
+  ['invitation_needs_attention',503,'Die Einladung muss geprüft werden. Bitte prüfen Sie den Einladungsversand, bevor Sie den Versuch wiederholen.'],
+  ['invitation_service_unavailable',503,'Der Einladungsdienst ist nicht erreichbar. Ihre Eingaben bleiben erhalten. Bitte versuchen Sie es erneut.'],
+  ['account_creation_not_configured',503,'Der Einladungsversand ist noch nicht eingerichtet. Bitte lassen Sie die Einrichtung prüfen.'],
+  ['command_id_conflict',409,'Der Versuch passt nicht mehr zu diesen Eingaben. Bitte schließen Sie den Bereich und beginnen Sie erneut.'],
+  ['invalid_request',400,'Die Angaben konnten nicht verarbeitet werden. Bitte prüfen Sie Ihre Eingaben.'],
+  ['unknown',503,'Erneutes Senden ist derzeit nicht erreichbar.'],
+] as const)('T173 explains the resend result %s',async(status,http,message)=>{
+  replies['organizations/administrator-invitation/resend']=()=>response(http===200?{status}:{error:{code:status}},http);
+  await ready();
+  fireEvent.click(screen.getByRole('button',{name:'Einladung erneut senden'}));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Versand bestätigen'}));
+  expect(await screen.findByText(message)).toBeVisible();
+});
+it('T173 validates the sign-in flag and the exact resend response',async()=>{
+  const {overviewResultV6,resendResult}=await import('../src/contracts');
+  for(const flag of [null,undefined,'true',1]) expect(()=>overviewResultV6({...overview,organizations:[{...organization,first_administrator_signed_in:flag}]})).toThrow();
+  for(const result of [{status:'reserved'},{status:'succeeded',subject:'private'}]) expect(()=>resendResult(result)).toThrow();
+});
+
+it('T173 closes a revoked operator session on a forbidden resend',async()=>{
+  replies['organizations/administrator-invitation/resend']=()=>response({error:{code:'forbidden'}},403);
+  await ready();
+  fireEvent.click(screen.getByRole('button',{name:'Einladung erneut senden'}));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Versand bestätigen'}));
+  expect(await screen.findByText('Die Sitzung ist beendet. Bitte melden Sie sich erneut an.')).toBeVisible();
+  expect(auth.signOut).toHaveBeenCalled();
 });

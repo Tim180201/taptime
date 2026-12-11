@@ -3,7 +3,7 @@ import { AUTH_RATE_LIMIT_MESSAGE } from '../../../shared/authPolicy';
 import { APP_NAME } from '../../../shared/product';
 import { OperatorError } from './OperatorError';
 export { OperatorError } from './OperatorError';
-import { OPERATOR_BRANDING_ACCEPT, OPERATOR_USAGE_ACCEPT } from "./contracts";
+import { OPERATOR_BRANDING_ACCEPT, OPERATOR_ADMIN_SIGN_IN_ACCEPT } from "./contracts";
 export interface MfaFactor {
   factorId: string;
   qrCode?: string;
@@ -232,6 +232,7 @@ export class OperatorRuntime {
         "session",
         "overview",
         "organizations/create",
+        "organizations/administrator-invitation/resend",
         "organizations/status",
         "organizations/package",
         "organizations/work-mode",
@@ -249,7 +250,7 @@ export class OperatorRuntime {
         method: body === undefined ? "GET" : "POST",
         headers: {
           Authorization: `Bearer ${token}`,
-          Accept: path === 'overview' ? OPERATOR_USAGE_ACCEPT : OPERATOR_BRANDING_ACCEPT,
+          Accept: path === 'overview' ? OPERATOR_ADMIN_SIGN_IN_ACCEPT : OPERATOR_BRANDING_ACCEPT,
           "Content-Type": "application/json",
         },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -281,7 +282,7 @@ export class OperatorRuntime {
     }
   }
 }
-export function errorText(error: unknown): string {
+export function errorText(error: unknown, fallback?: string): string {
   const code =
     error instanceof OperatorError ? error.code : "service_unavailable";
   const messages: Record<string, string> = {
@@ -326,5 +327,12 @@ export function errorText(error: unknown): string {
     service_unavailable:
       "Der Dienst ist nicht erreichbar. Ihre Eingaben wurden nicht geprüft. Bitte versuchen Sie es erneut.",
   };
-  return messages[code] ?? messages.service_unavailable!;
+  return messages[code] ?? fallback ?? messages.service_unavailable!;
+}
+
+export function resendMessage(code: string): string {
+  if (code === 'succeeded') return 'Einladung verschickt.';
+  if (code === 'invitation_already_accepted') return 'Bereits angemeldet. Bitte „Passwort vergessen“ nutzen.';
+  if (code === 'invitation_rate_limited') return 'Eine Einladung an diese Person kann höchstens alle zehn Minuten verschickt werden. Bitte versuchen Sie es später erneut.';
+  return errorText(new OperatorError(code),'Erneutes Senden ist derzeit nicht erreichbar.');
 }

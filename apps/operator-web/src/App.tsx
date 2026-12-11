@@ -16,11 +16,12 @@ import {
   type FormEvent,
 } from "react";
 import { BUSINESS_TIME_ZONE } from "@taptime/core";
-import { OperatorRuntime, errorText } from "./OperatorRuntime";
+import { OperatorRuntime, OperatorError, errorText, resendMessage } from "./OperatorRuntime";
 import {
-  overviewResultV5,
+  overviewResultV6,
   auditResultV3,
   healthResult,
+  resendResult,
   mutationResult,
   type Overview,
   type Audit,
@@ -38,6 +39,8 @@ const date = (value: string | null) =>
         timeStyle: "short",
       }).format(new Date(value));
 const actions: Record<string, string> = {
+  administrator_invitation_resend_requested: 'Erneuter Einladungsversand angefordert',
+  administrator_invitation_resend_finished: 'Ergebnis des Einladungsversands',
   organization_created: "Betrieb angelegt",
   branding_set: "Marke gespeichert",
   branding_removed: "Marke entfernt",
@@ -58,6 +61,7 @@ const paths = {
   audit: "/protokoll",
   health: "/betriebszustand",
 } as const;
+type ActionKind = 'status'|'package'|'workMode'|'branding'|'removeBranding'|'resend';
 type Page = keyof typeof paths;
 function currentPage(): Page {
   return window.location.pathname === paths.audit
@@ -218,7 +222,7 @@ function Business({ runtime }: { runtime: OperatorRuntime }) {
   const [loading, setLoading] = useState(false),
     [error, setError] = useState<string>(),
     [notice, setNotice] = useState("");
-  const [actionKind,setActionKind]=useState<'status'|'package'|'workMode'|'branding'|'removeBranding'>('status');
+  const [actionKind,setActionKind]=useState<ActionKind>('status');
   const [moreOpen,setMoreOpen]=useState(false);
   const [panel, setPanel] = useState<"create" | Organization | null>(null),
     [refresh, setRefresh] = useState(0),
@@ -240,7 +244,7 @@ function Business({ runtime }: { runtime: OperatorRuntime }) {
     setError(undefined);
     const work =
       page === "overview"
-        ? runtime.request("overview", {}, overviewResultV5).then((value) => {
+        ? runtime.request("overview", {}, overviewResultV6).then((value) => {
             if (live) setOverview(value);
           })
         : page === "audit"
@@ -372,6 +376,7 @@ function Business({ runtime }: { runtime: OperatorRuntime }) {
                             "Paket und Zugänge",
                             "Mitarbeiter",
                             "Administratoren",
+                            "Erster Admin",
                             "Standortleitungen",
                             "Jetzt aktiv",
                             "Letzter Tap",
@@ -406,6 +411,7 @@ function Business({ runtime }: { runtime: OperatorRuntime }) {
                             </div>}</td>
                             <td data-label="Mitarbeiter">{row.employees}</td>
                             <td data-label="Administratoren">{row.administrators}</td>
+                            <td data-label="Erster Admin">{row.first_administrator_signed_in ? "angemeldet" : "noch nicht angemeldet"}</td>
                             <td data-label="Standortleitungen">{row.location_managers}</td>
                             <td data-label="Jetzt aktiv">{row.active_now}</td>
                             <td data-label="Letzter Tap">
@@ -418,6 +424,7 @@ function Business({ runtime }: { runtime: OperatorRuntime }) {
                             <td data-label="Einladungen">{row.open_invitations}</td>
                             <td data-label="Angelegt">{date(row.created_at)}</td>
                             <td data-label="Aktion">
+                              {row.first_administrator_signed_in === false && <button onClick={()=>{setActionKind('resend');setPanel(row);}}>Einladung erneut senden</button>}
                               <span>{row.branding_set ? 'Marke gesetzt' : 'Keine Marke'}</span>
                               <button onClick={()=>{setActionKind('branding');setPanel(row);}}>Marke ändern</button>
                               {row.branding_set && <button onClick={()=>{setActionKind('removeBranding');setPanel(row);}}>Marke entfernen</button>}
@@ -462,7 +469,8 @@ function Business({ runtime }: { runtime: OperatorRuntime }) {
                             ? ` · Betrieb ${event.organization_id}`
                             : ""}
                         </p>
-                        {event.reason && <p>Grund: {event.reason}</p>}
+                        {event.reason && (event.action==='administrator_invitation_resend_finished'
+                          ? <p>{resendMessage(event.reason)}</p> : <p>Grund: {event.reason}</p>)}
                         {event.branding_change && (['light','dark'] as const).map(theme=><p key={theme} className="branding-audit">
                           {theme==='light'?'Hell':'Dunkel'} · {event.branding_change![theme].accent} · Logo SHA-256 {event.branding_change![theme].sha256}
                         </p>)}
@@ -596,7 +604,7 @@ function ActionPanel({
 }: {
   runtime: OperatorRuntime;
   target: "create" | Organization;
-  actionKind: 'status'|'package'|'workMode'|'branding'|'removeBranding';
+  actionKind: ActionKind;
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
@@ -618,6 +626,34 @@ function ActionPanel({
     },
     [],
   );
+  if (target !== 'create' && actionKind === 'resend') {
+    const organizationId = target.organization_id;
+    async function resend() {
+      if (busy) return;
+      command.current ??= {key:organizationId,id:crypto.randomUUID()};
+      setBusy(true);
+      setError(undefined);
+      try {
+        const status = await runtime.request('organizations/administrator-invitation/resend',
+          {commandId:command.current.id,organizationId},resendResult);
+        if (alive.current) onDone(resendMessage(status));
+      } catch (failure) {
+        if (alive.current) {
+          const code = failure instanceof OperatorError ? failure.code : 'unknown';
+          // A definite rejection ends this attempt. A lost response can be replayed safely.
+          if (code !== 'service_unavailable' && code !== 'invalid_response') command.current = null;
+          setError(resendMessage(code));
+        }
+      } finally {
+        if (alive.current) setBusy(false);
+      }
+    }
+    return <SidePanel title={`Einladung erneut senden · ${target.name}`} busy={busy} onClose={onClose}>
+      <ErrorBand message={error} />
+      <p>Der Link in der Einladung gilt eine Stunde.</p>
+      <button className="primary" disabled={busy} onClick={resend}>{busy ? 'Wird verschickt …' : 'Versand bestätigen'}</button>
+    </SidePanel>;
+  }
   if (target !== 'create' && (actionKind==='branding' || actionKind==='removeBranding')) {
     const remove = actionKind==='removeBranding';
     return <SidePanel title={`${remove ? 'Marke entfernen' : 'Marke ändern'} · ${target.name}`} busy={busy} onClose={onClose}>

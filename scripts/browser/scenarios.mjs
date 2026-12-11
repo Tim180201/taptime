@@ -145,6 +145,8 @@ export const operatorScenarios = [
   ...['empty','error','loading'].map(id=>scenario(id,'/','main')),
   scenario('filter-empty','/','table',[async p=>p.getByLabel('Suchen').fill('Kein Treffer')]),
   scenario('create','/','table',[click('Betrieb anlegen')]),
+  scenario('administrator-resend','/','table',[click('Einladung erneut senden'),
+    async p=>p.getByRole('dialog').getByRole('button',{name:'Versand bestätigen'}).waitFor()]),
   scenario('package-edit','/','table',[async p=>p.getByRole('button',{name:'Paket ändern',exact:true}).first().click(),
     async p=>p.getByLabel('Grund',{exact:true}).fill('Mehr Zugänge im Betrieb')]),
   ...['error','busy'].map(state=>scenario('create-'+state,'/','table',[

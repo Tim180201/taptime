@@ -4,6 +4,7 @@
 
 ### Geändert
 
+- Der Betreiber sieht, ob der erste Administrator eines Betriebs angemeldet war, und kann bei ausstehender Anmeldung die Einladung erneut senden.
 - Der Server kann Nachweise fälschungssicherer Karten prüfen und auffällige Erfassungen in „Zeiten prüfen“ anzeigen.
 - Neue Mitarbeiter setzen ihr Passwort über die Einladungs-Mail und wählen in der App „Anmelden“. In der App lässt sich die Einladung einer aktiven Person erneut senden. Beim erneuten Einladen erscheint die Wartezeit pro Person. Das Portal erklärt mögliche Ursachen, wenn eine Prüffallentscheidung nicht gespeichert wurde.
 - Dokumente, Meldungen und Kommentare nennen das Produkt einheitlich Taptura.

@@ -20,7 +20,7 @@ import {isVoidTimeRequest,isVoidedTimeQuery} from '@taptime/mobile-work-contract
 import { isCustomerHoursRequest, isSetCustomerQuotaRequest } from '@taptime/mobile-work-contract';
 import { isOrganizationPausedError } from '@taptime/backend-identity';
 import { isBackfillTargetQueryRequest, isAdministrationStopRequest, TIME_CALENDAR_ACCEPT_V2, TIME_CALENDAR_ACCEPT, TIME_DETAILS_ACCEPT, TIME_DETAILS_ACCEPT_V3, isBackfillTimeRequest, isCommentTimeRequest } from '@taptime/mobile-work-contract';
-import { OPERATOR_USAGE_ACCEPT, OPERATOR_BRANDING_ACCEPT, OPERATOR_WORK_MODE_ACCEPT, OPERATOR_PACKAGE_ACCEPT, OPERATOR_NAMED_ADMIN_ACCEPT } from './OperatorCoordinator.js';
+import { OPERATOR_ADMIN_SIGN_IN_ACCEPT, OPERATOR_USAGE_ACCEPT, OPERATOR_BRANDING_ACCEPT, OPERATOR_WORK_MODE_ACCEPT, OPERATOR_PACKAGE_ACCEPT, OPERATOR_NAMED_ADMIN_ACCEPT } from './OperatorCoordinator.js';
 import { MANAGED_PEOPLE_ACCEPT_V5, isManagedActiveSummaryRequestV5, MANAGED_PEOPLE_ACCEPT_V4, MANAGED_PEOPLE_ACCEPT_V3, MANAGED_PEOPLE_ACCEPT_V2, isManagedPersonTimeRequest, isManagedActiveSummaryRequest } from '@taptime/administration-contract/managed-people';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -137,6 +137,7 @@ export const BACKEND_HTTP_ROUTES = Object.freeze({
   '/v1/branding': 'branding',
   '/v1/operator/organizations/branding': 'operator_branding',
   '/v1/operator/organizations/work-mode': 'operator_work_mode',
+  '/v1/operator/organizations/administrator-invitation/resend': 'operator_administrator_resend',
   '/v1/operator/organizations/package': 'operator_package',
   '/v1/operator/organizations/status': 'operator_status',
   '/v1/operator/audit': 'operator_audit',
@@ -618,12 +619,13 @@ async function handleRequest(
   if (route.startsWith('operator_')) {
     response.setHeader('Vary','Accept');
     const accept = request.headers.accept ?? '';
-    const monthlyUsage = route === 'operator_overview' && accept === OPERATOR_USAGE_ACCEPT;
+    const adminSignIn = route === 'operator_overview' && accept === OPERATOR_ADMIN_SIGN_IN_ACCEPT;
+    const monthlyUsage = adminSignIn || (route === 'operator_overview' && accept === OPERATOR_USAGE_ACCEPT);
     const branding = monthlyUsage || accept === OPERATOR_BRANDING_ACCEPT;
     const workMode = branding || accept === OPERATOR_WORK_MODE_ACCEPT;
     const namedAdmin = workMode || accept === OPERATOR_NAMED_ADMIN_ACCEPT;
     const result = await dependencies.operator!.execute(accessToken,route.slice(9) as import('./OperatorCoordinator.js').OperatorAction,
-      body,namedAdmin || accept === OPERATOR_PACKAGE_ACCEPT,namedAdmin,...(monthlyUsage ? [true,true,true] as const : branding ? [true,true] as const : workMode ? [true] as const : []));
+      body,namedAdmin || accept === OPERATOR_PACKAGE_ACCEPT,namedAdmin,...(adminSignIn ? [true,true,true,true] as const : monthlyUsage ? [true,true,true] as const : branding ? [true,true] as const : workMode ? [true] as const : []));
     const largeProjection = branding && (route === 'operator_audit' || route === 'operator_overview');
     respondOperatorResult(response,result,largeProjection ? BRANDING_MAX_BYTES : undefined); return;
   }
@@ -3289,7 +3291,7 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
     case 'health':
       return null;
     case 'operator_session': case 'operator_overview': case 'operator_create':
-    case 'operator_branding': case 'operator_work_mode': case 'operator_package': case 'operator_status': case 'operator_audit': case 'operator_health':
+    case 'operator_administrator_resend': case 'operator_branding': case 'operator_work_mode': case 'operator_package': case 'operator_status': case 'operator_audit': case 'operator_health':
       return 'operator_failed';
     case 'admin_tag_inspect': case 'admin_tag_inspect_v2': case 'admin_tag_remove': case 'admin_tag_reuse':
     case 'admin_customer_manage':
@@ -4592,7 +4594,7 @@ function negotiatedLifecycleResult<T>(value: T, includeTimeDetails: boolean, inc
 }
 
 function respondOperatorResult(response: ServerResponse, result: Record<string,unknown> & {status:string}, maximumBytes?:number): void {
-  if (['active','succeeded'].includes(result.status) || (result.status==='mfa_required' && result.aal==='aal1')) {
+  if (['active','succeeded','invitation_already_accepted'].includes(result.status) || (result.status==='mfa_required' && result.aal==='aal1')) {
     respondJson(response,200,result,maximumBytes); return;
   }
   const status = result.status==='unauthorized'?401 : ['forbidden','mfa_required'].includes(result.status)?403

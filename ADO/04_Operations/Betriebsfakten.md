@@ -1,15 +1,14 @@
 # Taptura — Fakten für den Betrieb
 
-**SUN, ab Migration 078.** Der root-Befehl `taptime-sun-keys` legt `TAPTIME_SUN_V1_META_KEY`
-und `TAPTIME_SUN_V1_MASTER_SECRET` einmalig in der Server-`.env` an. Danach erneuert der PO
-die geschützte Kopie im Passwortmanager.
-
-
 Dauerhafte Fakten zu Orten, Werkzeugen und Einstellungen, die der Betrieb und die Entwicklung brauchen. Überschreiben,
 nicht anhängen. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
 
 - Taptura ist der Produktname (D-182); Code, Pakete und Abbilder heißen weiter `taptime`, der sichtbare Name kommt
   aus `shared/product.json`.
+- **SUN, ab Migration 078.** Der root-Befehl `taptime-sun-keys` legt `TAPTIME_SUN_V1_META_KEY`
+  und `TAPTIME_SUN_V1_MASTER_SECRET` einmalig in der Server-`.env` an. Danach erneuert der PO
+  die geschützte Kopie im Passwortmanager. Vor dem Deploy von T-073a hat der PO den Deploy-Controller
+  für die neue Betriebsdatei erneuert.
 - Server-Betriebssystem (PO 29.11.): Ubuntu 24.04.4 LTS mit GNU coreutils. Die CI läuft fest auf `ubuntu-24.04`. Vor
   einem Upgrade auf 26.04 erst T-153 (anderes `timeout`).
 - Orte (PO 22.10.): Server `taptime-prod` (CX23) in Nürnberg, Storage Box in Falkenstein, Supabase Central EU
