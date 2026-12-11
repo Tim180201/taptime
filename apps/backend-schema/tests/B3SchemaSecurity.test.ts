@@ -4284,6 +4284,8 @@ it('T138 exposes customer person days only to the existing customer reader',asyn
   const grants=(await installerPool.query("SELECT r.rolname,has_function_privilege(r.oid,$1,'EXECUTE') allowed FROM pg_roles r WHERE r.rolname LIKE 'taptime_%' AND r.rolname NOT LIKE '%function_owner' AND NOT r.rolsuper",[signature])).rows;
   for(const grant of grants)expect(grant.allowed,grant.rolname).toBe(grant.rolname==='taptime_mobile_own_time_reader');
 });
+const syntheticCounterOne = {k: 1, e: '15A6935ACC999AAF3D9EA9E2666F590B', c: '70B1899E097FAFE9'};
+
 describe('SUN counter storage', () => {
   const table = 'taptime_server.sun_accepted_counters';
   const roles = ['taptime_server_lifecycle','taptime_offline_event_ingestor'];
@@ -4301,6 +4303,37 @@ describe('SUN counter storage', () => {
     await installerPool.query(markSun);
     for (const counter of [-1, 0x1000000]) {
       await expect(installerPool.query(insert,[ids.organizationA,ids.tagA,counter,ids.eventA])).rejects.toMatchObject({code:'23514'});
+    }
+  });
+
+  it.each([
+    { occurredAt: '2026-07-13T12:00:00Z', reason: 'sun_counter_stale', counters: [10, 20] },
+    { occurredAt: '2026-07-13T08:01:00Z', reason: null, counters: [1, 10, 20] },
+  ])('checks reliable offline time $occurredAt against every higher SUN counter', async ({ occurredAt, reason, counters }) => {
+    const { sunCaptureReview } = await import('../src/sunCapture.js');
+    const event = { organizationId: ids.organizationA, nfcTagId: ids.tagA, id: '50000000-0000-4000-8000-000000000099', occurredAt };
+    await insertLifecycleWorkEvent(event.id, employeeAContext, undefined, occurredAt);
+    const client = await installerPool.connect();
+    vi.stubEnv('TAPTIME_SUN_V1_META_KEY', '00'.repeat(16));
+    vi.stubEnv('TAPTIME_SUN_V1_MASTER_SECRET', '00'.repeat(32));
+    try {
+      await client.query('BEGIN');
+      await client.query(`UPDATE taptime_server.nfc_tags SET card_kind='sun',sun_key_version=1,
+        sun_provisioned_at='2026-07-01',payload_value='nfc:uid:v1:04DE5F1EACC040' WHERE id=$1`, [ids.tagA]);
+      await client.query(`INSERT INTO ${table} (organization_id,nfc_tag_id,counter,work_event_id,accepted_at)
+        VALUES ($1,$2,10,$3,'2026-07-13T08:05:00Z'), ($1,$2,20,$4,'2026-07-13T16:00:00Z')`,
+        [ids.organizationA, ids.tagA, ids.eventA, ids.eventA2]);
+      await client.query('SET LOCAL ROLE taptime_offline_event_ingestor');
+      await client.query("SELECT set_config('app.organization_id',$1,true),set_config('app.user_id',$2,true)",
+        [ids.organizationA, ids.employeeA]);
+      const result = await sunCaptureReview(client, event, syntheticCounterOne, true);
+      const stored = await client.query<{ counter: number }>(
+        `SELECT counter FROM ${table} WHERE nfc_tag_id=$1 ORDER BY counter`, [ids.tagA]);
+      expect({ reason: result, counters: stored.rows.map(row => row.counter) }).toEqual({ reason, counters });
+    } finally {
+      vi.unstubAllEnvs();
+      await client.query('ROLLBACK');
+      client.release();
     }
   });
 
@@ -4352,7 +4385,7 @@ it('orders concurrent SUN counters across actors and uses strict offline capture
   // These two clients must be able to hold distinct transactions concurrently.
   const second = await installerPool.connect();
   const event = {organizationId:ids.organizationA,nfcTagId:ids.tagA,id:ids.eventA,occurredAt:'2026-07-13T08:00:00Z'};
-  const lower = {k: 1, e: '15A6935ACC999AAF3D9EA9E2666F590B', c: '70B1899E097FAFE9'};
+  const lower = syntheticCounterOne;
   const higher = {k: 1, e: '4479554DE4F31FFAEE7EC25A7ABB5CFC', c: 'FEBEC77AA31E6DDF'};
   const table = 'taptime_server.sun_accepted_counters';
   vi.stubEnv('TAPTIME_SUN_V1_META_KEY','00'.repeat(16));

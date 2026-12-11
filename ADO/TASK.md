@@ -56,7 +56,7 @@ einzurichten. Keine App-Änderung in dieser Stufe.
    - Karte `sun`: Gültiger Nachweis mit unbenutztem Zähler → Erfassung wie heute, Zähler gespeichert, in derselben
      Transaktion. Fehlender, ungültiger oder schon benutzter Nachweis → Prüffall statt Ablehnung, mit eigenem Grund.
      Ein Zähler unter dem höchsten angenommenen gilt nur ohne Netz und nur, wenn seine Erfassungszeit vor der Annahme
-     des höheren liegt; sonst Prüffall.
+     jedes höheren Zählers liegt (also vor der frühesten dieser Annahmen); sonst Prüffall.
    - Die UID aus dem Nachweis muss zur Karte der Erfassung passen (gleiche Organisation, `payload_value`); sonst
      Prüffall.
    - Zwei gleichzeitige Erfassungen mit demselben Zähler: genau eine gewinnt (Primärschlüssel), die andere wird

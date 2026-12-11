@@ -1,8 +1,9 @@
 import type { PoolClient } from 'pg';
 import { verifySunProof } from './sunProof.js';
 
-// Called after the event insert, inside the capture transaction. Both capture paths
-// hold a shared configuration lock on the card until commit.
+// Called after the event insert, inside the capture transaction. Only online
+// capture holds a FOR SHARE lock on the card row. Both paths use the advisory
+// lock below to serialize counter checks and inserts for this card.
 export async function sunCaptureReview(client: PoolClient, event: {
   organizationId: string; id: string; nfcTagId: string; occurredAt: string;
 }, proof: unknown, allowHistoricalCounter: boolean) {
@@ -19,15 +20,15 @@ export async function sunCaptureReview(client: PoolClient, event: {
 
   if (card.card_kind === 'uid') return null;
 
-  // Serialize different counters too. READ COMMITTED gives the next statement
-  // a fresh snapshot after a competing transaction has released the card lock.
+  // READ COMMITTED gives the next statement a fresh snapshot after a competing
+  // transaction has released the advisory lock.
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended('sun:' || $1::text, 0))", [event.nfcTagId]);
-  const highest = await client.query<{ too_late: boolean }>(
-    `SELECT (NOT $4::boolean OR $5::timestamptz >= accepted_at) AS too_late
+  const higherCounters = await client.query<{ too_late: boolean | null }>(
+    `SELECT bool_or(NOT $4::boolean OR $5::timestamptz >= accepted_at) AS too_late
      FROM taptime_server.sun_accepted_counters
-     WHERE organization_id = $1 AND nfc_tag_id = $2 AND counter > $3
-     ORDER BY counter DESC LIMIT 1`, [...args, verified.counter, allowHistoricalCounter, event.occurredAt]);
-  if (highest.rows[0]?.too_late) {
+     WHERE organization_id = $1 AND nfc_tag_id = $2 AND counter > $3`,
+    [...args, verified.counter, allowHistoricalCounter, event.occurredAt]);
+  if (higherCounters.rows[0]?.too_late) {
     const used = await client.query(
       `SELECT 1 FROM taptime_server.sun_accepted_counters
        WHERE organization_id = $1 AND nfc_tag_id = $2 AND counter = $3`, [...args, verified.counter]);
