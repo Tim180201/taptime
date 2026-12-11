@@ -4,6 +4,7 @@
 
 ### Geändert
 
+- Der Server kann Nachweise fälschungssicherer Karten prüfen und auffällige Erfassungen in „Zeiten prüfen“ anzeigen.
 - Neue Mitarbeiter setzen ihr Passwort über die Einladungs-Mail und wählen in der App „Anmelden“. In der App lässt sich die Einladung einer aktiven Person erneut senden. Beim erneuten Einladen erscheint die Wartezeit pro Person. Das Portal erklärt mögliche Ursachen, wenn eine Prüffallentscheidung nicht gespeichert wurde.
 - Dokumente, Meldungen und Kommentare nennen das Produkt einheitlich Taptura.
 - Unter „Zeiten prüfen“ zeigt das Portal, welchen offenen Fall einer Person Sie zuerst entscheiden können. Nach dessen Abschluss wird der nächste Fall derselben Quelle freigegeben.

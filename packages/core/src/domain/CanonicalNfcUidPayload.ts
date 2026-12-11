@@ -32,3 +32,10 @@ function isValidUidHex(value: string, pattern: RegExp): boolean {
     && value.length % 2 === 0
     && pattern.test(value);
 }
+
+/** Public card evidence carried with a capture. The server verifies the MAC. */
+export interface SunProof {
+  readonly k: number;
+  readonly e: string;
+  readonly c: string;
+}

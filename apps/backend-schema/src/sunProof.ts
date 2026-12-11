@@ -1,0 +1,90 @@
+import crypto from 'node:crypto';
+
+const zero = Buffer.alloc(16);
+const sv2Prefix = Buffer.from('3CC300010080', 'hex');
+
+function encryptBlock(key: Buffer, block: Buffer): Buffer {
+  const cipher = crypto.createCipheriv('aes-128-ecb', key, null);
+  cipher.setAutoPadding(false);
+  return Buffer.concat([cipher.update(block), cipher.final()]);
+}
+
+function double(block: Buffer): Buffer {
+  const result = Buffer.alloc(16);
+  let carry = 0;
+  for (let i = 15; i >= 0; i--) {
+    const byte = block[i]!;
+    result[i] = (byte << 1) | carry;
+    carry = byte >>> 7;
+  }
+  result[15] = result[15]! ^ (carry * 0x87);
+  return result;
+}
+
+function xor(left: Buffer, right: Buffer): Buffer {
+  const result = Buffer.alloc(16);
+  for (let i = 0; i < 16; i++) result[i] = left[i]! ^ right[i]!;
+  return result;
+}
+
+// NIST SP 800-38B, section 6.2. The empty message has one padded final block.
+export function aesCmac(key: Buffer, message: Buffer): Buffer {
+  const k1 = double(encryptBlock(key, zero));
+  let chain: Buffer = zero;
+  let offset = 0;
+  while (offset + 16 < message.length) {
+    chain = encryptBlock(key, xor(chain, message.subarray(offset, offset + 16)));
+    offset += 16;
+  }
+  const last = Buffer.alloc(16);
+  const bytes = message.copy(last, 0, offset);
+  const complete = bytes === 16;
+  if (!complete) last[bytes] = 0x80;
+  return encryptBlock(key, xor(chain, xor(last, complete ? k1 : double(k1))));
+}
+
+export function decryptPiccData(metaKey: Buffer, encrypted: Buffer): Buffer {
+  const cipher = crypto.createDecipheriv('aes-128-cbc', metaKey, zero);
+  cipher.setAutoPadding(false);
+  return Buffer.concat([cipher.update(encrypted), cipher.final()]);
+}
+
+export function deriveFileKey(master: Buffer, version: number, uid: Buffer): Buffer {
+  return crypto.createHmac('sha256', master).update(`taptura/ntag424/v${version}/key1`)
+    .update(uid).digest().subarray(0, 16);
+}
+
+export function sessionMacKey(fileKey: Buffer, uid: Buffer, counter: Buffer): Buffer {
+  return aesCmac(fileKey, Buffer.concat([sv2Prefix, uid, counter]));
+}
+
+export function truncatedMac(sessionKey: Buffer, input: Buffer): Buffer {
+  return Buffer.from(aesCmac(sessionKey, input).filter((_, index) => index % 2 === 1));
+}
+
+type Verification = { reason: 'sun_proof_missing' | 'sun_proof_invalid' }
+  | { uid: string; counter: number };
+
+function cardHex(value: unknown, length: number): value is string {
+  return typeof value === 'string' && value.length === length && !/[^0-9A-F]/.test(value);
+}
+
+export function verifySunProof(proof: unknown, cardVersion: number,
+  env: NodeJS.ProcessEnv = process.env): Verification {
+  const meta = env.TAPTIME_SUN_V1_META_KEY;
+  const master = env.TAPTIME_SUN_V1_MASTER_SECRET;
+  if (proof === undefined || !meta || !master || !/^[0-9a-f]{32}$/i.test(meta)
+    || !/^[0-9a-f]{64}$/i.test(master)) return { reason: 'sun_proof_missing' };
+  const invalid = { reason: 'sun_proof_invalid' } as const;
+  if (cardVersion !== 1 || typeof proof !== 'object' || proof === null
+    || !('k' in proof) || proof.k !== cardVersion || !('e' in proof) || !cardHex(proof.e, 32)
+    || !('c' in proof) || !cardHex(proof.c, 16) || Object.keys(proof).length !== 3) return invalid;
+  const data = decryptPiccData(Buffer.from(meta, 'hex'), Buffer.from(proof.e, 'hex'));
+  if (data[0] !== 0xC7) return invalid;
+  const uid = data.subarray(1, 8);
+  const counter = data.subarray(8, 11);
+  const fileKey = deriveFileKey(Buffer.from(master, 'hex'), cardVersion, uid);
+  const mac = truncatedMac(sessionMacKey(fileKey, uid, counter), Buffer.alloc(0));
+  if (!crypto.timingSafeEqual(mac, Buffer.from(proof.c, 'hex'))) return invalid;
+  return { uid: uid.toString('hex').toUpperCase(), counter: counter.readUIntLE(0, 3) };
+}

@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-}" != --inside ]]; then
+  exec docker run --pull never --rm --volume "$PWD:/repo:ro" postgres:17.10-bookworm \
+    bash /repo/infrastructure/tests/taptime-sun-keys.test --inside
+fi
+cd /repo
+root="$(mktemp -d)"
+trap 'rm -rf -- "$root"' EXIT
+export TAPTIME_RUNTIME_ENV_FILE="$root/environment" TAPTIME_OPERATOR_LOCK_FILE="$root/operator.lock" TAPTIME_DEPLOY_LOCK_FILE="$root/deploy.lock"
+mkdir "$root/bin"
+# Deterministic dummy output only. This suite never generates a key.
+cat > "$root/bin/openssl" <<'STUB'
+#!/usr/bin/env bash
+[[ "$1 $2" == 'rand -hex' ]] || exit 1
+case "$3" in
+  16) printf 'aa%.0s' {1..16};;
+  32) printf 'bb%.0s' {1..32};;
+  *) exit 1;;
+esac
+STUB
+cat > "$root/bin/docker" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+case "$1" in
+  ps) echo abc123;;
+  inspect) echo ghcr.io/tim180201/taptime-backend-api:abc1234;;
+  compose)
+    [[ "$*" == *" --wait "* && "$*" == *" --no-deps --pull never --force-recreate backend-api" ]]
+    [[ "$TAPTIME_VERSION" == abc1234 ]]
+    if [[ -e "$TAPTIME_RUNTIME_ENV_FILE.fail" ]]; then rm "$TAPTIME_RUNTIME_ENV_FILE.fail"; exit 1; fi
+    touch "$TAPTIME_RUNTIME_ENV_FILE.restarted";;
+  *) exit 1;;
+esac
+STUB
+chmod +x "$root/bin/"*
+export PATH="$root/bin:$PATH"
+fixture() {
+  printf 'UNCHANGED=fixture' > "$TAPTIME_RUNTIME_ENV_FILE"
+  chmod 600 "$TAPTIME_RUNTIME_ENV_FILE"
+}
+run() {
+  bash -x infrastructure/operations/taptime-sun-keys > "$root/output" 2>&1
+}
+fixture
+for lock in "$TAPTIME_OPERATOR_LOCK_FILE" "$TAPTIME_DEPLOY_LOCK_FILE"; do
+  exec {held}>"$lock"
+  flock "$held"
+  if run; then exit 1; fi
+  exec {held}>&-
+done
+if bash infrastructure/operations/taptime-sun-keys extra >/dev/null 2>&1; then exit 1; fi
+if gosu nobody bash infrastructure/operations/taptime-sun-keys >/dev/null 2>&1; then exit 1; fi
+ln -s "$TAPTIME_RUNTIME_ENV_FILE" "$root/link"
+if TAPTIME_RUNTIME_ENV_FILE="$root/link" run; then exit 1; fi
+printf 'invalid line\n' > "$TAPTIME_RUNTIME_ENV_FILE"
+if run; then exit 1; fi
+fixture
+run
+[[ -f "$TAPTIME_RUNTIME_ENV_FILE.restarted" ]]
+[[ "$(stat -c '%u:%g:%a' "$TAPTIME_RUNTIME_ENV_FILE")" == 0:0:600 ]]
+grep -qx 'UNCHANGED=fixture' "$TAPTIME_RUNTIME_ENV_FILE"
+grep -Eq '^TAPTIME_SUN_V1_META_KEY=a{32}$' "$TAPTIME_RUNTIME_ENV_FILE"
+grep -Eq '^TAPTIME_SUN_V1_MASTER_SECRET=b{64}$' "$TAPTIME_RUNTIME_ENV_FILE"
+# bash -x shows only the initial 'set +x'. Check success output byte-for-byte.
+sed '/^+ set +x$/d' "$root/output" > "$root/actual"
+printf '%s angelegt\n' TAPTIME_SUN_V1_META_KEY TAPTIME_SUN_V1_MASTER_SECRET > "$root/expected"
+cmp -s "$root/actual" "$root/expected"
+cp "$TAPTIME_RUNTIME_ENV_FILE" "$root/previous"
+if run; then exit 1; fi
+cmp -s "$root/previous" "$TAPTIME_RUNTIME_ENV_FILE"
+if grep -Eq 'a{16}|b{16}' "$root/output"; then exit 1; fi
+for key in TAPTIME_SUN_V1_META_KEY TAPTIME_SUN_V1_MASTER_SECRET; do
+  fixture
+  printf '\n%s=\n' "$key" >> "$TAPTIME_RUNTIME_ENV_FILE"
+  if run; then exit 1; fi
+done
+fixture
+chmod 644 "$TAPTIME_RUNTIME_ENV_FILE"
+if run; then exit 1; fi
+fixture
+chown nobody:nogroup "$TAPTIME_RUNTIME_ENV_FILE"
+if run; then exit 1; fi
+chown root:root "$TAPTIME_RUNTIME_ENV_FILE"
+cp "$TAPTIME_RUNTIME_ENV_FILE" "$root/previous"
+touch "$TAPTIME_RUNTIME_ENV_FILE.fail"
+if run; then exit 1; fi
+cmp -s "$root/previous" "$TAPTIME_RUNTIME_ENV_FILE"
+[[ "$(stat -c '%u:%g:%a' "$TAPTIME_RUNTIME_ENV_FILE")" == 0:0:600 ]]
+if grep -Eq 'a{16}|b{16}' "$root/output"; then exit 1; fi
+echo 'SUN key setup, refusal, permissions, output and rollback passed.'

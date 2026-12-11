@@ -66,7 +66,7 @@ Versuch fortgesetzt. Ohne Netz kein Einrichten.
 - Der Server entschlüsselt, prüft die Signatur (zeitkonstant), leitet daraus die Karte ab und nimmt jede Kombination
   aus Karte und Zähler genau einmal an.
 - Ein Zähler unter dem bisher höchsten gilt nur für eine Erfassung ohne Netz, deren Erfassungszeit vor der Annahme
-  des höheren liegt.
+  jedes höheren Zählers liegt (also vor der frühesten dieser Annahmen).
 - **Ohne Netz:** Der Nachweis wird mit der Erfassung gespeichert und beim Abgleich geprüft.
 - **Ungültig, wiederholt oder fehlend bei einer SUN-Karte:** Prüffall statt Ablehnung.
 - **Alte Karten** (Seriennummer allein) bleiben gültig, bis sie getauscht oder neu eingerichtet sind.

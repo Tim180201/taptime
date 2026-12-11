@@ -1,3 +1,4 @@
+import { isCaptureProofReviewReason } from '@taptime/core';
 import type { OfflineMembershipRole } from '@taptime/offline-sync-contract';
 import { isOrganizationPausedError } from '@taptime/backend-identity';
 import type { AccessTokenVerifier } from '@taptime/backend-identity';
@@ -292,12 +293,8 @@ function postgresErrorCode(error: unknown): string | undefined {
 
 function requireReviewReason(
   value: string | null,
-): 'identity_or_membership_not_current'
-  | 'capture_time_out_of_bounds'
-  | 'automatic_window_elapsed'
-  | 'customer_deleted'
-  | 'historical_configuration_not_valid'
-  | 'predecessor_requires_review' {
+): import('@taptime/offline-sync-contract').OfflineReviewReason {
+  if (isCaptureProofReviewReason(value)) return value;
   switch (value) {
     case 'identity_or_membership_not_current':
     case 'capture_time_out_of_bounds':

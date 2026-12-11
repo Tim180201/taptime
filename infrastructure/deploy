@@ -361,6 +361,7 @@ operations_paths() {
     'usr/local/sbin/taptime-operator-grant' \
     'usr/local/sbin/taptime-operator-db-login' \
     'usr/local/sbin/taptime-runtime-rotate' \
+    'usr/local/sbin/taptime-sun-keys' \
     'usr/local/sbin/taptime-backup-workspace' \
     'etc/tmpfiles.d/taptime-backup.conf' \
     'usr/local/sbin/taptime-backup' \
@@ -488,6 +489,7 @@ validate_operations_scripts() {
     taptime-operator-grant \
     taptime-operator-db-login \
     taptime-runtime-rotate \
+    taptime-sun-keys \
     taptime-backup-workspace \
     taptime-backup \
     taptime-restore-verify \
@@ -546,6 +548,7 @@ validate_operations_release() {
 700 usr/local/sbin/taptime-operator-grant
 700 usr/local/sbin/taptime-operator-db-login
 700 usr/local/sbin/taptime-runtime-rotate
+700 usr/local/sbin/taptime-sun-keys
 644 opt/taptime/source/infrastructure/postgres/server-runtime-logins.sql
 700 usr/local/sbin/taptime-backup
 700 usr/local/sbin/taptime-backup-workspace

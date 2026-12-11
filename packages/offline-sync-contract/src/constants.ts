@@ -45,3 +45,5 @@ export const OFFLINE_LOCAL_SCHEMA_VERSION_V5 = 5;
 export const OFFLINE_LOCAL_SCHEMA_VERSION_V6 = 6;
 
 export const OFFLINE_LOCAL_SCHEMA_VERSION_V7 = 7;
+
+export const SUN_OFFLINE_LIFECYCLE_PATH = '/v6/lifecycle-events/offline';

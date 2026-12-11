@@ -4,6 +4,7 @@ import type { OfflineMembershipRole } from '@taptime/offline-sync-contract';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AccessTokenVerifier } from '@taptime/backend-identity';
 import {
+  sunCaptureReview,
   workEventLocationUnavailable,
   B3_CONTENT_HASH_ALGORITHM,
   B3_CONTENT_HASH_VERSION,
@@ -356,7 +357,7 @@ export class OfflineLifecycleIngestionCoordinator implements OfflineLifecycleIng
       );
       await controls.afterAuthorityLocked?.();
 
-      const requestHash = offlineEventRequestHash(request.command);
+      const requestHash = offlineEventRequestHash(request.command, request.sunProof);
       const bindingDigest = createHash('sha256')
         .update(decodeBase64Url32(request.command.installationBinding))
         .digest();
@@ -546,7 +547,9 @@ export class OfflineLifecycleIngestionCoordinator implements OfflineLifecycleIng
         client,
         'SELECT pg_catalog.transaction_timestamp() AS now',
       );
-      const reviewReason = automaticReviewReason({
+      const serverNow = serverTime.rows[0]!.now;
+      const reliableCaptureTime = hasReliableCaptureTime(request.command, lease, serverNow);
+      const configurationReview = automaticReviewReason({
         actor,
         installationIdentityBindingId: installationRow.identity_binding_id,
         lease,
@@ -554,17 +557,21 @@ export class OfflineLifecycleIngestionCoordinator implements OfflineLifecycleIng
         cursor,
         hasReviewPredecessor,
         command: request.command,
-        serverNow: serverTime.rows[0]!.now,
+        serverNow,
+        reliableCaptureTime,
       });
       const workEvent = authoritativeWorkEvent(request.command, actor, lease);
       const workEventHash = workEventHashForVersion(workEvent, request.command.provenanceVersion);
 
       await persistWorkEvent(client, workEvent, workEventHash);
+      const proofReview = workEvent.nfcTagId === undefined ? null
+        : await sunCaptureReview(client, {...workEvent, nfcTagId: workEvent.nfcTagId}, request.sunProof, reliableCaptureTime);
+      const reviewReason = proofReview ?? configurationReview;
       const locationUnavailable = await workEventLocationUnavailable(client, workEvent.organizationId, workEvent.id);
       let result: LogicalDurableResult;
       // A departed actor can store review evidence but cannot create canonical decisions.
       // Its revoked home must not route an otherwise durable review into the engine.
-      if (reviewReason !== null && (!locationUnavailable || reviewReason === 'customer_deleted' || (reviewReason === 'capture_time_out_of_bounds'
+      if (reviewReason !== null && (proofReview !== null || !locationUnavailable || reviewReason === 'customer_deleted' || (reviewReason === 'capture_time_out_of_bounds'
         && Date.parse(workEvent.occurredAt) > serverTime.rows[0]!.now.getTime() + OFFLINE_CLOCK_TOLERANCE_MILLISECONDS) || !actor.membership_current || !actor.identity_current)) {
         await persistReceipt(client, request.command, workEvent, 'received', null);
         await persistAudit(client, request.command, workEvent, 'OfflineLifecycleReviewStored', {
@@ -964,6 +971,7 @@ function automaticReviewReason(input: {
   readonly hasReviewPredecessor: boolean;
   readonly command: OfflineCommand;
   readonly serverNow: Date;
+  readonly reliableCaptureTime: boolean;
 }): OfflineReviewReason | null {
   const {
     actor,
@@ -990,18 +998,8 @@ function automaticReviewReason(input: {
     return 'identity_or_membership_not_current';
   }
   const occurredAt = Date.parse(command.workEvent.occurredAt);
-  const issuedAt = lease.issued_at.getTime();
   const expiresAt = lease.expires_at.getTime();
-  if (
-    command.clock.clockProofStatus !== 'verified_same_boot'
-    ||
-    occurredAt < issuedAt - OFFLINE_CLOCK_TOLERANCE_MILLISECONDS
-    || occurredAt > expiresAt + OFFLINE_CLOCK_TOLERANCE_MILLISECONDS
-    || occurredAt > serverNow.getTime() + OFFLINE_CLOCK_TOLERANCE_MILLISECONDS
-    || !clockProofIsConsistent(command, issuedAt, occurredAt)
-  ) {
-    return 'capture_time_out_of_bounds';
-  }
+  if (!input.reliableCaptureTime) return 'capture_time_out_of_bounds';
   if (
     serverNow.getTime()
     > expiresAt + OFFLINE_AUTOMATIC_EVALUATION_AFTER_EXPIRY_MILLISECONDS
@@ -1046,6 +1044,18 @@ function automaticReviewReason(input: {
     return 'historical_configuration_not_valid';
   }
   return null;
+}
+
+// A pending predecessor or authority review may decide the review reason before
+// the clock is considered. Counter consumption still needs this independent proof.
+function hasReliableCaptureTime(command: OfflineCommand, lease: LeaseItemRow, serverNow: Date): boolean {
+  const occurredAt = Date.parse(command.workEvent.occurredAt);
+  const issuedAt = lease.issued_at.getTime();
+  return command.clock.clockProofStatus === 'verified_same_boot'
+    && occurredAt >= issuedAt - OFFLINE_CLOCK_TOLERANCE_MILLISECONDS
+    && occurredAt <= lease.expires_at.getTime() + OFFLINE_CLOCK_TOLERANCE_MILLISECONDS
+    && occurredAt <= serverNow.getTime() + OFFLINE_CLOCK_TOLERANCE_MILLISECONDS
+    && clockProofIsConsistent(command, issuedAt, occurredAt);
 }
 
 function clockProofIsConsistent(
@@ -1699,7 +1709,7 @@ function resultTimeEntryId(decision: OfflineCanonicalDecision): string | null {
 }
 
 function offlineEventRequestHash(
-  command: OfflineCommand,
+  command: OfflineCommand, proof: unknown,
 ): string {
   const triggerFields = command.provenanceVersion === 1
     ? [command.workEvent.assignmentId, command.workEvent.nfcTagId]
@@ -1729,7 +1739,17 @@ function offlineEventRequestHash(
     command.receipt.id,
     command.receipt.attemptNumber,
     ...(command.provenanceVersion === 4 ? [command.workEvent.workMode ?? null] : []),
+    // Keep historical hashes byte-identical. Bind the new evidence in wire-field
+    // order so reordering JSON properties still identifies the same receipt.
+    ...(proof === undefined ? [] : ['sun', proofHashFields(proof)]),
   ]), 'utf8').digest('hex');
+}
+
+function proofHashFields(proof: unknown) {
+  if (typeof proof !== 'object' || proof === null || !('k' in proof) || !('e' in proof) || !('c' in proof)
+    || typeof proof.k !== 'number' || typeof proof.e !== 'string' || typeof proof.c !== 'string'
+    || Object.keys(proof).length !== 3) return null;
+  return [proof.k, proof.e, proof.c];
 }
 
 function decodeBase64Url32(value: string): Buffer {

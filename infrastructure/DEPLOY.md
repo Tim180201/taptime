@@ -1,5 +1,14 @@
 # Wiederholbar ausliefern
 
+## SUN-Schlüssel nach dem ersten Deploy mit Migration 078
+
+Der Product Owner führt an der root-Konsole einmal `taptime-sun-keys` aus. Der Befehl sichert
+die bisherige Konfiguration für den Rückweg und startet das Backend mit beiden Schlüsseln neu.
+Nach den beiden Meldungen „angelegt“ die geschützte Kopie der Server-`.env` im Passwortmanager
+erneuern. Ist die Fassung schon vorhanden, die vorhandenen Schlüssel beibehalten. Die Karteneinrichtung
+folgt in einem eigenen Release.
+
+
 Backend, Admin-Web, Betreiber-Web, Startseite und Betriebsdateien werden nach erfolgreicher `CI` eines
 Pushs auf `main` aus diesem Repository einmal von `Release container images` gebaut. Vor jedem Bau
 wird geprüft, dass der exakte Commit in der Geschichte von `main` liegt. Jeder geprüfte Stand erzeugt die zu seinen Fähigkeiten gehörenden unveränderlichen Abbilder,

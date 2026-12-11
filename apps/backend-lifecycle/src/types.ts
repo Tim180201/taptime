@@ -31,6 +31,7 @@ export interface LifecycleReceiptEvidence {
 }
 
 export interface LifecycleIngestionCommand {
+  readonly sunProof?: unknown;
   readonly accessToken: string;
   readonly requestedOrganizationId: OrganizationId;
   readonly workEvent: LifecycleWorkEventEvidence;

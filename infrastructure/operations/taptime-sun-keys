@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+set +x
+set +a
+set -euo pipefail
+umask 077
+ulimit -c 0
+fail() { printf '%s\n' "$1" >&2; exit 1; }
+[[ "$EUID" == 0 && "$#" == 0 ]] || fail 'Aufruf als root: taptime-sun-keys'
+while IFS= read -r name; do
+  case "$name" in
+    PATH|HOME|LANG|LC_*|TAPTIME_RUNTIME_*|TAPTIME_OPERATOR_LOCK_FILE|TAPTIME_DEPLOY_LOCK_FILE) ;;
+    *) export -n "${name?}" ;;
+  esac
+done < <(compgen -e)
+readonly ENV_FILE="${TAPTIME_RUNTIME_ENV_FILE:-/opt/taptime/.env}"
+readonly PROJECT="${TAPTIME_RUNTIME_PROJECT:-taptime-prod}"
+readonly COMPOSE_FILE="${TAPTIME_RUNTIME_COMPOSE_FILE:-/opt/taptime/source/infrastructure/docker-compose.server.yml}"
+readonly META=TAPTIME_SUN_V1_META_KEY MASTER=TAPTIME_SUN_V1_MASTER_SECRET
+exec {deploy_lock}>"${TAPTIME_DEPLOY_LOCK_FILE:-/run/lock/taptime-deploy.lock}"
+flock -n "$deploy_lock" || fail 'Ein Deploy läuft bereits.'
+exec {operator_lock}>"${TAPTIME_OPERATOR_LOCK_FILE:-/run/lock/taptime-operator.lock}"
+flock -n "$operator_lock" || fail 'Ein Betreiber-Werkzeug läuft bereits.'
+[[ -f "$ENV_FILE" && ! -L "$ENV_FILE" && "$(stat -c '%u:%g:%a' "$ENV_FILE")" == 0:0:600 ]] ||
+  fail 'Die Konfiguration benötigt root:root und 0600.'
+# Only accept the literal NAME=value format supported by the runtime tools.
+# Comments and blank lines are copied unchanged. Never source the file.
+while IFS= read -r line || [[ -n "$line" ]]; do
+  [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
+  [[ "$line" =~ ^([A-Z_][A-Z_0-9]*)= ]] || fail 'Ungültige Konfigurationszeile.'
+  case "${BASH_REMATCH[1]}" in
+    "$META"|"$MASTER") fail 'Fassung 1 ist bereits ganz oder teilweise vorhanden.' ;;
+  esac
+done < "$ENV_FILE"
+unset line BASH_REMATCH
+container="$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=backend-api")"
+[[ "$container" =~ ^[a-z0-9]+$ ]] || fail 'Genau ein laufendes Backend wird benötigt.'
+image="$(docker inspect --format '{{.Config.Image}}' "$container")"
+[[ "$image" =~ ^ghcr.io/tim180201/taptime-backend-api:([0-9a-f]{7})$ ]] || fail 'Unbekannte Backend-Version.'
+readonly VERSION="${BASH_REMATCH[1]}"
+restart_backend() {
+  TAPTIME_VERSION="$VERSION" docker compose --project-name "$PROJECT" --env-file "$ENV_FILE" --file "$COMPOSE_FILE" \
+    up -d --wait --wait-timeout 60 --no-deps --pull never --force-recreate backend-api >/dev/null 2>&1
+}
+stage="$(mktemp -d "${ENV_FILE%/*}/.sun-keys.XXXXXX")"
+restore=false
+cleanup() {
+  local status=$?
+  trap - EXIT HUP INT TERM
+  if [[ "$restore" == true ]]; then
+    if ! cp --preserve=mode,ownership -- "$stage/original" "$stage/environment" ||
+      ! mv -f -- "$stage/environment" "$ENV_FILE" || ! restart_backend; then
+      fail "Rückweg fehlgeschlagen. Geschützte Sicherung unter $stage behalten."
+    fi
+  fi
+  rm -rf -- "$stage"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+cp --preserve=mode,ownership -- "$ENV_FILE" "$stage/original"
+cp --preserve=mode,ownership -- "$stage/original" "$stage/environment"
+meta="$(openssl rand -hex 16)" || fail 'Schlüsselerzeugung fehlgeschlagen.'
+[[ "$meta" =~ ^[0-9a-f]{32}$ ]] || fail 'Schlüsselerzeugung fehlgeschlagen.'
+master="$(openssl rand -hex 32)" || fail 'Schlüsselerzeugung fehlgeschlagen.'
+[[ "$master" =~ ^[0-9a-f]{64}$ ]] || fail 'Schlüsselerzeugung fehlgeschlagen.'
+printf '\n%s=%s\n%s=%s\n' "$META" "$meta" "$MASTER" "$master" >> "$stage/environment"
+unset meta master
+cmp -s "$ENV_FILE" "$stage/original" || fail 'Konfiguration zwischenzeitlich geändert.'
+restore=true
+mv -f -- "$stage/environment" "$ENV_FILE"
+restart_backend || fail 'Backend-Neustart fehlgeschlagen.'
+restore=false
+printf '%s angelegt\n' "$META" "$MASTER"

@@ -94,6 +94,7 @@ printf '#!/usr/bin/env bash\n:\n' > "$BROKEN_OPERATIONS_RELEASE/usr/local/sbin/t
 printf '#!/usr/bin/env bash\n:\n' > "$BROKEN_OPERATIONS_RELEASE/usr/local/sbin/taptime-operator-grant"
 printf '#!/usr/bin/env bash\n:\n' > "$BROKEN_OPERATIONS_RELEASE/usr/local/sbin/taptime-operator-db-login"
 printf '#!/usr/bin/env bash\n:\n' > "$BROKEN_OPERATIONS_RELEASE/usr/local/sbin/taptime-runtime-rotate"
+printf '#!/usr/bin/env bash\n:\n' > "$BROKEN_OPERATIONS_RELEASE/usr/local/sbin/taptime-sun-keys"
 printf '#!/usr/bin/env bash\n:\n' > "$BROKEN_OPERATIONS_RELEASE/usr/local/sbin/taptime-backup"
 printf '#!/usr/bin/env bash\n:\n' > "$BROKEN_OPERATIONS_RELEASE/usr/local/sbin/taptime-backup-workspace"
 printf '#!/usr/bin/env bash\nif (\n' > "$BROKEN_OPERATIONS_RELEASE/usr/local/sbin/taptime-restore-verify"

@@ -305,6 +305,7 @@ export interface OfflineLifecycleEventCommandV4 extends Omit<OfflineLifecycleEve
 }
 
 export type OfflineReviewReason =
+  | import('@taptime/core').CaptureProofReviewReason
   | 'identity_or_membership_not_current'
   | 'capture_time_out_of_bounds'
   | 'automatic_window_elapsed'
@@ -404,3 +405,9 @@ export type OfflineUiState =
   | { readonly status: 'server_review_pending'; readonly queueCount: number }
   | { readonly status: 'server_decision'; readonly decision: OfflineCanonicalDecision; readonly queueCount: number }
   | { readonly status: 'protected'; readonly queueCount: number };
+
+/** v6 carries evidence alongside the original lease/clock provenance. */
+export type OfflineLifecycleRequestV6 = (OfflineLifecycleEventCommand | OfflineLifecycleEventCommandV2
+  | OfflineLifecycleEventCommandV3 | OfflineLifecycleEventCommandV4) & {
+  readonly sunProof?: import('@taptime/core').SunProof;
+};

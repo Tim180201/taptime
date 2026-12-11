@@ -1,5 +1,10 @@
 # Taptura — Fakten für den Betrieb
 
+**SUN, ab Migration 078.** Der root-Befehl `taptime-sun-keys` legt `TAPTIME_SUN_V1_META_KEY`
+und `TAPTIME_SUN_V1_MASTER_SECRET` einmalig in der Server-`.env` an. Danach erneuert der PO
+die geschützte Kopie im Passwortmanager.
+
+
 Dauerhafte Fakten zu Orten, Werkzeugen und Einstellungen, die der Betrieb und die Entwicklung brauchen. Überschreiben,
 nicht anhängen. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
 

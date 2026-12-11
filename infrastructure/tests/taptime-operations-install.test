@@ -53,6 +53,7 @@ infrastructure/operations/taptime-landing-password|usr/local/sbin/taptime-landin
 infrastructure/operations/taptime-operator-grant|usr/local/sbin/taptime-operator-grant|700
 infrastructure/operations/taptime-operator-db-login|usr/local/sbin/taptime-operator-db-login|700
 infrastructure/operations/taptime-runtime-rotate|usr/local/sbin/taptime-runtime-rotate|700
+infrastructure/operations/taptime-sun-keys|usr/local/sbin/taptime-sun-keys|700
 infrastructure/postgres/server-runtime-logins.sql|opt/taptime/source/infrastructure/postgres/server-runtime-logins.sql|644
 infrastructure/backup/taptime-backup-workspace|usr/local/sbin/taptime-backup-workspace|700
 infrastructure/backup/taptime-backup.tmpfiles.conf|etc/tmpfiles.d/taptime-backup.conf|644
