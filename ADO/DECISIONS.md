@@ -2511,3 +2511,26 @@ ergibt einen Prüffall statt einer Ablehnung. Alte Karten bleiben gültig, bis s
 ADR-0026. Bevor die Karten für frogs eingerichtet werden, wird das Format an Android und iPhone geprüft.
 **Warum:** Empfehlungen des TL zum Entwurf vom 10.12., vom PO alle übernommen. Prüffall statt Ablehnung, damit
 keine echte Zeit verloren geht.
+
+## D-202 · iPhone: Stempeln mit einem Handgriff · 11.12.2026 · Tim (PO), Claude (TL)
+Ergänzt D-190 und D-201. Ganz ohne Tipp lässt Apple das Lesen am iPhone nicht zu: In der App nur mit dem Fenster
+des Systems, höchstens 60 Sekunden; ohne geöffnete App nur über eine Mitteilung des Systems, nicht im Flugmodus.
+Deshalb: (1) Ein Tipp auf die Mitteilung öffnet Taptura und stempelt direkt, mit klarer Bestätigung (T-073c).
+(2) Einstellung je Person „Beim Öffnen direkt scannen“, für Mitarbeiter an, für Leitungen aus (T-073c). (3) Knopf
+„Stempeln“ als Steuerung ab iOS 18 für Kontrollzentrum, Sperrbildschirm und Aktionstaste; er öffnet Taptura mit
+aktivem Leser (T-073d, nach T-073c und vor den gemeinsamen App-Builds). Keine Kurzbefehle-Automation mit NFC: Sie
+liefert nach Kenntnis des TL den Echtheitsnachweis nicht, und jede Person müsste jede Karte selbst einrichten.
+**Warum:** Wunsch des PO nach Stempeln ohne Umweg; Recherche des TL in den Unterlagen von Apple am 11.12. Ein
+gemeinsamer Build für T-073b bis T-073d spart eine zweite Geräteabnahme.
+
+## D-203 · Ruhige Erfassung in der App · 11.12.2026 · Tim (PO), Claude (TL)
+Nach einem Scan sieht die Person nur den Erfolg: eine Animation und den neuen Zustand („Zeit läuft“, „Pause läuft“,
+„Zeit beendet“ mit Dauer). Ob die Erfassung schon beim Server ist, zeigt die Scan-Ansicht nicht, auch ohne Netz.
+Gelb wird nur ein echtes Problem, nicht ein normaler Scan. Oben rechts darf die Statusanzeige gelb werden, wenn ein
+Fall bei der Verwaltung zur Prüfung liegt oder eine Erfassung zehn Sekunden nach dem Scan noch nicht beim Server ist,
+nie direkt beim Scan; dort stehen die Einzelheiten. Ergänzungen des TL: „Beim Server“ heißt angenommen; das
+Warten auf die externe Sicherung gilt erst nach 15 Minuten als Problem. Ein Knopf zum erneuten Senden erscheint nur
+dort und nur, wenn er etwas bewirkt. Umsetzung in T-172, vor T-073c, damit T-073c und T-073d auf der neuen
+Bestätigung aufbauen.
+**Warum:** Praxistest des PO am 11.12.: viele hektische Wechsel beim Scannen, vor allem ohne Netz, und der Knopf
+„Unveränderte Daten erneut senden“ wirkte nicht. One Tap. One Decision.

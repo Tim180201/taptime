@@ -1,14 +1,17 @@
 # Taptura — Status
 
-**Stand 10.12.2026.** Höchstens eine Seite, überschreiben statt anhängen (AGENTS 6). Frühere Fassung mit allen
+**Stand 11.12.2026.** Höchstens eine Seite, überschreiben statt anhängen (AGENTS 6). Frühere Fassung mit allen
 Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Jetzt
 
-- **Produktion:** `9113fa5` seit dem Deploy am 10.12. (T-167, T-168, T-169, T-157g, T-165; keine Migration, neue
-  Betriebsdateien, vorher `c2763f8`), Tag `deploy/2026-12-10-9113fa5`. Geprüft von PO und TL: Deploy-Protokoll mit
-  allen Belegen, `health`, `current-version` und dreimal `version.txt`, Betreibername im Impressum. Voller CI-Nachbau
-  des TL vorher grün bis auf die bekannten Docker-Schritte (D-171). Mindest-Builds unverändert.
+- **Produktion:** `484ae70` seit dem Deploy am 11.12. (T-073a, Migration 078, vorher `9113fa5`), Tag
+  `deploy/2026-12-11-484ae70`. Davor Deploy-Controller an der Konsole erneuert (neue Betriebsdatei). Geprüft von PO
+  und TL: Belege im Deploy-Protokoll (078 angewendet), `health`, `current-version`, viermal `version.txt`. Voller
+  CI-Nachbau des TL auf demselben Baum grün bis auf die bekannten Docker-Schritte (D-171). SUN-Schlüssel Fassung 1
+  angelegt (`taptime-sun-keys`), `.env`-Kopie im Passwortmanager erneuert (11.12.). Alle Karten bleiben `uid`.
+  Praxistest des PO mit bestehenden Karten bestanden (Android online mit den T-168-Schritten, iPhone ohne Netz;
+  die Übertragung dauerte und wirkte unruhig, daher T-172). Mindest-Builds unverändert.
 - **Sicherung:** Aufräumen täglich `ok` (06.12.: 55 Basen, 4 Marker); WAL wächst gewollt bis zur ältesten
   aufbewahrten Basis. Die Wochenprobe ist grün. T-144 wirkt (6 s statt 59 s, kein Alarm seit dem Deploy). Der erste
   Durchlauf mit Upload nach einer neuen Basis ist noch nicht gemessen (BEKANNTE).
@@ -17,10 +20,10 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
   (lokales Schema 11: keine ältere App darüber installieren). Neue Builds aus `9113fa5` (10.12.): Android 22 mit
   der Kennung `de.taptura.app.productionvalidation` beim PO installiert, die alte Prüf-App entfernt; iPhone 17 an
   TestFlight übergeben. Mindest-Builds unverändert, sie kommen mit T-073 (D-200).
-- **Aufgabe:** T-073 vor dem Pilot (D-200, D-201, ADR-0026); als Nächstes T-073a (Server-Prüfung, Codex). Die
-  Geräteprüfungen zu T-165 und T-168 macht der PO nebenbei. T-166 wartet auf C-015 und C-016 im Agenten-System.
-  T-150 bis T-152 und T-123b warten auf frogs.
-- **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #28. Ein CI-Lauf
+- **Aufgabe:** T-073 vor dem Pilot (D-200, D-201, D-202, ADR-0026). T-073a ist ausgeliefert (#29); als Nächstes T-073b
+  (Einrichten, Brief vom TL), dann T-172, T-073c und T-073d. Die Geräteprüfung zu T-165 macht der PO nebenbei. T-166
+  wartet auf C-015 und C-016 im Agenten-System. T-150 bis T-152 und T-123b warten auf frogs.
+- **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #29. Ein CI-Lauf
   verbraucht 49 Minuten Kontingent und läuft fest auf `ubuntu-24.04`, wie der Server (Ubuntu 26.04: T-153). Der TL
   prüft nach Risiko und baut die CI nur vor einem Deploy ganz nach (D-171); vor einem App-Build blockiert auch ein
   sichtbarer P2 in der App (D-199). Schutz von `main`: T-155.
@@ -30,11 +33,11 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Weg zum Pilot
 
-T-073a → Deploy und Schlüssel → T-073b und T-073c → App-Builds, Geräteabnahme (mit T-165, T-168 und der Liste unten)
-und Mindest-Builds mit Deploy (DEPLOY.md) → Karten für frogs einrichten; daneben die Inventur (T-157) und die Website
-(T-161) → T-150 (strenge Zuordnung) → T-151 (Gruppenstunden, Entwurf zuerst) → T-152 (Monatsabschluss) → T-123b
-(Lohnformat) → Pilot (D-152). Ziel des TL: 1. März 2027. Vorschlag an den PO vom 02.12., noch nicht entschieden: Stufe
-1 im Januar mit einem Standort, alle zum 1. Februar.
+T-073b → T-172 (ruhige Erfassung, D-203) → T-073c → T-073d (Knopf „Stempeln“, D-202) → gemeinsame App-Builds,
+Geräteabnahme (mit T-165 und der Liste unten) und Mindest-Builds mit Deploy (DEPLOY.md) → Karten für frogs einrichten;
+daneben die Inventur (T-157) und die Website (T-161) → T-150 (strenge Zuordnung) → T-151 (Gruppenstunden, Entwurf
+zuerst) → T-152 (Monatsabschluss) → T-123b (Lohnformat) → Pilot (D-152). Ziel des TL: 1. März 2027. Vorschlag an den PO
+vom 02.12., noch nicht entschieden: Stufe 1 im Januar mit einem Standort, alle zum 1. Februar.
 
 **Vor echten Daten (D-116):** Gewerbeanmeldung, danach Supabase Pro (D-130) und D-U-N-S; AVV und eine IT-Haftpflicht
 (Vermögensschäden) mit Betriebshaftpflicht- und Cyber-Baustein; beide Apps in den Stores (D-129). Eine anwaltliche
@@ -62,10 +65,10 @@ Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen 
   freigegeben (nicht anwaltlich geprüft). Das Support-System läuft seit 10.12. auf einem eigenen Server (Hetzner
   Nürnberg, Projekt „Leitstand“, Sicherungen in Falkenstein; Meldung nach Regel 8 vom 10.12., AVV angepasst).
   Echte Kundenmails erst nach C-015, C-016, T-166, unterschriebenem AVV und Freigabe des PO.
-- **Karten:** NTAG 424 DNA funktioniert als normale Karte am Android und am iPhone in der geöffneten App (PO,
-  10.12.). Android 15 fragt bei Karten nur mit Adresse „Taptura oder Chrome“; bis T-073 einmal „Taptura“ und
-  „Immer“ wählen. Die Karten sind beim PO; das Format schreibt erst unsere App beim Einrichten (T-073b), also
-  nach dem Gerätetest des Formats einrichten.
+- **Karten:** NTAG 424 DNA funktioniert als normale Karte am Android und am iPhone in der geöffneten App (PO, 10.12.).
+  Android 15 fragt bei Karten nur mit Adresse „Taptura oder Chrome“; bis T-073c einmal „Taptura“ und „Immer“ wählen. Am
+  iPhone bleibt ein Handgriff nötig (Apple); Lösung in D-202. Die Karten sind beim PO; das Format schreibt erst unsere
+  App beim Einrichten (T-073b), also nach dem Gerätetest des Formats einrichten.
 - **Inventur (D-181):** Offen ist `acceptance.yml` (60 Testnamen, drei Texte; der TL legt sie erneut vor), dazu der
   Rechte-Hinweis nach dem Gewerbe. Die Löschliste ist ausgeführt (07.12., Sicherung in `~/taptime-archiv/`).
 - **Website (D-186 bis D-188, D-191):** Pflichtseiten öffentlich seit 09.12. Preise netto zzgl. 19 % USt. (D-198).
