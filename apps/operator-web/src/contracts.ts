@@ -1,5 +1,6 @@
 import { isMonthlyUsage, type MonthlyUsage } from '@taptime/core';
 import { OperatorError } from "./OperatorError";
+export const OPERATOR_ADMIN_SIGN_IN_ACCEPT = 'application/vnd.taptime.operator.v7+json';
 export const OPERATOR_USAGE_ACCEPT = 'application/vnd.taptime.operator.v6+json';
 export const OPERATOR_BRANDING_ACCEPT = 'application/vnd.taptime.operator.v5+json';
 export const OPERATOR_WORK_MODE_ACCEPT = 'application/vnd.taptime.operator.v4+json';
@@ -14,6 +15,7 @@ export interface PackageUsage {
   previous_month_peak: number;
 }
 export interface Organization {
+  first_administrator_signed_in?: boolean;
   monthly_usage?: MonthlyUsage;
   branding_set?: boolean;
   work_mode_enabled?: boolean;
@@ -273,4 +275,21 @@ export function auditResultV3(v: Record<string,unknown>): Audit {
   });
   auditResultV2({...v,events});
   return v as unknown as Audit;
+}
+
+export function overviewResultV6(v: Record<string,unknown>): Overview {
+  if (!Array.isArray(v.organizations)) invalid();
+  const organizations = v.organizations.map(value => {
+    const {first_administrator_signed_in, ...row} = object(value);
+    if (typeof first_administrator_signed_in !== 'boolean') invalid();
+    return row;
+  });
+  overviewResultV5({...v,organizations});
+  return v as unknown as Overview;
+}
+
+export function resendResult(v: Record<string,unknown>) {
+  fields(v,['status']);
+  if (v.status !== 'succeeded' && v.status !== 'invitation_already_accepted') invalid();
+  return v.status;
 }

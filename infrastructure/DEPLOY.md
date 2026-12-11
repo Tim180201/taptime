@@ -1,14 +1,5 @@
 # Wiederholbar ausliefern
 
-## SUN-Schlüssel nach dem ersten Deploy mit Migration 078
-
-Der Product Owner führt an der root-Konsole einmal `taptime-sun-keys` aus. Der Befehl sichert
-die bisherige Konfiguration für den Rückweg und startet das Backend mit beiden Schlüsseln neu.
-Nach den beiden Meldungen „angelegt“ die geschützte Kopie der Server-`.env` im Passwortmanager
-erneuern. Ist die Fassung schon vorhanden, die vorhandenen Schlüssel beibehalten. Die Karteneinrichtung
-folgt in einem eigenen Release.
-
-
 Backend, Admin-Web, Betreiber-Web, Startseite und Betriebsdateien werden nach erfolgreicher `CI` eines
 Pushs auf `main` aus diesem Repository einmal von `Release container images` gebaut. Vor jedem Bau
 wird geprüft, dass der exakte Commit in der Geschichte von `main` liegt. Jeder geprüfte Stand erzeugt die zu seinen Fähigkeiten gehörenden unveränderlichen Abbilder,
@@ -36,6 +27,22 @@ Der Image-Bau nutzt keinen GitHub-Actions-Cache, damit ein hängender Cache-Impo
 Die Veröffentlichungen laufen nacheinander, damit Bau und Aufräumen verschiedener Commits sich nicht
 überschneiden. Actions sind auf vollständige Commit-SHAs festgelegt; Dependabot schlägt wöchentlich
 Aktualisierungen vor. Diese durchlaufen die übliche Prüfung, keine automatische Übernahme.
+
+## Erneuten Einladungsversand im Betreiber-Web prüfen (T-173)
+
+Nach dem Deploy legt der PO im Betreiber-Web einen Testbetrieb mit Testpostfach an und bestätigt
+„Einladung erneut senden“. Den Maileingang prüfen. Beim sofortigen zweiten Versuch erscheint der
+Hinweis auf zehn Minuten. Über den neuesten Link das Passwort setzen und im Portal anmelden.
+In der Betreiber-Übersicht steht nach dem Aktualisieren „angemeldet“. Der Versandknopf ist verschwunden.
+
+## SUN-Schlüssel nach dem ersten Deploy mit Migration 078
+
+Vor dem Deploy von T-073a musste der Product Owner den Deploy-Controller an der Konsole erneuern,
+damit er die neue Betriebsdatei installiert. Nach dem Deploy führt der Product Owner an der root-Konsole
+einmal `taptime-sun-keys` aus. Der Befehl sichert die bisherige Konfiguration für den Rückweg und startet das Backend mit beiden Schlüsseln neu.
+Nach den beiden Meldungen „angelegt“ die geschützte Kopie der Server-`.env` im Passwortmanager
+erneuern. Ist die Fassung schon vorhanden, die vorhandenen Schlüssel beibehalten. Die Karteneinrichtung
+folgt in einem eigenen Release.
 
 ## Monatliche Nutzung nach Migration 076 (T-156)
 
@@ -1077,6 +1084,7 @@ Postfach einladen, die Mail am Handy öffnen und das Passwort setzen. „App lad
 Bezugsseite prüfen. Fehlt für das Gerät ein Store-Link, steht dort „Die App erhalten Sie von Ihrer Verwaltung.“
 Anschließend die installierte App öffnen und anmelden. Die Mitgliedschaft muss ohne Code verfügbar sein.
 Ist die Einladung abgelaufen, kann die Verwaltung in der Personenansicht „Einladung erneut senden“ wählen.
+Für den ersten Administrator steht die Aktion dem Betreiber in seiner Betriebsübersicht zur Verfügung.
 Zwischen zwei Versandversuchen müssen zehn Minuten liegen. Bei einem bereits angenommenen Konto nutzt die Person „Passwort vergessen“.
 
 **Wenn die Aufnahme unklar bleibt.** Nach einem Abbruch kann das Konto bereits bestehen und die Mail
