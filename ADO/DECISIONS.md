@@ -2546,3 +2546,15 @@ eingerichtete Karten (T-175); dann sieht kein Kundengerät Schlüssel. Die Wahl 
 **Warum:** Vorabreview des Zweitprüfers vor T-073b (P0 gegen die Zusage „kein Schlüssel verlässt den Server“).
 Praktisch gering: Wer einrichtet, ist Administrator und kann Zeiten ohnehin anlegen und ändern; Mitarbeiter richten
 nie ein; mit dem META-Schlüssel lässt sich nichts fälschen. Der Fehler lag in ADR-0026 (TL).
+
+## D-205 · Kartenschlüssel sind an den Betrieb gebunden · 13.12.2026 · Tim (PO), Claude (TL)
+Ändert D-201 und ADR-0026 Abschnitt 2. Die Schlüssel einer NTAG-424-Karte werden aus Hauptgeheimnis, Fassung,
+Schlüsselnummer, **Betrieb** und UID abgeleitet, nicht mehr aus der UID allein. Eine Karte funktioniert nur in dem
+Betrieb, der sie eingerichtet hat. Ein anderer Betrieb bekommt bei derselben UID andere Schlüssel und kann eine fremd
+eingerichtete Karte weder einrichten noch prüfen. Keine globale Bindungstabelle und keine Auskunft über andere
+Betriebe. Gewöhnliche UID-Karten bleiben wie bisher. Umsetzung in T-073b Teil 1 samt Anpassung der Prüfung aus
+T-073a; zulässig, weil in Produktion noch keine Karte eingerichtet ist.
+**Warum:** Befund von Development vor der Umsetzung (13.12.): Mit der Ableitung nur aus der UID hätte ein
+Administrator eines zweiten Betriebs mit einer nachgemachten Werkskarte gleicher UID den Signaturschlüssel einer
+Karte des ersten Betriebs erhalten können. Die Frage von Development nach einer dauerhaften Bindung der UID an einen
+Betrieb beantwortet diese Ableitung ohne zusätzliche Tabelle.

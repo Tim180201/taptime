@@ -46,8 +46,11 @@ iPhone geprüft (Mitteilung, Universal Link).
 | 3 | Dateieinstellungen ändern | je Karte abgeleitet |
 | 4 | ungenutzt | je Karte abgeleitet |
 
-- **Ableitung je Karte:** nur auf dem Server, deshalb ohne Bindung an AN10922:
-  `K_i(UID) = HMAC-SHA256(Hauptgeheimnis_k, "taptura/ntag424/v<k>/key<i>" || UID)[0..15]`.
+- **Ableitung je Betrieb und Karte (D-205):** nur auf dem Server, deshalb ohne Bindung an AN10922:
+  `K_i(Betrieb, UID) = HMAC-SHA256(Hauptgeheimnis_k, "taptura/ntag424/v<k>/key<i>" || organization_id || UID)[0..15]`
+  mit der UUID des Betriebs als 16 Byte. Eine Karte funktioniert damit nur in dem Betrieb, der sie eingerichtet hat;
+  ein anderer Betrieb bekommt bei derselben UID andere Schlüssel. Für fertig eingerichtete Karten aus dem Vorrat
+  (T-175) wird die Bindung dort neu festgelegt.
 - **Geheimnisse je Fassung:** `TAPTIME_SUN_V<k>_META_KEY` (16 Byte) und `TAPTIME_SUN_V<k>_MASTER_SECRET` (32 Byte),
   nur in `/opt/taptime/.env`. Erzeugt an der Konsole von einem root-Befehl, der sie nie ausgibt. Gesichert mit der
   verschlüsselten Kopie der `.env` im Passwortmanager. Verlust heißt: Karten nicht mehr prüfbar und nicht änderbar.
