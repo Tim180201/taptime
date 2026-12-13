@@ -4,15 +4,16 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:
 import { crc32 } from 'node:zlib';
 import { aesCmac } from '../../src/sunProof.js';
 
+export const fixtureOrganization = '00112233-4455-6677-8899-aabbccddeeff';
 export const uid = '04DE5F1EACC040';
 export const config = { TAPTIME_SUN_V1_META_KEY: 'aa'.repeat(16), TAPTIME_SUN_V1_MASTER_SECRET: 'bb'.repeat(32) };
 const hex = (s: string) => Buffer.from(s, 'hex');
 const join = Buffer.concat;
 const ok = hex('9100');
 const zero = Buffer.alloc(16);
-const keyFor = (slot: number, cardUid = uid) => slot === 2 ? hex(config.TAPTIME_SUN_V1_META_KEY) :
+const keyFor = (org: string, slot: number, cardUid = uid) => slot === 2 ? hex(config.TAPTIME_SUN_V1_META_KEY) :
   createHmac('sha256', hex(config.TAPTIME_SUN_V1_MASTER_SECRET)).update('taptura/ntag424/v1/key' + slot)
-    .update(hex(cardUid)).digest().subarray(0, 16);
+    .update(hex(org.replaceAll('-', ''))).update(hex(cardUid)).digest().subarray(0, 16);
 const u16 = (n: number) => Buffer.from([n & 255, n >>> 8]);
 function crypt(data: Buffer, key: Buffer, iv = zero, decrypt = false) {
   const cipher = decrypt ? createDecipheriv('aes-128-cbc', key, iv) : createCipheriv('aes-128-cbc', key, iv);
@@ -30,6 +31,8 @@ function fixedSettings() {
 }
 
 export class SetupTestCard {
+  constructor(private readonly organization = fixtureOrganization) {}
+
   readonly versions = [0, 0, 0, 0, 0];
   readonly writes: string[] = [];
   readonly storage = Buffer.alloc(256);
@@ -88,7 +91,7 @@ export class SetupTestCard {
   private writeProtected(ins: number, data: Buffer) {
     if (!this.enc || this.slot !== 0) return hex('91ae');
     const index = data[0]!;
-    const newKey = keyFor(index);
+    const newKey = keyFor(this.organization, index);
     const check = Buffer.alloc(4);
     check.writeUInt32LE((~crc32(newKey)) >>> 0);
     const expected = ins === 0x5f ? fixedSettings() :
@@ -121,7 +124,7 @@ export class SetupTestCard {
     count.writeUIntLE(this.counter, 0, 3);
     const rawUid = hex(this.otherCardProof ? '04DE5F1EACC041' : uid);
     const encrypted = crypt(join([hex('c7'), rawUid, count, Buffer.alloc(5)]), this.keys[2]!);
-    const signingKey = this.otherCardProof ? keyFor(1, '04DE5F1EACC041') : this.keys[1]!;
+    const signingKey = this.otherCardProof ? keyFor(this.organization, 1, '04DE5F1EACC041') : this.keys[1]!;
     const session = aesCmac(signingKey, join([hex('3cc300010080'), rawUid, count]));
     const signature = this.damageMac ? Buffer.alloc(8) : mac(session, Buffer.alloc(0));
     this.lastProof = { k: 1, e: encrypted.toString('hex').toUpperCase(), c: signature.toString('hex').toUpperCase() };

@@ -164,6 +164,7 @@ export interface AdministrationCoordinator {
   querySearch?: import('@taptime/mobile-work-contract').SearchReader<'setup_customers' | 'setup_tags'>['querySearch'];
   removeTag?(command:import('@taptime/mobile-work-contract').RemoveNfcTagRequest & {readonly accessToken:string}):Promise<import('@taptime/mobile-work-contract').RemoveNfcTagResult>;
   inspectTagV2?(command:import('@taptime/mobile-work-contract').InspectTagRequest & {readonly accessToken:string}):Promise<import('@taptime/mobile-work-contract').InspectTagResultV2>;
+  sunSetupRound?: import('@taptime/backend-administration').AdminWriteSessionCoordinator['sunSetupRound'];
   inspectTag?(command:import('@taptime/mobile-work-contract').InspectTagRequest & {readonly accessToken:string}):Promise<import('@taptime/mobile-work-contract').InspectTagResult>;
   reuseTag?(command:ProvisionNfcTagCommand|ProvisionBreakNfcTagCommand):Promise<{readonly status:string;readonly validationFingerprint?:string}>;
   manageCustomer?(command: import('@taptime/mobile-work-contract').ManageCustomerRequest & {readonly accessToken:string}):Promise<import('@taptime/mobile-work-contract').ManageCustomerResult>;
@@ -379,6 +380,7 @@ export type BackendApiRoute =
   | 'customer_hours_detail'
   | 'customer_person_days'
   | 'customer_hours_page'
+  | 'admin_sun_start' | 'admin_sun_step'
   | 'admin_customer_manage' | 'admin_tag_inspect' | 'admin_tag_inspect_v2' | 'admin_tag_remove' | 'admin_tag_reuse'
   | 'admin_customer_quota'
   | 'mobile_own_time'

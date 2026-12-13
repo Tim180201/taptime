@@ -4284,7 +4284,7 @@ it('T138 exposes customer person days only to the existing customer reader',asyn
   const grants=(await installerPool.query("SELECT r.rolname,has_function_privilege(r.oid,$1,'EXECUTE') allowed FROM pg_roles r WHERE r.rolname LIKE 'taptime_%' AND r.rolname NOT LIKE '%function_owner' AND NOT r.rolsuper",[signature])).rows;
   for(const grant of grants)expect(grant.allowed,grant.rolname).toBe(grant.rolname==='taptime_mobile_own_time_reader');
 });
-const syntheticCounterOne = {k: 1, e: '15A6935ACC999AAF3D9EA9E2666F590B', c: '70B1899E097FAFE9'};
+const syntheticCounterOne = {k: 1, e: '15A6935ACC999AAF3D9EA9E2666F590B', c: 'A3A64611FFAF6F60'};
 
 describe('SUN counter storage', () => {
   const table = 'taptime_server.sun_accepted_counters';
@@ -4386,7 +4386,7 @@ it('orders concurrent SUN counters across actors and uses strict offline capture
   const second = await installerPool.connect();
   const event = {organizationId:ids.organizationA,nfcTagId:ids.tagA,id:ids.eventA,occurredAt:'2026-07-13T08:00:00Z'};
   const lower = syntheticCounterOne;
-  const higher = {k: 1, e: '4479554DE4F31FFAEE7EC25A7ABB5CFC', c: 'FEBEC77AA31E6DDF'};
+  const higher = {k: 1, e: '4479554DE4F31FFAEE7EC25A7ABB5CFC', c: 'BFA45FE8827C2432'};
   const table = 'taptime_server.sun_accepted_counters';
   vi.stubEnv('TAPTIME_SUN_V1_META_KEY','00'.repeat(16));
   vi.stubEnv('TAPTIME_SUN_V1_MASTER_SECRET','00'.repeat(32));
@@ -4428,11 +4428,13 @@ describe('SUN provisioning transaction', () => {
   });
 
   it('refuses another tenant, another UID and another membership; only the setup role has EXECUTE', async () => {
-    const grants = await installerPool.query<{rolname:string; allowed:boolean}>(`SELECT rolname,
-      has_function_privilege(oid,'taptime_server.complete_sun_setup_v1(uuid,text,integer)','EXECUTE') AS allowed
-      FROM pg_roles WHERE rolname LIKE 'taptime_%' AND NOT rolsuper AND NOT rolcanlogin`);
-    expect(grants.rows.filter(row => row.allowed).map(row => row.rolname).sort()).toEqual(
-      ['taptime_admin_setup','taptime_admin_setup_data_function_owner']);
+    for (const signature of ['lock_sun_setup_tag_v1(uuid,text)', 'complete_sun_setup_v1(uuid,text,integer)']) {
+      const grants = await installerPool.query<{rolname:string; allowed:boolean}>(`SELECT rolname,
+        has_function_privilege(oid,$1,'EXECUTE') AS allowed FROM pg_roles
+        WHERE rolname LIKE 'taptime_%' AND NOT rolsuper AND NOT rolcanlogin`, ['taptime_server.' + signature]);
+      expect(grants.rows.filter(row => row.allowed).map(row => row.rolname).sort()).toEqual(
+        ['taptime_admin_setup','taptime_admin_setup_data_function_owner']);
+    }
     const wrongIdentity = { ...context, userId: ids.employeeA };
     await expect(withCapabilityTransaction('taptime_admin_setup', wrongIdentity, client => complete(client)))
       .rejects.toMatchObject({code:'42501'});

@@ -1,4 +1,4 @@
-import { sunKeysConfigured } from '@taptime/backend-schema';
+import { SunSetupSessions, sunKeysConfigured, type SetupResult } from '@taptime/backend-schema';
 import { isCaptureProofReviewReason, BRANDING_MAX_BYTES, BRANDING_ERRORS } from '@taptime/core';
 import { SUN_LIFECYCLE_PATH, WORK_MODE_ACCEPT } from '@taptime/mobile-work-contract';
 import {validateManualLifecycleRequestV2, isBackfillTimeRequestV2} from '@taptime/mobile-work-contract';
@@ -154,6 +154,8 @@ export const BACKEND_HTTP_ROUTES = Object.freeze({
   '/v7/time-entries/export': 'time_entry_export_v7',
   '/v4/time-entries/export': 'time_entry_export_v4',
   '/v1/customers/hours/query': 'customer_hours',
+  '/v1/administration/nfc-tags/sun/start': 'admin_sun_start',
+  '/v1/administration/nfc-tags/sun/step': 'admin_sun_step',
   '/v1/administration/nfc-tags/inspect':'admin_tag_inspect',
   '/v2/administration/nfc-tags/inspect':'admin_tag_inspect_v2',
   '/v1/administration/nfc-tags/remove':'admin_tag_remove',
@@ -328,6 +330,7 @@ export function createBackendHttpServer(
   const clientAddress = createClientAddressResolver(
     options.clientAddressMode ?? { mode: 'direct' },
   );
+  const sunSessions = new SunSetupSessions();
   const rateLimiter = new RequestRateLimiter(options.rateLimitClock);
   const server = createServer({ maxHeaderSize: MAX_HEADER_BYTES }, (request, response) => {
     const correlationId = randomUUID();
@@ -341,6 +344,7 @@ export function createBackendHttpServer(
       correlationId,
       clientAddress,
       rateLimiter,
+      sunSessions,
     )
       .catch((error: unknown) => {
         if (isOrganizationPausedError(error)) {
@@ -389,6 +393,7 @@ async function handleRequest(
   correlationId: string,
   resolveClientAddress: ClientAddressResolver,
   rateLimiter: RequestRateLimiter,
+  sunSessions: SunSetupSessions,
 ): Promise<void> {
   // A missing header is an installed pre-T-096 app, retained for compatibility.
   // Version metadata is never authentication or tenant authority.
@@ -670,6 +675,42 @@ async function handleRequest(
       respondError(response,503,'service_unavailable');
     }
     return;
+  }
+  if (route === 'admin_sun_start' || route === 'admin_sun_step') {
+    const required = ['expectedMembershipId', 'nfcTagId', 'uid'];
+    if (route === 'admin_sun_step') required.push('sessionId', 'round', 'responses');
+    if (!isRecord(body) || !hasExactKeys(body, required) || !isCanonicalUuid(body.expectedMembershipId)
+      || !isCanonicalUuid(body.nfcTagId) || typeof body.uid !== 'string' || body.uid.length !== 14
+      || /[^0-9A-F]/.test(body.uid)) {
+      respondError(response, 400, 'invalid_request');
+      return;
+    }
+    const next = route === 'admin_sun_step' ? parseSunStep(body) : undefined;
+    if (next === null) { respondError(response, 400, 'invalid_request'); return; }
+    if (!dependencies.administration.sunSetupRound) { respondError(response, 503, 'service_unavailable'); return; }
+    const {uid, nfcTagId} = body;
+    type CardReply = Exclude<SetupResult, {status: 'verified'}>;
+    const result = await withTimeout(dependencies.administration.sunSetupRound<CardReply>({
+      accessToken, expectedMembershipId: MembershipId(body.expectedMembershipId), uid, nfcTagId,
+      deadlineEpochMilliseconds: Date.now() + timeoutMilliseconds,
+      takeBudget: id => rateLimiter.take('general_api', 'membership:' + id),
+      advance: (organizationId, membershipId) => {
+        const binding = {organizationId, membershipId, nfcTagId, uid};
+        const result = next ? sunSessions.next(binding, next.sessionId, next.round, next.responses) : sunSessions.start(binding);
+        return result.status === 'verified' ? {counter: result.counter} : {reply: result};
+      },
+    }), timeoutMilliseconds);
+    switch (result.status) {
+      case 'succeeded': case 'commands': respondJson(response, 200, result); return;
+      case 'rate_limited':
+        response.setHeader('Retry-After', String(result.retryAfterSeconds));
+        respondError(response, 429, 'rate_limited'); return;
+      case 'unauthorized': respondError(response, 401, 'unauthorized'); return;
+      case 'forbidden': respondError(response, 403, 'forbidden'); return;
+      case 'session_unavailable': case 'card_not_supported': respondJson(response, 409, {error: {code: result.status}}); return;
+      case 'sun_not_configured': respondJson(response, 503, {error: {code: result.status}}); return;
+      default: return result satisfies never;
+    }
   }
   if(route==='admin_tag_inspect'||route==='admin_tag_inspect_v2'){
     if(!isInspectTagRequest(body)){respondError(response,400,'invalid_request');return;}
@@ -3296,6 +3337,7 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
     case 'operator_session': case 'operator_overview': case 'operator_create':
     case 'operator_administrator_resend': case 'operator_branding': case 'operator_work_mode': case 'operator_package': case 'operator_status': case 'operator_audit': case 'operator_health':
       return 'operator_failed';
+    case 'admin_sun_start': case 'admin_sun_step':
     case 'admin_tag_inspect': case 'admin_tag_inspect_v2': case 'admin_tag_remove': case 'admin_tag_reuse':
     case 'admin_customer_manage':
     case 'admin_customer_quota':
@@ -3420,6 +3462,7 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
 }
 
 function isAdministrationRoute(route: Route): boolean {
+  if (route === 'admin_sun_start' || route === 'admin_sun_step') return true;
   if (route === 'admin_target_assignment_change' || route === 'admin_target_assignment_query') return true;
   return route === 'admin_tag_inspect_v2' || route === 'admin_tag_remove' || route === 'admin_tag_inspect' || route === 'admin_tag_reuse' || route === 'admin_customer_manage' || route === 'admin_customer_quota' || route === 'admin_create_customer'
     || route === 'admin_resend_employee_account_invitation'
@@ -4414,6 +4457,13 @@ function parseLifecycleBody(
   } catch {
     return null;
   }
+}
+
+function parseSunStep(body: Record<string, unknown>) {
+  if (!isCanonicalUuid(body.sessionId) || typeof body.round !== 'number' || !Number.isSafeInteger(body.round)
+    || body.round < 1 || body.round > 40 || !Array.isArray(body.responses) || body.responses.length < 1
+    || body.responses.length > 6 || !body.responses.every((value): value is string => typeof value === 'string')) return null;
+  return {sessionId: body.sessionId, round: body.round, responses: body.responses};
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

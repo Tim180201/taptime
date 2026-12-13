@@ -64,7 +64,7 @@ function proofFromRead(bytes: Buffer) {
   return { k: 1, e, c };
 }
 
-export function* setupSunCard(uid: string, env: NodeJS.ProcessEnv = process.env): Exchange<number> {
+export function* setupSunCard(organizationId: string, uid: string, env: NodeJS.ProcessEnv = process.env): Exchange<number> {
   const keys = sunKeys(env);
   if (!keys) throw new Error('sun_not_configured');
   const cardUid = Buffer.from(uid, 'hex');
@@ -76,7 +76,8 @@ export function* setupSunCard(uid: string, env: NodeJS.ProcessEnv = process.env)
   if (hw.length !== 7 || sw.length !== 7 || hw[0] !== 4 || hw[1] !== 4 || hw[3] !== 0x30
     || hw[5] !== 0x11 || hw[6] !== 5 || sw[0] !== 4 || sw[1] !== 4 || sw[2] !== 2
     || sw[3] !== 1 || sw[5] !== 0x11 || sw[6] !== 5 || ![14, 15].includes(production.length)
-    || cardUid.length !== 7 || !production.subarray(0, 7).equals(cardUid)) unsupported();
+    // NT4H2421Gx table 58: RandomID suppresses the physical UID in GetVersion.
+    || cardUid.length !== 7 || uid === '00000000000000' || !production.subarray(0, 7).equals(cardUid)) unsupported();
 
   const state = yield* exchange([command(0xf5, fileNo), ...slots.map(slot => command(0x64, Buffer.from([slot])))]);
   const file = response(state[0]!);
@@ -85,7 +86,7 @@ export function* setupSunCard(uid: string, env: NodeJS.ProcessEnv = process.env)
     const version = response(state[i + 1]!);
     if (version.length !== 1 || (version[0] !== 0 && version[0] !== 1)) unsupported();
     return { slot, installed: version[0] === 1,
-      key: slot === 2 ? keys.meta : deriveFileKey(keys.master, 1, cardUid, slot) };
+      key: slot === 2 ? keys.meta : deriveFileKey(keys.master, 1, organizationId, cardUid, slot) };
   });
   // Version bytes are hints. Authenticate every actual key before the first write.
   let session: Session | undefined;
@@ -120,7 +121,7 @@ export function* setupSunCard(uid: string, env: NodeJS.ProcessEnv = process.env)
   // Leave the application before reading: SDM mirrors only in unauthenticated state.
   yield* send(Buffer.from('00a4000c023f0000', 'hex'), 0x9000);
   yield* send(selectNdef, 0x9000);
-  const verified = verifySunProof(proofFromRead(join(yield* readNdef())), 1, env);
+  const verified = verifySunProof(proofFromRead(join(yield* readNdef())), 1, organizationId, env);
   if ('reason' in verified || verified.uid !== uid) unsupported();
   return verified.counter;
 }

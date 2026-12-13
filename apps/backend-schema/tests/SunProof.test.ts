@@ -6,7 +6,8 @@ const hex = (s: string) => Buffer.from(s, 'hex');
 const zero = Buffer.alloc(16);
 const uid = hex('04DE5F1EACC040');
 const env = { TAPTIME_SUN_V1_META_KEY: '00'.repeat(16), TAPTIME_SUN_V1_MASTER_SECRET: '00'.repeat(32) };
-const proof = {k: 1, e: '0AD754AD1B2F7F26BB8C3009BE17EEEE', c: '857D4768219CC428'};
+const organizationId = '00000000-0000-0000-0000-000000000000';
+const proof = {k: 1, e: '0AD754AD1B2F7F26BB8C3009BE17EEEE', c: 'E30D6F4495F8D964'};
 
 describe('NXP AN12196 Rev. 2.0', () => {
   it('Table 1 – derives the session MAC key with the wire-order counter', () => {
@@ -30,19 +31,39 @@ describe('NXP AN12196 Rev. 2.0', () => {
 
 describe('SUN capture verification with synthetic all-zero inputs', () => {
   afterEach(() => { vi.restoreAllMocks(); });
-  it('binds the raw UID and decimal version to key 1', () => {
-    expect(deriveFileKey(Buffer.alloc(32), 1, uid)).toEqual(hex('e6b29ad4ab8f4d22e227c7943842c30d'));
-    expect(deriveFileKey(Buffer.alloc(32), 2, uid)).toEqual(hex('28d041c6c99c36b9822178c57e619ac4'));
+  // D-205, independently computed with Python hmac and uuid.UUID.bytes.
+  it.each([
+    ['00000000-0000-0000-0000-000000000000', 1, 0, '3a97d8bb774e0d11d8ea4ffe322e6504'],
+    ['00000000-0000-0000-0000-000000000000', 1, 1, '4ae8eaadbce2714a58f902026fc0f6e5'],
+    ['00000000-0000-0000-0000-000000000000', 1, 3, '1eceb5b1c857d9571384d8b54266fc93'],
+    ['00000000-0000-0000-0000-000000000000', 1, 4, 'f325daf496836bfc94a6613adecff091'],
+    ['00000000-0000-0000-0000-000000000000', 2, 0, '707e46ff326394b5f20f6ab7cbe2af0b'],
+    ['00000000-0000-0000-0000-000000000000', 2, 1, '03ed8b25ef39a0f8f4e9bb1ec8bf9e89'],
+    ['00000000-0000-0000-0000-000000000000', 2, 3, 'e2302743313fdad5e6ec884829a35ce7'],
+    ['00000000-0000-0000-0000-000000000000', 2, 4, '72c6ad4692342658f1e45774ec3cfb1a'],
+    ['00112233-4455-6677-8899-aabbccddeeff', 1, 0, 'ca4be946e2c5c83597ade7993b3a4d24'],
+    ['00112233-4455-6677-8899-aabbccddeeff', 1, 1, '23305f5ff24756def8d72821b351a8d2'],
+    ['00112233-4455-6677-8899-aabbccddeeff', 1, 3, 'f75f68ff75d88a33dc3d2b421ed963d8'],
+    ['00112233-4455-6677-8899-aabbccddeeff', 1, 4, '9d2d1ad00914fcafd4571d0e3f7cb2f2'],
+    ['00112233-4455-6677-8899-aabbccddeeff', 2, 0, 'f2f9d74be5589c7506092a052af078fe'],
+    ['00112233-4455-6677-8899-aabbccddeeff', 2, 1, '53905930b1da6d98fbd510370b75588c'],
+    ['00112233-4455-6677-8899-aabbccddeeff', 2, 3, '454ee84a4e41b034337fe08eb70f250b'],
+    ['00112233-4455-6677-8899-aabbccddeeff', 2, 4, 'b21749c1661c2e794ebf2daa9da45ff6'],
+  ] as const)('binds organization %s, version %i and slot %i', (org, version, slot, expected) => {
+    expect(deriveFileKey(Buffer.alloc(32), version, org, uid, slot)).toEqual(hex(expected));
+  });
+  it('rejects malformed organization IDs before HMAC', () => {
+    expect(() => deriveFileKey(Buffer.alloc(32), 1, 'bad', uid)).toThrow('Invalid organization ID');
   });
   it('uses the constant-time primitive for both matching and mismatching signatures', () => {
     const compare = vi.spyOn(crypto, 'timingSafeEqual');
-    expect(verifySunProof(proof, 1, env)).toEqual({uid: '04DE5F1EACC040', counter: 66051});
-    expect(verifySunProof({...proof, c: '00'.repeat(8)}, 1, env)).toEqual({reason:'sun_proof_invalid'});
+    expect(verifySunProof(proof, 1, organizationId, env)).toEqual({uid: '04DE5F1EACC040', counter: 66051});
+    expect(verifySunProof({...proof, c: '00'.repeat(8)}, 1, organizationId, env)).toEqual({reason:'sun_proof_invalid'});
     expect(compare).toHaveBeenCalledTimes(2);
   });
   it.each([
     ['wrong proof version', {...proof, k: 2}],
-    ['other PICC tag', {k: 1, e: '16EB2B1D088FF967DB11B990224422A1', c: '857D4768219CC428'}],
+    ['other PICC tag', {k: 1, e: '16EB2B1D088FF967DB11B990224422A1', c: 'E30D6F4495F8D964'}],
     ['short ciphertext', {...proof, e: proof.e.slice(2)}],
     ['long signature', {...proof, c: proof.c + '00'}],
     ['lowercase ciphertext', {...proof, e: proof.e.toLowerCase()}],
@@ -51,16 +72,16 @@ describe('SUN capture verification with synthetic all-zero inputs', () => {
     ['extra field', {...proof, extra: true}],
     ['null', null],
   ])('reviews %s', (_, input) => {
-    expect(verifySunProof(input, 1, env)).toEqual({reason:'sun_proof_invalid'});
+    expect(verifySunProof(input, 1, organizationId, env)).toEqual({reason:'sun_proof_invalid'});
   });
   it('rejects a matching but unsupported card and proof version', () => {
-    expect(verifySunProof({...proof,k:2,c:'139A7275E3362303'}, 2, env)).toEqual({reason:'sun_proof_invalid'});
+    expect(verifySunProof({...proof,k:2,c:'87120A92C2A238F4'}, 2, organizationId, env)).toEqual({reason:'sun_proof_invalid'});
   });
   it('treats missing proof or incomplete or malformed keys as missing evidence', () => {
-    expect(verifySunProof(undefined, 1, env)).toEqual({reason:'sun_proof_missing'});
+    expect(verifySunProof(undefined, 1, organizationId, env)).toEqual({reason:'sun_proof_missing'});
     for (const disabled of [{}, {...env,TAPTIME_SUN_V1_META_KEY:undefined}, {...env,TAPTIME_SUN_V1_MASTER_SECRET:undefined},
       {...env,TAPTIME_SUN_V1_META_KEY:'ff'}, {...env,TAPTIME_SUN_V1_MASTER_SECRET:'xx'.repeat(32)}]) {
-      expect(verifySunProof(proof, 1, disabled)).toEqual({reason:'sun_proof_missing'});
+      expect(verifySunProof(proof, 1, organizationId, disabled)).toEqual({reason:'sun_proof_missing'});
     }
   });
 });

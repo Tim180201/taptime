@@ -12,9 +12,9 @@ import {
 } from '@taptime/backend-lifecycle';
 import { TenantReadSessionCoordinator } from '@taptime/backend-read-model';
 import { Pool } from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SetupTestCard, config as fixtureKeys, uid as fixtureUid } from '../../backend-schema/tests/support/SetupTestCard.js';
-import { setupSunCard, B3_SCHEMA, loadMigrations, migrate } from '@taptime/backend-schema';
+import { B3_SCHEMA, loadMigrations, migrate } from '@taptime/backend-schema';
 import {
   CustomerId,
   NfcAssignmentId,
@@ -25,6 +25,7 @@ import {
   createTimestamp,
   customerAssignmentTarget,
 } from '@taptime/core';
+import { RequestRateLimiter, REQUEST_RATE_LIMIT_POLICIES } from '../src/RequestRateLimiter.js';
 import { createBackendHttpServer } from '../src/BackendHttpServer.js';
 import { createBackendApiRuntime, type BackendApiRuntime } from '../src/runtime.js';
 import type {
@@ -1916,38 +1917,128 @@ function throwingLifecycleIngestor(secret: string): LifecycleIngestor {
   return { ingest: async () => { throw new Error(secret); } };
 }
 
-it('accepts a new synthetic SUN tap through canonical HTTP ingestion and sends its provisioning sample to review', async () => {
-  const card = new SetupTestCard();
-  const setup = setupSunCard(fixtureUid, fixtureKeys);
-  let step = setup.next();
-  while (!step.done) step = setup.next(step.value.map(command => card.transceive(command)));
-  const sample = card.lastProof;
-  const client = await installerPool.connect();
-  try {
-    await client.query('BEGIN');
-    await client.query("UPDATE taptime_server.nfc_tags SET payload_value='nfc:uid:v1:'||$2 WHERE id=$1", [ids.tagA,fixtureUid]);
-    await client.query(`SELECT set_config('app.user_id',$1,true),set_config('app.organization_id',$2,true),
-      set_config('app.membership_id',$3,true),set_config('app.membership_role','administrator',true),
-      set_config('app.correlation_id',$4,true)`,[ids.userA2,ids.organizationA,ids.membershipA2,uuid('5',80)]);
-    await client.query('SET LOCAL ROLE taptime_admin_setup');
-    expect((await client.query('SELECT taptime_server.complete_sun_setup_v1($1,$2,$3) AS ok',
-      [ids.tagA,fixtureUid,step.value])).rows[0].ok).toBe(true);
-    await client.query('COMMIT');
-  } finally { await client.query('ROLLBACK'); client.release(); }
-  card.transceive(Buffer.from('00a4040c07d276000085010100','hex'));
-  card.transceive(Buffer.from('90ad0000070200000020000000','hex'));
-  for (const [name,value] of Object.entries(fixtureKeys)) vi.stubEnv(name,value);
-  try {
+describe('SUN administration through authenticated HTTP', () => {
+  const path = '/v1/administration/nfc-tags/sun/';
+  const a = {expectedMembershipId: ids.membershipA2, nfcTagId: ids.tagA, uid: fixtureUid};
+  const b = {expectedMembershipId: ids.membershipB, nfcTagId: ids.tagB, uid: fixtureUid};
+  beforeEach(async () => {
+    for (const [name, value] of Object.entries(fixtureKeys)) vi.stubEnv(name, value);
+    await installerPool.query("UPDATE taptime_server.nfc_tags SET payload_value='nfc:uid:v1:'||$1 WHERE id IN ($2,$3)",
+      [fixtureUid, ids.tagA, ids.tagB]);
+    await installerPool.query("UPDATE taptime_server.memberships SET role='administrator',row_version=row_version+1 WHERE id=$1",
+      [ids.membershipB]);
+  });
+  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+
+  async function provision(card: SetupTestCard, actor: string, request: typeof a | typeof b) {
+    card.reset();
+    let result = await postProduct(path + 'start', actor, request);
+    while (result.status === 200) {
+      const body = JSON.parse(result.text);
+      if (body.status === 'succeeded') break;
+      expect(Object.keys(body).sort()).toEqual(['commands','round','sessionId','status']);
+      const responses = body.commands.map((command: string) => card.transceive(Buffer.from(command,'hex')).toString('hex'));
+      result = await postProduct(path + 'step', actor, {...request, sessionId: body.sessionId, round: body.round, responses});
+    }
+    return {http: result.status, body: JSON.parse(result.text)};
+  }
+
+  it('provisions through HTTP, isolates identical UIDs and accepts only a fresh local SUN capture', async () => {
+    const adminA = await token(ids.subjectA2);
+    const adminB = await token(ids.subjectB);
+    const card = new SetupTestCard(ids.organizationA);
+    expect(await provision(card, adminA, a)).toEqual({http:200, body:{status:'succeeded'}});
+    const sample = card.lastProof;
+    expect((await postProduct(path+'start',adminA,a)).status).toBe(403);
+    card.trace.length = 0;
+    expect(await provision(card, adminB, b)).toEqual({http:409, body:{error:{code:'card_not_supported'}}});
+    expect(card.trace.filter(ins => [0xc4,0x8d,0x5f].includes(ins))).toEqual([]);
+    const twin = new SetupTestCard(ids.organizationB);
+    expect(await provision(twin, adminB, b)).toEqual({http:200, body:{status:'succeeded'}});
+    for (const slot of [0,1,3,4]) expect(card.keys[slot]!.equals(twin.keys[slot]!)).toBe(false);
+    expect((await installerPool.query("SELECT payload FROM taptime_server.audit_events WHERE event_type='NfcTagSunProvisioned'")).rows)
+      .toEqual([{payload:{}},{payload:{}}]);
+
+    card.transceive(Buffer.from('00a4040c07d276000085010100','hex'));
+    card.transceive(Buffer.from('90ad0000070200000020000000','hex'));
     const employee = await token(ids.subjectA);
     const fresh = await postProduct('/v2/lifecycle-events', employee, {
       ...lifecycleBody({event:801,receipt:801}),sunProof:card.lastProof,
     });
     expect(JSON.parse(fresh.text)).toMatchObject({decision:{status:'time_entry_started'}});
-    const old = await postProduct('/v2/lifecycle-events', employee, {
-      ...lifecycleBody({event:802,receipt:802}),sunProof:sample,
+    for (const [id, proof, reason] of [[802,sample,'sun_counter_stale'],[803,twin.lastProof,'sun_proof_invalid']] as const) {
+      const response = await postProduct('/v2/lifecycle-events', employee, {...lifecycleBody({event:id,receipt:id}),sunProof:proof});
+      expect(JSON.parse(response.text)).toMatchObject({decision:{status:'escalation_required'}});
+      const stored = await installerPool.query('SELECT reason FROM taptime_server.canonical_decisions WHERE work_event_id=$1',[uuid('5',id)]);
+      expect(stored.rows[0]?.reason).toBe(reason);
+    }
+    const foreign = await postProduct('/v2/lifecycle-events', adminB, {
+      ...lifecycleBody({event:804, receipt:804, organizationId:ids.organizationB, assignmentId:ids.assignmentB,
+        nfcTagId:ids.tagB,targetId:ids.customerB}), sunProof:card.lastProof,
     });
-    expect(JSON.parse(old.text)).toMatchObject({decision:{status:'escalation_required'}});
-    const stored = await installerPool.query('SELECT reason FROM taptime_server.canonical_decisions WHERE work_event_id=$1',[uuid('5',802)]);
-    expect(stored.rows[0]?.reason).toBe('sun_counter_stale');
-  } finally { vi.unstubAllEnvs(); }
+    expect(JSON.parse(foreign.text)).toMatchObject({decision:{status:'escalation_required'}});
+    expect((await installerPool.query('SELECT reason FROM taptime_server.canonical_decisions WHERE work_event_id=$1',
+      [uuid('5',804)])).rows[0]?.reason).toBe('sun_proof_invalid');
+    expect(diagnostics).toEqual([]);
+  });
+
+  it('requires the current administrator, own UID tag and bound round, and rechecks on every step', async () => {
+    const adminA = await token(ids.subjectA2);
+    const adminB = await token(ids.subjectB);
+    expect((await postProduct(path+'start', await token(ids.subjectA), {...a,expectedMembershipId:ids.membershipA})).status).toBe(403);
+    for (const invalid of [{...a,nfcTagId:ids.tagB},{...a,uid:'04DE5F1EACC041'},{...a,expectedMembershipId:ids.membershipB}]) {
+      expect((await postProduct(path+'start', adminA, invalid)).status).toBe(403);
+    }
+    expect((await postProduct(path+'start', adminA, {...a,organizationId:ids.organizationB})).status).toBe(400);
+    vi.stubEnv('TAPTIME_SUN_V1_MASTER_SECRET','');
+    expect(JSON.parse((await postProduct(path+'start', adminA, a)).text)).toEqual({error:{code:'sun_not_configured'}});
+    vi.stubEnv('TAPTIME_SUN_V1_MASTER_SECRET',fixtureKeys.TAPTIME_SUN_V1_MASTER_SECRET);
+    const start = JSON.parse((await postProduct(path+'start',adminA,a)).text);
+    const step = {sessionId:start.sessionId,round:start.round,responses:['9000']};
+    expect((await postProduct(path+'step',adminB,{...b,...step})).status).toBe(409);
+    expect((await postProduct(path+'step',adminA,{...a,...step,round:0})).status).toBe(400);
+    expect((await postProduct(path+'step',adminA,{...a,...step,sessionId:uuid('5',99)})).status).toBe(409);
+    await installerPool.query("UPDATE taptime_server.memberships SET role='employee',row_version=row_version+1 WHERE id=$1",[a.expectedMembershipId]);
+    expect((await postProduct(path+'step',adminA,{...a,...step})).status).toBe(403);
+  });
+
+  it('checks exact start and step bodies before touching a session', async () => {
+    const admin = await token(ids.subjectA2);
+    for (const fields of [{expectedMembershipId:'bad'},{nfcTagId:'bad'},{uid:'0401'},
+      {uid:'04de5f1eacc040'},{uid:fixtureUid+'00'},{uid:null},{round:1}]) {
+      expect((await postProduct(path+'start',admin,{...a,...fields})).status).toBe(400);
+    }
+    const start = JSON.parse((await postProduct(path+'start',admin,a)).text);
+    const step = {...a, sessionId:start.sessionId,round:start.round,responses:['9000']};
+    for (const fields of [{sessionId:'bad'},{round:'1'},{round:1.5},{round:41},{round:0},{responses:[]},
+      {responses:'9000'},{responses:[4]},{responses:Array(7).fill('9000')},{extra:true}]) {
+      expect((await postProduct(path+'step',admin,{...step,...fields})).status).toBe(400);
+    }
+    expect((await postProduct(path+'step',admin,step)).status).toBe(200);
+  });
+
+  it('returns a fixed error for card data and leaves no proof or response in diagnostics or audit', async () => {
+    const admin = await token(ids.subjectA2);
+    const start = JSON.parse((await postProduct(path+'start',admin,a)).text);
+    const result = await postProduct(path+'step',admin,{...a,sessionId:start.sessionId,round:start.round,responses:['DEADBEEF']});
+    expect(JSON.parse(result.text)).toEqual({error:{code:'card_not_supported'}});
+    expect(diagnostics).toEqual([]);
+    expect((await installerPool.query("SELECT FROM taptime_server.audit_events WHERE event_type='NfcTagSunProvisioned'")).rowCount).toBe(0);
+  });
+
+  it('enforces the real per-member budget independently of the address and other administrators', async () => {
+    const take = RequestRateLimiter.prototype.take;
+    let primed = false;
+    vi.spyOn(RequestRateLimiter.prototype,'take').mockImplementation(function(this: RequestRateLimiter,scope,key) {
+      if (!primed && key === 'membership:'+a.expectedMembershipId) {
+        primed = true;
+        for (let i=0; i<REQUEST_RATE_LIMIT_POLICIES.general_api; i++) take.call(this,scope,key);
+      }
+      return take.call(this,scope,key);
+    });
+    const denied = await postProduct(path+'start',await token(ids.subjectA2),a);
+    expect(denied.status).toBe(429);
+    expect(Number(denied.headers['retry-after'])).toBeGreaterThan(0);
+    expect((await postProduct(path+'start',await token(ids.subjectB),b)).status).toBe(200);
+  });
 });

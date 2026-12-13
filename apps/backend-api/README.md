@@ -23,6 +23,10 @@ POST /v1/administration/customers
   { expectedMembershipId, commandId, displayName }
 POST /v1/administration/nfc-tags/provision
   { expectedMembershipId, commandId, customerId, displayName, canonicalPayload }
+POST /v1/administration/nfc-tags/sun/start
+  { expectedMembershipId, nfcTagId, uid }
+POST /v1/administration/nfc-tags/sun/step
+  { expectedMembershipId, nfcTagId, uid, sessionId, round, responses }
 POST /v1/administration/nfc-tags/reassign
   { expectedMembershipId, commandId, nfcTagId, expectedActiveAssignmentId, targetCustomerId }
 POST /v1/administration/setup-projection
@@ -41,8 +45,22 @@ Administration JSON is exact and bounded. Its UUID inputs must already be canoni
 The expected Membership in the body is only a narrowing value: the server derives and locks the
 current User, Organization, Membership and Administrator role. The lifecycle
 `X-TapTime-Expected-Membership-Id` header is rejected on every administration route, so the body is
-the single narrowing source. Raw NFC payloads are accepted only by the provision request and are
-never returned or written to transport diagnostics.
+the single narrowing source.
+
+For SUN setup an administrator presents a registered UID tag and its 14 uppercase hexadecimal
+UID digits. Both routes authenticate each round, check the tag in the current organization and
+share the general API budget per authenticated membership. The server returns `commands` with
+a session ID, round and ordered array of hex APDUs. Send them in order and return one hex reply
+per command. The session expires after 60 seconds and allows up to 40 rounds. Starting again
+reads the card and resumes any unfinished work. A successful response contains only
+`{"status":"succeeded"}`. The booking transaction records the administrator, card and probe
+counter. After booking, a fresh tap is required for capture.
+
+On first setup, the public factory key allows an observer of that exchange to recover that
+card’s keys and the shared metadata key for the version (D-204). Setup is restricted to
+administrators during the pilot. The server derives individual card keys with the organization
+from the authenticated membership (D-205). A card personalized for one organization fails
+authentication in another. Keep APDUs, tag replies, proofs and keys out of client diagnostics.
 
 The process owns ten PostgreSQL pools with ten distinct runtime login names:
 

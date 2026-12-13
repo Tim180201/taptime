@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { setupSunCard } from '../src/sunCardSetup.js';
-import { SetupTestCard, config, uid } from './support/SetupTestCard.js';
+import { SetupTestCard, config, fixtureOrganization, uid } from './support/SetupTestCard.js';
 
-function run(card: SetupTestCard, stop = Infinity, requestedUid = uid) {
+function run(card: SetupTestCard, stop = Infinity, requestedUid = uid, organization = fixtureOrganization) {
   card.reset();
-  const setup = setupSunCard(requestedUid, config);
+  const setup = setupSunCard(organization, requestedUid, config);
   let frame = 0;
   let step = setup.next();
   while (!step.done) {
@@ -46,7 +46,7 @@ describe('server personalisation with a synthetic NTAG 424 DNA', () => {
     ['key version', 0x64, 0],
   ] as const)('rejects an unsupported %s before the first write', (_, ins, index) => {
     const card = new SetupTestCard();
-    const flow = setupSunCard(uid,config);
+    const flow = setupSunCard(fixtureOrganization, uid, config);
     let step = flow.next();
     expect(() => {
       while (!step.done) {
@@ -86,6 +86,19 @@ describe('server personalisation with a synthetic NTAG 424 DNA', () => {
     expect(() => run(card, Infinity, '04DE5F1EACC041')).toThrow('card_not_supported');
     expect(card.trace.filter(ins => [0xc4,0x8d,0x5f].includes(ins))).toEqual([]);
     expect(card.writes).toEqual([]);
+  });
+  it('refuses RandomID when GetVersion conceals the physical UID', () => {
+    const card = new SetupTestCard();
+    const flow = setupSunCard(fixtureOrganization, '00000000000000', config);
+    let step = flow.next();
+    expect(() => {
+      while (!step.done) step = flow.next(step.value.map(command => {
+        const reply = card.transceive(command);
+        if (command[1] === 0xaf && reply.length === 16) reply.fill(0, 0, 7);
+        return reply;
+      }));
+    }).toThrow('card_not_supported');
+    expect(card.trace.filter(ins => [0xc4,0x8d,0x5f].includes(ins))).toEqual([]);
   });
   it('rejects an otherwise valid sample from a different card', () => {
     const card = new SetupTestCard();

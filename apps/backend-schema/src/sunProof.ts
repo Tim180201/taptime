@@ -49,9 +49,12 @@ export function decryptPiccData(metaKey: Buffer, encrypted: Buffer): Buffer {
   return Buffer.concat([cipher.update(encrypted), cipher.final()]);
 }
 
-export function deriveFileKey(master: Buffer, version: number, uid: Buffer, keyNumber: 0 | 1 | 3 | 4 = 1): Buffer {
+export function deriveFileKey(master: Buffer, version: number, organizationId: string, uid: Buffer, keyNumber: 0 | 1 | 3 | 4 = 1): Buffer {
+  if (organizationId.length !== 36 || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(organizationId)) {
+    throw new Error('Invalid organization ID');
+  }
   return crypto.createHmac('sha256', master).update(`taptura/ntag424/v${version}/key${keyNumber}`)
-    .update(uid).digest().subarray(0, 16);
+    .update(Buffer.from(organizationId.replaceAll('-', ''), 'hex')).update(uid).digest().subarray(0, 16);
 }
 
 export function sessionMacKey(fileKey: Buffer, uid: Buffer, counter: Buffer): Buffer {
@@ -81,7 +84,7 @@ export function sunKeysConfigured(env: NodeJS.ProcessEnv = process.env): boolean
   return sunKeys(env) !== null;
 }
 
-export function verifySunProof(proof: unknown, cardVersion: number,
+export function verifySunProof(proof: unknown, cardVersion: number, organizationId: string,
   env: NodeJS.ProcessEnv = process.env): Verification {
   const keys = sunKeys(env);
   if (proof === undefined || !keys) return { reason: 'sun_proof_missing' };
@@ -93,7 +96,7 @@ export function verifySunProof(proof: unknown, cardVersion: number,
   if (data[0] !== 0xC7) return invalid;
   const uid = data.subarray(1, 8);
   const counter = data.subarray(8, 11);
-  const fileKey = deriveFileKey(keys.master, cardVersion, uid);
+  const fileKey = deriveFileKey(keys.master, cardVersion, organizationId, uid);
   const mac = truncatedMac(sessionMacKey(fileKey, uid, counter), Buffer.alloc(0));
   if (!crypto.timingSafeEqual(mac, Buffer.from(proof.c, 'hex'))) return invalid;
   return { uid: uid.toString('hex').toUpperCase(), counter: counter.readUIntLE(0, 3) };

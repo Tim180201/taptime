@@ -35,7 +35,7 @@ export class SunSetupSessions {
     if (previous) this.remove(...previous);
     const sessionId = randomUUID();
     const session: ActiveSession = {
-      binding, protocol: this.protocol(binding.uid), round: 0, expires: this.now() + 60_000,
+      binding, protocol: this.protocol(binding.organizationId, binding.uid), round: 0, expires: this.now() + 60_000,
       timer: setTimeout(() => this.remove(sessionId, session), 60_000).unref(),
     };
     this.active.set(sessionId, session);

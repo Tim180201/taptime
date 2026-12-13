@@ -2431,8 +2431,8 @@ it('T148a synchronizes a manual work mode with a version 3 lease, including exac
 
 describe('SUN capture through canonical and offline ingestion', () => {
   // Synthetic receipts calculated independently with OpenSSL CMAC and all-zero fixtures.
-  const lower = {k: 1, e: '15A6935ACC999AAF3D9EA9E2666F590B', c: '70B1899E097FAFE9'};
-  const higher = {k: 1, e: '4479554DE4F31FFAEE7EC25A7ABB5CFC', c: 'FEBEC77AA31E6DDF'};
+  const lower = {k: 1, e: '15A6935ACC999AAF3D9EA9E2666F590B', c: '67ABA8C298576D6C'};
+  const higher = {k: 1, e: '4479554DE4F31FFAEE7EC25A7ABB5CFC', c: 'CBCB961BF23B9140'};
   beforeEach(async () => {
     vi.stubEnv('TAPTIME_SUN_V1_META_KEY','00'.repeat(16));
     vi.stubEnv('TAPTIME_SUN_V1_MASTER_SECRET','00'.repeat(32));

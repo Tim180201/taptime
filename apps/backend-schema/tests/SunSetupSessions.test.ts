@@ -1,10 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { SunSetupSessions } from '../src/sunSetupSessions.js';
 import { setupSunCard } from '../src/sunCardSetup.js';
-import { config, uid } from './support/SetupTestCard.js';
+import { config, fixtureOrganization, uid } from './support/SetupTestCard.js';
 
-const binding = { organizationId: 'org', membershipId: 'admin', nfcTagId: 'card', uid };
-const factory = (uid: string) => setupSunCard(uid, config);
+const binding = { organizationId: fixtureOrganization, membershipId: 'admin', nfcTagId: 'card', uid };
+const factory = (org: string, uid: string) => setupSunCard(org, uid, config);
 afterEach(() => vi.useRealTimers());
 
 it.each(['organizationId','membershipId','nfcTagId','uid','round'])('binds each command round to its %s', field => {
@@ -61,7 +61,7 @@ it('returns only fixed error codes for faulty card replies and missing configura
   const result = sessions.start(binding);
   if (result.status !== 'commands') throw new Error('Missing commands');
   expect(sessions.next(binding, result.sessionId, result.round, ['deadbeef'])).toEqual({status:'card_not_supported'});
-  expect(new SunSetupSessions(id => setupSunCard(id, {})).start(binding)).toEqual({status:'sun_not_configured'});
+  expect(new SunSetupSessions((org, id) => setupSunCard(org, id, {})).start(binding)).toEqual({status:'sun_not_configured'});
 });
 
 it.each(['9', '00900', '9000zz', '00'.repeat(129)])('rejects invalid reply framing without exposing the input', value => {
