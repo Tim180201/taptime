@@ -1953,6 +1953,18 @@ describe('SUN administration through authenticated HTTP', () => {
     card.trace.length = 0;
     expect(await provision(card, adminB, b)).toEqual({http:409, body:{error:{code:'card_not_supported'}}});
     expect(card.trace.filter(ins => [0xc4,0x8d,0x5f].includes(ins))).toEqual([]);
+    const captureInB = async (id: number, occurredAt: string, proof: typeof sample) => {
+      const result = await postProduct('/v2/lifecycle-events', adminB, {
+        ...lifecycleBody({event:id, receipt:id, occurredAt, organizationId:ids.organizationB, assignmentId:ids.assignmentB,
+          nfcTagId:ids.tagB,targetId:ids.customerB}), sunProof:proof,
+      });
+      const stored = await installerPool.query('SELECT reason FROM taptime_server.canonical_decisions WHERE work_event_id=$1',
+        [uuid('5',id)]);
+      return {decision: JSON.parse(result.text).decision.status, reason: stored.rows[0]?.reason};
+    };
+    // B still has an ordinary UID registration after its failed setup of A's card.
+    expect(await captureInB(805, '2026-07-13T08:00:00Z', sample)).toEqual({decision:'escalation_required',reason:'sun_proof_invalid'});
+    expect((await captureInB(806, '2026-07-13T08:15:00Z', undefined)).decision).toBe('time_entry_started');
     const twin = new SetupTestCard(ids.organizationB);
     expect(await provision(twin, adminB, b)).toEqual({http:200, body:{status:'succeeded'}});
     for (const slot of [0,1,3,4]) expect(card.keys[slot]!.equals(twin.keys[slot]!)).toBe(false);
@@ -1972,13 +1984,7 @@ describe('SUN administration through authenticated HTTP', () => {
       const stored = await installerPool.query('SELECT reason FROM taptime_server.canonical_decisions WHERE work_event_id=$1',[uuid('5',id)]);
       expect(stored.rows[0]?.reason).toBe(reason);
     }
-    const foreign = await postProduct('/v2/lifecycle-events', adminB, {
-      ...lifecycleBody({event:804, receipt:804, organizationId:ids.organizationB, assignmentId:ids.assignmentB,
-        nfcTagId:ids.tagB,targetId:ids.customerB}), sunProof:card.lastProof,
-    });
-    expect(JSON.parse(foreign.text)).toMatchObject({decision:{status:'escalation_required'}});
-    expect((await installerPool.query('SELECT reason FROM taptime_server.canonical_decisions WHERE work_event_id=$1',
-      [uuid('5',804)])).rows[0]?.reason).toBe('sun_proof_invalid');
+    expect(await captureInB(804, '2026-07-13T08:30:00Z', card.lastProof)).toEqual({decision:'escalation_required',reason:'sun_proof_invalid'});
     expect(diagnostics).toEqual([]);
   });
 

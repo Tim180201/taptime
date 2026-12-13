@@ -18,7 +18,7 @@ export async function sunCaptureReview(client: PoolClient, event: {
   if (!card) throw new Error('Missing capture card');
   if (card.card_kind === 'uid' && proof === undefined) return null;
   const verified = verifySunProof(proof, card.sun_key_version ?? 1, event.organizationId);
-  if ('reason' in verified) return card.card_kind === 'uid' ? null : verified.reason;
+  if ('reason' in verified) return verified.reason;
   if (card.payload_value !== 'nfc:uid:v1:' + verified.uid) return 'sun_uid_mismatch' as const;
 
   if (card.card_kind === 'uid') return null;
