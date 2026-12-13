@@ -40,9 +40,9 @@ Schnittstelle nutzt.
      (`SDMFileRead`), ASCII, `SDMMACInputOffset` = `SDMMACOffset` (leere CMAC-Eingabe, wie T-073a prüft).
    - Zugriff: Lesen frei, Schreiben und Lesen/Schreiben nur mit Schlüssel 0, Dateieinstellungen ändern mit
      Schlüssel 3 (ADR-0026, Tabelle Schlüssel).
-   - Schlüssel 0, 1, 3, 4 je Karte abgeleitet (`K_i(UID)`, ADR-0026), Schlüssel 2 = META-Schlüssel der Fassung,
-     alle mit Schlüsselversion `01`. Schlüssel 0 immer zuletzt; danach erneute Authentisierung mit dem neuen
-     Schlüssel 0 als Beleg.
+   - Schlüssel 0, 1, 3, 4 je Betrieb und Karte abgeleitet (`K_i(Betrieb, UID)`, D-205), Schlüssel 2 =
+     META-Schlüssel der Fassung, alle mit Schlüsselversion `01`. Schlüssel 0 immer zuletzt; danach erneute
+     Authentisierung mit dem neuen Schlüssel 0 als Beleg.
    - Die Ableitung `K_i` und die Bezeichner aus T-073a wiederverwenden, nicht duplizieren.
 3. **Fortsetzen statt Neuanfang:** Der Server liest zuerst den Zustand (GetVersion, GetKeyVersion, Dateieinstellungen)
    und führt nur die fehlenden Schritte aus. Ein Ablauf, der nach jedem einzelnen Schritt abbricht, muss beim nächsten
@@ -68,6 +68,11 @@ Schnittstelle nutzt.
    - `sunCaptureReview` nimmt die Advisory-Sperre der Karte, bevor es die Kartenart liest, damit Einrichten und
      Erfassen derselben Karte sich ausschließen (auch ohne Netz).
    - Ein Zähler kleiner oder gleich `sun_provisioned_counter` gilt als `sun_counter_stale`.
+   - **Ableitung mit Betrieb (D-205):** `K_i(Betrieb, UID) = HMAC-SHA256(MASTER_k, "taptura/ntag424/v<k>/key<i>" ||
+     organization_id (16 Byte, aus der UUID) || UID)[0..15]`. Die Prüfung aus T-073a nimmt den Betrieb der Erfassung.
+     Keine globale Bindungstabelle, keine Auskunft über andere Betriebe. Die Ableitungstests aus T-073a mit neuen,
+     unabhängig berechneten Werten ersetzen (Betrieb aus Nullen und ein zweiter Betrieb). Zulässig, weil in Produktion
+     noch keine Karte `sun` ist.
    - Betreiber-Web, Seite „Betriebszustand“: „SUN-Schlüssel: vorhanden / fehlen“ (nur ob beide Namen gesetzt und
      gültig sind, nie Werte). Damit fällt die stille Prüffall-Lage aus BEKANNTE auf.
 8. **Unterlagen:** ADR-0026 Abschnitt 3 um die genauen Schritte ergänzen; DEPLOY.md: Teil 1 braucht keinen
@@ -84,6 +89,10 @@ ausdrücklich nennen.
 - Nach dem Einrichten im Simulator: Eine Erfassung mit dem dann gelesenen Nachweis geht durch die Prüfung aus T-073a
   (Ende-zu-Ende über den echten Erfassungsweg mit PostgreSQL); das Probelesen selbst taugt nicht als Erfassung.
 - Rechte: fremder Betrieb, Mitarbeiter, abgelaufene oder fremde Sitzung → abgelehnt. RLS-Matrix und Ledger grün.
+- Mandanten (D-205): Dieselbe UID in zwei Betrieben ergibt verschiedene Schlüssel. Eine in Betrieb A eingerichtete
+  Karte lässt sich in Betrieb B weder einrichten noch prüfen (`card_not_supported` ohne Schreibbefehl, Erfassung →
+  `sun_proof_invalid`). Eine nachgemachte Werkskarte mit der UID einer Karte aus A bekommt in B nur Schlüssel von B.
+  Fortsetzen nach Abbruch im selben Betrieb bleibt möglich.
 - Gleichzeitigkeit mit echtem PostgreSQL: Einrichten und Erfassen derselben Karte schließen sich aus.
 - Keine Schlüssel, Sitzungsschlüssel, Antworten der Karte oder Nachweise in Logs, Fehlern oder Audit (Test).
 - Schwächungsproben: Reihenfolge der Schlüssel, Probelesen, UID-Prüfung, Bindung der Sitzung, Zeitgrenze,
