@@ -1,6 +1,6 @@
 # Taptura — Status
 
-**Stand 11.12.2026.** Höchstens eine Seite, überschreiben statt anhängen (AGENTS 6). Frühere Fassung mit allen
+**Stand 13.12.2026.** Höchstens eine Seite, überschreiben statt anhängen (AGENTS 6). Frühere Fassung mit allen
 Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Jetzt
@@ -20,11 +20,11 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
   (lokales Schema 11: keine ältere App darüber installieren). Neue Builds aus `9113fa5` (10.12.): Android 22 mit
   der Kennung `de.taptura.app.productionvalidation` beim PO installiert, die alte Prüf-App entfernt; iPhone 17 an
   TestFlight übergeben. Mindest-Builds unverändert, sie kommen mit T-073 (D-200).
-- **Aufgabe:** T-073 vor dem Pilot (D-200, D-201, D-202, ADR-0026). T-073a ist ausgeliefert (#29). Als Nächstes T-173
-  (Einladung des ersten Administrators erneut senden, Brief in TASK), dann T-073b, T-172, T-073c und T-073d. Die
-  Geräteprüfung zu T-165 macht der PO nebenbei. T-166 wartet auf C-015 und C-016 im Agenten-System. T-150 bis T-152 und
-  T-123b warten auf frogs.
-- **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #29. Ein CI-Lauf
+- **Aufgabe:** T-073 vor dem Pilot (D-200, D-201, D-202, ADR-0026). T-073a ist ausgeliefert (#29), T-173 gemergt (#30);
+  der Deploy folgt. Als Nächstes T-073b Teil 1 (Einrichten über den Server, Brief in TASK), dann Teil 2 (App), T-172,
+  T-073c und T-073d. Die Geräteprüfung zu T-165 macht der PO nebenbei. T-166 wartet auf C-015 und C-016 im
+  Agenten-System. T-150 bis T-152 und T-123b warten auf frogs.
+- **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #30. Ein CI-Lauf
   verbraucht 49 Minuten Kontingent und läuft fest auf `ubuntu-24.04`, wie der Server (Ubuntu 26.04: T-153). Der TL
   prüft nach Risiko und baut die CI nur vor einem Deploy ganz nach (D-171); vor einem App-Build blockiert auch ein
   sichtbarer P2 in der App (D-199). Schutz von `main`: T-155.
@@ -34,11 +34,11 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Weg zum Pilot
 
-T-173 → T-073b → T-172 (ruhige Erfassung, D-203) → T-073c → T-073d (Knopf „Stempeln“, D-202) → gemeinsame App-Builds,
-Geräteabnahme (mit T-165 und der Liste unten) und Mindest-Builds mit Deploy (DEPLOY.md) → Karten für frogs einrichten;
-daneben die Inventur (T-157) und die Website (T-161) → T-150 (strenge Zuordnung) → T-151 (Gruppenstunden, Entwurf
-zuerst) → T-152 (Monatsabschluss) → T-123b (Lohnformat) → Pilot (D-152). Ziel des TL: 1. März 2027. Vorschlag an den PO
-vom 02.12., noch nicht entschieden: Stufe 1 im Januar mit einem Standort, alle zum 1. Februar.
+T-073b (Teil 1 Server, Teil 2 App) → T-172 (ruhige Erfassung, D-203) → T-073c → T-073d (Knopf „Stempeln“, D-202) →
+gemeinsame App-Builds, Geräteabnahme (mit T-165 und der Liste unten) und Mindest-Builds mit Deploy (DEPLOY.md) → Karten
+für frogs einrichten; daneben die Inventur (T-157) und die Website (T-161) → T-150 (strenge Zuordnung) → T-151
+(Gruppenstunden, Entwurf zuerst) → T-152 (Monatsabschluss) → T-123b (Lohnformat) → Pilot (D-152). Ziel des TL: 1. März
+2027. Vorschlag an den PO vom 02.12., noch nicht entschieden: Stufe 1 im Januar mit einem Standort, alle zum 1. Februar.
 
 **Vor echten Daten (D-116):** Gewerbeanmeldung, danach Supabase Pro (D-130) und D-U-N-S; AVV und eine IT-Haftpflicht
 (Vermögensschäden) mit Betriebshaftpflicht- und Cyber-Baustein; beide Apps in den Stores (D-129). Eine anwaltliche

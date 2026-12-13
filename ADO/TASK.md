@@ -1,95 +1,97 @@
 # Aktuelle Aufgabe
 
-> **Stand 11.12.2026:** Produktion läuft seit dem 11.12. auf `484ae70` (T-073a). Diese Datei enthält T-173. Danach
-> folgen T-073b, T-172, T-073c und T-073d (PLAN). Der Brief für T-073a steht in `git show 9586107:ADO/TASK.md`, die
-> Briefe bis T-165 in `git show 151a8a4:ADO/TASK.md` und früher.
+> **Stand 13.12.2026:** Produktion läuft auf `484ae70` (T-073a), T-173 ist gemergt (`3f4c2db`). Diese Datei enthält
+> T-073b, Teil 1 (Server). Teil 2 (App als Durchreiche) folgt als eigener Brief. Format, Schlüssel und Regeln stehen
+> in `ADO/01_Architecture/ADR/ADR-0026-ntag424-sun-cards.md` (D-201), die Ablehnungsgründe aus T-073a in
+> `ADO/BEKANNTE_KLEINIGKEITEN.md`. Der Brief für T-173 steht in `git show e48342c:ADO/TASK.md`.
 
-## T-173 · Einladung des ersten Administrators im Betreiber-Web erneut senden
+## T-073b, Teil 1 · NTAG-424-Karten über den Server einrichten
 
-**Für:** Development (Astra, Extra High) · **Risiko:** mittel. Betreiberrechte, Konten bei Supabase, Migration
-· **Zeitbox:** eine Sitzung. Keine App-Änderung, kein App-Build.
+**Für:** Development (Astra, Extra High) · **Risiko:** hoch. Kryptografie, Schlüssel einer Karte werden
+unumkehrbar gesetzt · **Zeitbox:** zwei Sitzungen. Vorher ADR-0026 ganz lesen, dazu im NXP-Datenblatt NT4H2421Gx
+(NTAG 424 DNA) die Abschnitte zu AuthenticateEV2First, Sitzungsschlüsseln, Secure Messaging, ChangeKey,
+ChangeFileSettings, WriteData, ReadData, GetKeyVersion, GetVersion und SDM, und NXP AN12196 Rev. 2.0.
 
-**Anlass:** Der Einladungslink von Supabase gilt eine Stunde („Email OTP Expiration“ 3600 s, DEPLOY.md T-094).
-Mitarbeiter und weitere Administratoren kann die Verwaltung seit T-094/T-165 erneut einladen
-(`reserve_account_invitation_resend_v1`, Migration 040, `SupabaseAccountInviter.resend`). Den **ersten
-Administrator** eines Betriebs legt der Betreiber aber im Betreiber-Web an (`operator_create_organization_v4`), und
-im Betrieb gibt es noch niemanden, der erneut senden könnte. Läuft dieser Link ab, gibt es heute keinen Weg im
-Produkt. Das muss vor dem Pilot geschlossen sein.
-
-**Ziel:** Der Betreiber kann für einen Betrieb die Einladung des ersten Administrators erneut senden, mit denselben
-Regeln wie die Verwaltung (zehn Minuten Abstand, kein Versand an ein schon angenommenes Konto). Er sieht in der
-Übersicht, ob der erste Administrator sich schon angemeldet hat.
+**Ziel:** Der Server kann eine neue NTAG-424-DNA-Karte so einrichten, wie ADR-0026 es beschreibt, ohne dass ein
+Schlüssel den Server verlässt. Die App wird in Teil 2 nur Befehle (APDUs) an die Karte weiterreichen und die
+Antworten zurückschicken. Nach dem Deploy von Teil 1 ändert sich für Produktion nichts, weil noch keine App die
+Schnittstelle nutzt.
 
 ### Umfang
 
-1. **Migration 079** (angewendete Migrationen nicht ändern):
-   - Funktion `operator_reserve_administrator_invitation_resend_v1(command uuid, organization uuid,
-     requested_issuer text)`, `SECURITY DEFINER`, `search_path=pg_catalog`, Eigentümer und Rechte nach dem Muster
-     der übrigen `operator_*`-Funktionen (Betreiber nur über `require_platform_operator_v1()`, sonst keine Rolle).
-   - Ziel ist die aktive Administrator-Mitgliedschaft, die beim Anlegen des Betriebs entstand (in
-     `operator_create_organization_v2` bis `v4`: Rolle `administrator`, `created_by_user_id = user_id`). Gibt es
-     keine oder mehr als eine solche, ist das Ergebnis `invitation_needs_attention`. Der Client nennt nie eine
-     Person, nur den Betrieb.
-   - Bindung mit `requested_issuer` muss aktiv sein, sonst `invitation_needs_attention`.
-   - Gleiche Idempotenz wie die übrigen Betreiberbefehle (`platform_command_receipts`, gleicher Befehl gleiche
-     Antwort, anderer Inhalt `command_id_conflict`). Höchstens ein Versand je Betrieb in zehn Minuten:
-     `invitation_rate_limited`.
-   - Jede Reservierung schreibt ein Ereignis in `platform_audit_events` (Aktion
-     `administrator_invitation_resend_requested`, Betrieb, Befehl, Betreiber). Keine E-Mail-Adresse in der
-     Datenbank, im Ereignis oder in einer Antwort.
-   - Lesefunktion der Übersicht in neuer Fassung (nach dem Muster der bisherigen `read_operator_overview_v*`):
-     zusätzlich je Betrieb, ob sich der erste Administrator schon einmal angemeldet hat (aus `membership_sign_ins`,
-     Migration 059; prüfen, dass Web- und App-Anmeldung dort ankommen). Alte Fassung bleibt für ältere Oberflächen.
-2. **Server:** In `apps/backend-api/src/OperatorCoordinator.ts` eine Aktion für den Versand, Route
-   `/v1/operator/organizations/administrator-invitation/resend` (POST, `{commandId, organizationId}`, sonst 400).
-   Ablauf wie bei der Verwaltung: reservieren, dann `SupabaseAccountInviter.resend(subject, context)` mit
-   Korrelations-ID und Betreiber-ID. Ergebnisse: `succeeded`, `invitation_already_accepted`,
-   `invitation_rate_limited`, `invitation_needs_attention`, `invitation_service_unavailable`,
-   `account_creation_not_configured`, `forbidden`, `command_id_conflict`, `invalid_request`. Ein Fehler beim
-   Versand nach der Reservierung gibt die Sperre nicht frei (wie bei der Verwaltung). Keine Adresse, kein Token,
-   kein Supabase-Fehlertext in Antwort oder Protokoll.
-3. **Betreiber-Web:**
-   - In der Übersicht eine Spalte „Erster Admin“ mit „angemeldet“ oder „noch nicht angemeldet“.
-   - In der Spalte „Aktion“ der Knopf „Einladung erneut senden“, nur solange der erste Administrator noch nicht
-     angemeldet ist. Ein Seitenbereich mit dem Hinweis „Der Link in der Einladung gilt eine Stunde.“ und dem Knopf
-     zum Bestätigen, wie bei den anderen Aktionen.
-   - Meldungen (Sie-Form, wie im Portal): „Einladung verschickt.“ · „Bereits angemeldet. Bitte „Passwort
-     vergessen“ nutzen.“ · „Eine Einladung an diese Person kann höchstens alle zehn Minuten verschickt werden.
-     Bitte versuchen Sie es später erneut.“ · übrige Fehler mit den vorhandenen Texten aus `OperatorRuntime.ts`,
-     sonst „Erneutes Senden ist derzeit nicht erreichbar.“
-   - Layout- und Barrierefreiheitstests wie die übrigen Seitenbereiche (Axe ohne Befund, schmale Breite).
-4. **Unterlagen:** `infrastructure/DEPLOY.md`: kurzer Abschnitt zu T-173 mit der Prüfung durch den PO (unten).
-   Den Satz „Ist die Einladung abgelaufen, kann die Verwaltung …“ im Abschnitt T-094 um den ersten Administrator
-   ergänzen. Dabei auch die zwei P3 aus BEKANNTE zu DEPLOY.md und Betriebsfakten erledigen: den SUN-Abschnitt an
-   die passende Stelle verschieben (nicht vor die Einleitung) und dort nachtragen, dass vor dem Deploy von T-073a
-   der Deploy-Controller zu erneuern war; die beiden Zeilen aus BEKANNTE entfernen. CHANGELOG: ein Eintrag.
+1. **Kartenprotokoll auf dem Server**, eine Implementierung mit `node:crypto`, keine neue Abhängigkeit, AES-Modus
+   (kein LRP):
+   - AuthenticateEV2First mit Schlüssel 0, Sitzungsschlüssel (SV1/SV2), Secure Messaging mit TI und CmdCtr
+     (MAC gekürzt auf die geraden Bytes, Verschlüsselung mit dem IV aus dem Datenblatt), ChangeKey für den
+     Authentisierungsschlüssel und für andere Schlüssel (XOR mit dem alten Schlüssel, Schlüsselversion, CRC32),
+     ChangeFileSettings mit SDM, WriteData, ReadData, GetKeyVersion, GetVersion, ISOSelect der NDEF-Anwendung.
+     Die Rahmengröße der Karte beachten (Verkettung nach Datenblatt).
+   - **Testvektoren aus AN12196 Rev. 2.0** für Authentisierung und Sitzungsschlüssel, ChangeKey (beide Fälle),
+     ChangeFileSettings und WriteData, jeweils byte-genau mit Tabellennummer im Test. Der TL rechnet sie nach.
+     Zusätzlich ein Karten-Simulator im Test (Teilmenge der Befehle, SDM-Spiegelung beim Lesen), gegen den der
+     ganze Ablauf läuft. Der Simulator darf keine Krypto-Funktion mit der Implementierung teilen, die nicht selbst
+     durch NXP-Vektoren belegt ist.
+2. **Inhalt und Einstellungen der Karte** genau nach ADR-0026:
+   - NDEF-Datei: erster Datensatz External Type `taptura.de:t` mit leerer Nutzlast, zweiter Datensatz URI
+     `https://taptura.de/tag?k=1&e=<32 Platzhalter>&c=<16 Platzhalter>`, kein AAR, korrekte NLEN.
+   - SDM an: UID und Lesezähler gespiegelt, verschlüsselt mit Schlüssel 2 (`SDMMetaRead`), Signatur mit Schlüssel 1
+     (`SDMFileRead`), ASCII, `SDMMACInputOffset` = `SDMMACOffset` (leere CMAC-Eingabe, wie T-073a prüft).
+   - Zugriff: Lesen frei, Schreiben und Lesen/Schreiben nur mit Schlüssel 0, Dateieinstellungen ändern mit
+     Schlüssel 3 (ADR-0026, Tabelle Schlüssel).
+   - Schlüssel 0, 1, 3, 4 je Karte abgeleitet (`K_i(UID)`, ADR-0026), Schlüssel 2 = META-Schlüssel der Fassung,
+     alle mit Schlüsselversion `01`. Schlüssel 0 immer zuletzt; danach erneute Authentisierung mit dem neuen
+     Schlüssel 0 als Beleg.
+   - Die Ableitung `K_i` und die Bezeichner aus T-073a wiederverwenden, nicht duplizieren.
+3. **Fortsetzen statt Neuanfang:** Der Server liest zuerst den Zustand (GetVersion, GetKeyVersion, Dateieinstellungen)
+   und führt nur die fehlenden Schritte aus. Ein Ablauf, der nach jedem einzelnen Schritt abbricht, muss beim nächsten
+   Versuch sauber zu Ende laufen (Test für jeden Abbruchpunkt). Eine Karte, die sich weder mit dem Werkschlüssel noch
+   mit dem abgeleiteten Schlüssel 0 authentisieren lässt, wird nicht verändert (`card_not_supported`). Eine schon
+   vollständig eingerichtete Karte wird nicht neu beschrieben, nur geprüft und gebucht.
+4. **Probelesen und Buchen:** Zum Schluss liest die Karte ihre NDEF-Datei (Lesen frei). Der Server prüft den
+   SUN-Nachweis mit der Prüfung aus T-073a und verlangt die UID der Karte. Erst dann setzt er die Karte in einer
+   Transaktion auf `sun` (Fassung 1, `sun_provisioned_at`) und speichert den Zähler dieses Probelesens. Ein Audit-
+   Ereignis hält fest, wer welche Karte wann eingerichtet hat, ohne Schlüssel und ohne Nachweis.
+5. **Schnittstelle** (versioniert wie die übrigen Admin-Routen): Ablauf in Schritten. Start mit der bestehenden
+   Karte (`nfcTagId`) und der von der App gelesenen UID; die Karte muss in diesem Betrieb schon als `uid`-Karte mit
+   genau dieser UID registriert sein (das bestehende Zuordnen bleibt unverändert davor). Jede Antwort enthält die
+   nächsten Befehle als Hex, jede Anfrage die Antworten der Karte. Berechtigt ist, wer heute die Karte einrichten
+   darf (`has_current_nfc_tag_setup_authority_v1`). Sitzung höchstens 60 Sekunden und 40 Runden, an Mitgliedschaft
+   und Karte gebunden, nur im Arbeitsspeicher des Backends (kein Sitzungsschlüssel in Datenbank oder Protokoll).
+   Grenze je Mitgliedschaft wie bei den übrigen Admin-Aktionen. Fehlen die SUN-Schlüssel auf dem Server:
+   `sun_not_configured`, vor dem ersten Befehl an die Karte.
+6. **Migration 080:** `nfc_tags.sun_provisioned_counter` (Zähler des Probelesens, bei `sun` Pflicht, sonst leer;
+   Prüfregel wie in 078). Funktion zum Umschalten auf `sun` mit Sperre der Karte (`FOR UPDATE`) und derselben
+   Advisory-Sperre wie die Erfassung (`'sun:' || nfc_tag_id`). Rechte nach dem Muster der Nachbartabellen.
+7. **Nachträge zu T-073a** (BEKANNTE):
+   - `sunCaptureReview` nimmt die Advisory-Sperre der Karte, bevor es die Kartenart liest, damit Einrichten und
+     Erfassen derselben Karte sich ausschließen (auch ohne Netz).
+   - Ein Zähler kleiner oder gleich `sun_provisioned_counter` gilt als `sun_counter_stale`.
+   - Betreiber-Web, Seite „Betriebszustand“: „SUN-Schlüssel: vorhanden / fehlen“ (nur ob beide Namen gesetzt und
+     gültig sind, nie Werte). Damit fällt die stille Prüffall-Lage aus BEKANNTE auf.
+8. **Unterlagen:** ADR-0026 Abschnitt 3 um die genauen Schritte ergänzen; DEPLOY.md: Teil 1 braucht keinen
+   Konsolenschritt; CHANGELOG: ein Eintrag; die erledigten Punkte aus BEKANNTE entfernen.
 
-**Deploy-Controller:** Diese Aufgabe darf keine neue Betriebsdatei und keine Änderung an `infrastructure/deploy`
-brauchen. Falls doch, im Bericht ausdrücklich nennen (dann muss der PO vor dem Deploy den Controller erneuern).
+**Deploy-Controller:** keine neue Betriebsdatei und keine Änderung an `infrastructure/deploy`. Falls doch, im Bericht
+ausdrücklich nennen.
 
 ### Belege
 
-- SQL gegen echtes PostgreSQL: nur der Betreiber darf aufrufen (alle anderen Rollen verweigert), Ziel genau die beim
-  Anlegen entstandene Administrator-Mitgliedschaft, weitere Administratoren werden nie gewählt, widerrufene
-  Mitgliedschaft und fehlende Bindung ergeben `invitation_needs_attention`, zehn Minuten Abstand, Idempotenz und
-  `command_id_conflict`, Ereignis im Protokoll, keine Adresse gespeichert. Anmeldestatus in der Übersicht richtig
-  für „nie angemeldet“ und „angemeldet“. Migrations-Ledger und RLS-Matrix grün.
-- API mit nachgebildetem Supabase: alle Ergebnisse oben, keine Adresse und kein Token in Antwort oder Protokoll,
-  400 bei fremden Feldern.
-- Betreiber-Web: Knopf nur bei „noch nicht angemeldet“, alle Meldungen, Layout und Axe.
-- Schwächungsproben: Betreiberprüfung, Zehn-Minuten-Sperre und Auswahl der Ziel-Mitgliedschaft je einzeln
-  abschalten → Tests rot.
+- Alle AN12196-Vektoren grün. Simulator: Einrichten einer Werkskarte von Anfang bis Ende; Abbruch nach jedem Schritt
+  und Fortsetzen; fertige Karte bleibt unverändert; fremde Schlüssel → `card_not_supported` ohne Schreibbefehl;
+  Schlüssel 0 wird nie vor den anderen geändert; falsche UID im Start oder im Probelesen → abgelehnt, nichts gebucht.
+- Nach dem Einrichten im Simulator: Eine Erfassung mit dem dann gelesenen Nachweis geht durch die Prüfung aus T-073a
+  (Ende-zu-Ende über den echten Erfassungsweg mit PostgreSQL); das Probelesen selbst taugt nicht als Erfassung.
+- Rechte: fremder Betrieb, Mitarbeiter, abgelaufene oder fremde Sitzung → abgelehnt. RLS-Matrix und Ledger grün.
+- Gleichzeitigkeit mit echtem PostgreSQL: Einrichten und Erfassen derselben Karte schließen sich aus.
+- Keine Schlüssel, Sitzungsschlüssel, Antworten der Karte oder Nachweise in Logs, Fehlern oder Audit (Test).
+- Schwächungsproben: Reihenfolge der Schlüssel, Probelesen, UID-Prüfung, Bindung der Sitzung, Zeitgrenze,
+  Sperre gegen gleichzeitiges Erfassen, Zählergrenze des Probelesens je einzeln abschalten → Tests rot.
 - Unabhängiges Review durch den Zweitprüfer (`.codex/agents/taptime_reviewer.toml`) vor dem Bericht; CI grün.
-
-**Prüfung durch den PO nach dem Deploy** (in DEPLOY.md): Im Betreiber-Web einen Testbetrieb mit einem Testpostfach
-anlegen. „Einladung erneut senden“ wählen: Die Mail kommt an. Sofort erneut wählen: Hinweis auf zehn Minuten.
-Passwort über den neuesten Link setzen und im Portal anmelden: In der Übersicht steht „angemeldet“, und der Knopf ist
-weg.
 
 ### Nicht-Ziele und Git
 
-Keine Änderung an der Gültigkeit des Links bei Supabase, keine Einstellung bei Supabase, keine App-Änderung, keine
-neue Abhängigkeit, nichts installieren, keine Image-Pulls, kein manueller Workflow-Start, kein Deploy, keine echten
-Konten oder Adressen in Tests. `/opt/taptime/.env` nie lesen. `acceptance.yml`, `.dossier/` und `Claude outputs/`
-nicht anfassen. Eigener Branch `task/t173`, PR gegen `main`, nicht mergen. Bericht: Head-SHA, PR-Nummer, CI-Lauf,
-Testzahlen je Workspace vorher und nachher, Belege, Ergebnis des Zweitprüfers.
+Keine App-Änderung (Teil 2), kein Erfassen über `taptura.de:t` oder Universal Link (T-073c), kein Zurücksetzen von
+Karten, keine echten Schlüssel außer in der Server-`.env`, keine neue Abhängigkeit, nichts installieren, keine
+Image-Pulls, kein manueller Workflow-Start, kein Deploy. `/opt/taptime/.env` nie lesen. `acceptance.yml`, `.dossier/`
+und `Claude outputs/` nicht anfassen. Eigener Branch `task/t073b1`, PR gegen `main`, nicht mergen. Bericht: Head-SHA,
+PR-Nummer, CI-Lauf, Testzahlen je Workspace vorher und nachher, Belege, Ergebnis des Zweitprüfers.

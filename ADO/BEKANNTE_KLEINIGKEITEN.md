@@ -4,6 +4,9 @@ Hierher gehören die nicht blockierenden Befunde aus Reviews und Tests (AGENTS 5
 Klammern, Einzelheiten in Git. Erledigte Zeilen werden entfernt, nicht durchgestrichen. Keine Seitengrenze, aber nichts
 als diese Liste. Einordnung in die Analyse-Pakete mit B16. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
 
+- **T-173, TL-Review (P3):** Ein Betrieb, dessen erste Mitgliedschaft nicht im selben Vorgang wie der Betrieb entstand
+  (etwa über den Bootstrap), zeigt „noch nicht angemeldet“ und den Knopf; der Versand meldet dann „klären“. Sichere
+  Richtung. In `infrastructure/DEPLOY.md` ist eine Zeile im SUN-Abschnitt länger als 120 Zeichen.
 - **T-073a, TL-Review (P3):** Die Portaltexte der fünf SUN-Gründe nennen weder Person noch Zeit (T-073c).
   `verifySunProof` kennt nur Fassung 1; eine Fassung 2 braucht Code. Ohne Schlüssel auf dem Server wird jede
   SUN-Erfassung still zum Prüffall; die Erfassung ohne Netz hält keine Sperre auf der Karte (beides T-073b).
