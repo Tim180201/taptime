@@ -434,6 +434,7 @@ describe('migration 007, roles and database contracts', () => {
         owner: 'taptime_admin_setup_data_function_owner',
         functions: [
           'change_target_assignment_v1',
+          'complete_sun_setup_v1',
           'enforce_admin_break_tag_receipt_integrity',
           'enforce_admin_setup_receipt_integrity',
           'enforce_current_location_relation_v1',
@@ -454,6 +455,7 @@ describe('migration 007, roles and database contracts', () => {
           'is_current_project_creation_v1',
           'location_setup_is_complete_v1',
           'lock_admin_setup_active_customer_v1',
+          'lock_sun_setup_tag_v1',
           'manage_customer_v1',
           'membership_has_management_location_v1',
           'membership_has_work_location_v1',
@@ -506,12 +508,17 @@ describe('migration 007, roles and database contracts', () => {
       { column_name: 'id', privilege_type: 'INSERT' },
       { column_name: 'organization_id', privilege_type: 'INSERT' },
       { column_name: 'payload_value', privilege_type: 'INSERT' },
+      { column_name: 'card_kind', privilege_type: 'SELECT' },
       { column_name: 'display_name', privilege_type: 'SELECT' },
       { column_name: 'id', privilege_type: 'SELECT' },
       { column_name: 'organization_id', privilege_type: 'SELECT' },
       { column_name: 'payload_value', privilege_type: 'SELECT' },
       { column_name: 'validation_fingerprint', privilege_type: 'SELECT' },
+      { column_name: 'card_kind', privilege_type: 'UPDATE' },
       { column_name: 'display_name', privilege_type: 'UPDATE' },
+      { column_name: 'sun_key_version', privilege_type: 'UPDATE' },
+      { column_name: 'sun_provisioned_at', privilege_type: 'UPDATE' },
+      { column_name: 'sun_provisioned_counter', privilege_type: 'UPDATE' },
     ]);
 
     const customerColumns = await installerPool.query<{
