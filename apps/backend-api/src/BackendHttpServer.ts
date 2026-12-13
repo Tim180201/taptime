@@ -1,3 +1,4 @@
+import { sunKeysConfigured } from '@taptime/backend-schema';
 import { isCaptureProofReviewReason, BRANDING_MAX_BYTES, BRANDING_ERRORS } from '@taptime/core';
 import { SUN_LIFECYCLE_PATH, WORK_MODE_ACCEPT } from '@taptime/mobile-work-contract';
 import {validateManualLifecycleRequestV2, isBackfillTimeRequestV2} from '@taptime/mobile-work-contract';
@@ -20,7 +21,7 @@ import {isVoidTimeRequest,isVoidedTimeQuery} from '@taptime/mobile-work-contract
 import { isCustomerHoursRequest, isSetCustomerQuotaRequest } from '@taptime/mobile-work-contract';
 import { isOrganizationPausedError } from '@taptime/backend-identity';
 import { isBackfillTargetQueryRequest, isAdministrationStopRequest, TIME_CALENDAR_ACCEPT_V2, TIME_CALENDAR_ACCEPT, TIME_DETAILS_ACCEPT, TIME_DETAILS_ACCEPT_V3, isBackfillTimeRequest, isCommentTimeRequest } from '@taptime/mobile-work-contract';
-import { OPERATOR_ADMIN_SIGN_IN_ACCEPT, OPERATOR_USAGE_ACCEPT, OPERATOR_BRANDING_ACCEPT, OPERATOR_WORK_MODE_ACCEPT, OPERATOR_PACKAGE_ACCEPT, OPERATOR_NAMED_ADMIN_ACCEPT } from './OperatorCoordinator.js';
+import { OPERATOR_SUN_HEALTH_ACCEPT, OPERATOR_ADMIN_SIGN_IN_ACCEPT, OPERATOR_USAGE_ACCEPT, OPERATOR_BRANDING_ACCEPT, OPERATOR_WORK_MODE_ACCEPT, OPERATOR_PACKAGE_ACCEPT, OPERATOR_NAMED_ADMIN_ACCEPT } from './OperatorCoordinator.js';
 import { MANAGED_PEOPLE_ACCEPT_V5, isManagedActiveSummaryRequestV5, MANAGED_PEOPLE_ACCEPT_V4, MANAGED_PEOPLE_ACCEPT_V3, MANAGED_PEOPLE_ACCEPT_V2, isManagedPersonTimeRequest, isManagedActiveSummaryRequest } from '@taptime/administration-contract/managed-people';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -627,7 +628,9 @@ async function handleRequest(
     const result = await dependencies.operator!.execute(accessToken,route.slice(9) as import('./OperatorCoordinator.js').OperatorAction,
       body,namedAdmin || accept === OPERATOR_PACKAGE_ACCEPT,namedAdmin,...(adminSignIn ? [true,true,true,true] as const : monthlyUsage ? [true,true,true] as const : branding ? [true,true] as const : workMode ? [true] as const : []));
     const largeProjection = branding && (route === 'operator_audit' || route === 'operator_overview');
-    respondOperatorResult(response,result,largeProjection ? BRANDING_MAX_BYTES : undefined); return;
+    const projection = route === 'operator_health' && accept === OPERATOR_SUN_HEALTH_ACCEPT
+      && result.status === 'succeeded' ? { ...result, sun_keys_configured: sunKeysConfigured() } : result;
+    respondOperatorResult(response,projection,largeProjection ? BRANDING_MAX_BYTES : undefined); return;
   }
 
   if (route === 'administration_stop') {

@@ -2437,7 +2437,7 @@ describe('SUN capture through canonical and offline ingestion', () => {
     vi.stubEnv('TAPTIME_SUN_V1_META_KEY','00'.repeat(16));
     vi.stubEnv('TAPTIME_SUN_V1_MASTER_SECRET','00'.repeat(32));
     await installerPool.query(`UPDATE taptime_server.nfc_tags SET payload_value='nfc:uid:v1:04DE5F1EACC040',
-      card_kind='sun',sun_key_version=1,sun_provisioned_at=now() WHERE id=$1`, [ids.tag]);
+      card_kind='sun',sun_key_version=1,sun_provisioned_at=now(),sun_provisioned_counter=0 WHERE id=$1`, [ids.tag]);
   });
   afterEach(() => { vi.unstubAllEnvs(); });
 
@@ -2463,7 +2463,7 @@ describe('SUN capture through canonical and offline ingestion', () => {
       .toEqual([{counter:2}]);
   });
   it('keeps UID cards usable and checks the UID of an accompanying valid proof', async () => {
-    await installerPool.query("UPDATE taptime_server.nfc_tags SET card_kind='uid',sun_key_version=null,sun_provisioned_at=null");
+    await installerPool.query("UPDATE taptime_server.nfc_tags SET card_kind='uid',sun_key_version=null,sun_provisioned_at=null,sun_provisioned_counter=null");
     expect(await online(higher)).toMatchObject({decision:{status:'time_entry_started'}});
     expect((await installerPool.query('SELECT FROM taptime_server.sun_accepted_counters')).rowCount).toBe(0);
     await installerPool.query("UPDATE taptime_server.nfc_tags SET payload_value='nfc:uid:v1:04010203040506'");

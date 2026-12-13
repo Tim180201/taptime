@@ -41,8 +41,11 @@ Vor dem Deploy von T-073a musste der Product Owner den Deploy-Controller an der 
 damit er die neue Betriebsdatei installiert. Nach dem Deploy führt der Product Owner an der root-Konsole
 einmal `taptime-sun-keys` aus. Der Befehl sichert die bisherige Konfiguration für den Rückweg und startet das Backend mit beiden Schlüsseln neu.
 Nach den beiden Meldungen „angelegt“ die geschützte Kopie der Server-`.env` im Passwortmanager
-erneuern. Ist die Fassung schon vorhanden, die vorhandenen Schlüssel beibehalten. Die Karteneinrichtung
-folgt in einem eigenen Release.
+erneuern. Ist die Fassung schon vorhanden, die vorhandenen Schlüssel beibehalten.
+
+Migration 080 und der Serverteil der Karteneinrichtung benötigen keinen weiteren Konsolenschritt.
+Im Betreiber-Web zeigt „Betriebszustand“ unter „SUN-Schlüssel“, ob beide Werte der Fassung 1 gültig
+konfiguriert sind. Die App für die Einrichtung folgt mit Teil 2.
 
 ## Monatliche Nutzung nach Migration 076 (T-156)
 

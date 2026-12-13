@@ -4,6 +4,7 @@
 
 ### Geändert
 
+- Der Betreiber sieht, ob die SUN-Schlüssel für fälschungssichere Karten bereitstehen. Der Server erkennt das Probelesen beim Einrichten und legt solche Erfassungen zur Prüfung vor.
 - Der Betreiber sieht, ob der erste Administrator eines Betriebs angemeldet war, und kann bei ausstehender Anmeldung die Einladung erneut senden.
 - Der Server kann Nachweise fälschungssicherer Karten prüfen und auffällige Erfassungen in „Zeiten prüfen“ anzeigen.
 - Neue Mitarbeiter setzen ihr Passwort über die Einladungs-Mail und wählen in der App „Anmelden“. In der App lässt sich die Einladung einer aktiven Person erneut senden. Beim erneuten Einladen erscheint die Wartezeit pro Person. Das Portal erklärt mögliche Ursachen, wenn eine Prüffallentscheidung nicht gespeichert wurde.

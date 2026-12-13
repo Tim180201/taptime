@@ -4290,7 +4290,7 @@ describe('SUN counter storage', () => {
   const table = 'taptime_server.sun_accepted_counters';
   const roles = ['taptime_server_lifecycle','taptime_offline_event_ingestor'];
   const insert = `INSERT INTO ${table}(organization_id,nfc_tag_id,counter,work_event_id) VALUES($1,$2,$3,$4)`;
-  const markSun = "UPDATE taptime_server.nfc_tags SET card_kind='sun',sun_key_version=1,sun_provisioned_at=now()";
+  const markSun = "UPDATE taptime_server.nfc_tags SET card_kind='sun',sun_key_version=1,sun_provisioned_at=now(),sun_provisioned_counter=0";
 
   it('keeps existing tags UID-only and enforces the provisioning tuple', async () => {
     expect((await installerPool.query('SELECT DISTINCT card_kind,sun_key_version,sun_provisioned_at FROM taptime_server.nfc_tags')).rows)
@@ -4319,7 +4319,7 @@ describe('SUN counter storage', () => {
     try {
       await client.query('BEGIN');
       await client.query(`UPDATE taptime_server.nfc_tags SET card_kind='sun',sun_key_version=1,
-        sun_provisioned_at='2026-07-01',payload_value='nfc:uid:v1:04DE5F1EACC040' WHERE id=$1`, [ids.tagA]);
+        sun_provisioned_at='2026-07-01',sun_provisioned_counter=0,payload_value='nfc:uid:v1:04DE5F1EACC040' WHERE id=$1`, [ids.tagA]);
       await client.query(`INSERT INTO ${table} (organization_id,nfc_tag_id,counter,work_event_id,accepted_at)
         VALUES ($1,$2,10,$3,'2026-07-13T08:05:00Z'), ($1,$2,20,$4,'2026-07-13T16:00:00Z')`,
         [ids.organizationA, ids.tagA, ids.eventA, ids.eventA2]);
@@ -4353,8 +4353,8 @@ describe('SUN counter storage', () => {
   it.each(roles)('%s reads only its tenant and can append only for its own matching SUN event', async role => {
     await installerPool.query(markSun);
     const otherTag = (await installerPool.query(`INSERT INTO taptime_server.nfc_tags
-      (id,organization_id,payload_value,display_name,card_kind,sun_key_version,sun_provisioned_at)
-      VALUES(gen_random_uuid(),$1,'other-synthetic','Other','sun',1,now()) RETURNING id`,[ids.organizationA])).rows[0].id;
+      (id,organization_id,payload_value,display_name,card_kind,sun_key_version,sun_provisioned_at,sun_provisioned_counter)
+      VALUES(gen_random_uuid(),$1,'other-synthetic','Other','sun',1,now(),0) RETURNING id`,[ids.organizationA])).rows[0].id;
     await installerPool.query(insert,[ids.organizationB,ids.tagB,1,ids.eventB]);
     const client = await installerPool.connect();
     try {
@@ -4372,7 +4372,7 @@ describe('SUN counter storage', () => {
       await client.query(insert,[ids.organizationA,ids.tagA,2,ids.eventA]);
       expect((await client.query('SELECT counter FROM '+table)).rows).toEqual([{counter:2}]);
     } finally { await client.query('ROLLBACK'); client.release(); }
-    await installerPool.query("UPDATE taptime_server.nfc_tags SET card_kind='uid',sun_key_version=null,sun_provisioned_at=null");
+    await installerPool.query("UPDATE taptime_server.nfc_tags SET card_kind='uid',sun_key_version=null,sun_provisioned_at=null,sun_provisioned_counter=null");
     await expect(withRequestTransaction(lifecyclePool, B3_LIFECYCLE_ROLE, employeeAContext,
       async client => client.query(insert,[ids.organizationA,ids.tagA,3,ids.eventA]))).rejects.toMatchObject({code:'42501'});
   });
@@ -4392,7 +4392,7 @@ it('orders concurrent SUN counters across actors and uses strict offline capture
   vi.stubEnv('TAPTIME_SUN_V1_MASTER_SECRET','00'.repeat(32));
   try {
     await installerPool.query(`UPDATE taptime_server.nfc_tags SET card_kind='sun',sun_key_version=1,
-      sun_provisioned_at=now(),payload_value='nfc:uid:v1:04DE5F1EACC040' WHERE id=$1`,[ids.tagA]);
+      sun_provisioned_at=now(),sun_provisioned_counter=0,payload_value='nfc:uid:v1:04DE5F1EACC040' WHERE id=$1`,[ids.tagA]);
     await second.query('BEGIN');
     await second.query('SET LOCAL ROLE taptime_offline_event_ingestor');
     await second.query("SELECT set_config('app.organization_id',$1,true),set_config('app.user_id',$2,true)",
@@ -4416,4 +4416,67 @@ it('orders concurrent SUN counters across actors and uses strict offline capture
       {...event,occurredAt:'2026-07-13T07:59:59.999Z'},lower,true))).toBeNull();
     expect(await actor(ids.employeeA, client => sunCaptureReview(client,event,lower,false))).toBe('sun_counter_reused');
   } finally { await second.query('ROLLBACK'); second.release(); vi.unstubAllEnvs(); }
+});
+
+describe('SUN provisioning transaction', () => {
+  const uid = '04DE5F1EACC040';
+  const context = adminACapabilityContext('80000000-0000-4000-8000-000000000080');
+  const complete = (client: PoolClient, id: string = ids.tagA, serial = uid, counter = 1) =>
+    client.query<{ ok: boolean }>('SELECT taptime_server.complete_sun_setup_v1($1,$2,$3) AS ok', [id, serial, counter]);
+  beforeEach(async () => {
+    await installerPool.query("UPDATE taptime_server.nfc_tags SET payload_value='nfc:uid:v1:'||$1 WHERE id=$2", [uid, ids.tagA]);
+  });
+
+  it('refuses another tenant, another UID and another membership; only the setup role has EXECUTE', async () => {
+    const grants = await installerPool.query<{rolname:string; allowed:boolean}>(`SELECT rolname,
+      has_function_privilege(oid,'taptime_server.complete_sun_setup_v1(uuid,text,integer)','EXECUTE') AS allowed
+      FROM pg_roles WHERE rolname LIKE 'taptime_%' AND NOT rolsuper AND NOT rolcanlogin`);
+    expect(grants.rows.filter(row => row.allowed).map(row => row.rolname).sort()).toEqual(
+      ['taptime_admin_setup','taptime_admin_setup_data_function_owner']);
+    const wrongIdentity = { ...context, userId: ids.employeeA };
+    await expect(withCapabilityTransaction('taptime_admin_setup', wrongIdentity, client => complete(client)))
+      .rejects.toMatchObject({code:'42501'});
+    expect((await withCapabilityTransaction('taptime_admin_setup', context, client => complete(client, ids.tagB))).rows[0]?.ok).toBe(false);
+    expect((await withCapabilityTransaction('taptime_admin_setup', context, client => complete(client, ids.tagA, '04DE5F1EACC041'))).rows[0]?.ok).toBe(false);
+    await expect(withCapabilityTransaction('taptime_admin_setup_data_function_owner', context, client => complete(client)))
+      .rejects.toMatchObject({code:'42501'});
+    expect((await installerPool.query("SELECT FROM taptime_server.nfc_tags WHERE card_kind='sun'")).rowCount).toBe(0);
+  });
+
+  it('records only the actor, card and time, and never overwrites a booked counter', async () => {
+    const finish = (count: number) => withCapabilityTransaction('taptime_admin_setup', context,
+      client => complete(client, ids.tagA, uid, count));
+    await expect(finish(-1)).rejects.toMatchObject({code:'23514'});
+    await expect(finish(0x1000000)).rejects.toMatchObject({code:'23514'});
+    expect((await finish(10)).rows[0]?.ok).toBe(true);
+    expect((await finish(20)).rows[0]?.ok).toBe(false);
+    const audit = await installerPool.query(`SELECT a.actor_user_id, a.entity_id, a.payload,
+      a.occurred_at=t.sun_provisioned_at AS same_time, t.sun_provisioned_counter
+      FROM taptime_server.audit_events a JOIN taptime_server.nfc_tags t ON t.id=a.entity_id
+      WHERE a.event_type='NfcTagSunProvisioned'`);
+    expect(audit.rows).toEqual([{actor_user_id:ids.adminA, entity_id:ids.tagA, payload:{},same_time:true,sun_provisioned_counter:10}]);
+  });
+
+  it.each([1, 2])('waits for provisioning and rejects sample one at floor %i including offline capture', async floor => {
+    const { sunCaptureReview } = await import('../src/sunCapture.js');
+    const event = { organizationId:ids.organizationA,nfcTagId:ids.tagA,id:ids.eventA,occurredAt:'2026-07-13T08:00:00Z' };
+    vi.stubEnv('TAPTIME_SUN_V1_META_KEY','00'.repeat(16));
+    vi.stubEnv('TAPTIME_SUN_V1_MASTER_SECRET','00'.repeat(32));
+    const writer = await installerPool.connect();
+    try {
+      await writer.query('BEGIN');
+      await setCapabilityContext(writer,'taptime_admin_setup',context);
+      expect((await complete(writer,ids.tagA,uid,floor)).rows[0]?.ok).toBe(true);
+      const pid = (await writer.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      const reading = withRequestTransaction(lifecyclePool, B3_LIFECYCLE_ROLE, employeeAContext,
+        client => sunCaptureReview(client,event,syntheticCounterOne,true));
+      try {
+        await expect.poll(async () => (await installerPool.query(`SELECT EXISTS(SELECT FROM pg_locks waiter
+          JOIN pg_locks holder USING (locktype,database,classid,objid,objsubid)
+          WHERE holder.pid=$1 AND holder.granted AND NOT waiter.granted AND waiter.locktype='advisory') AS waiting`,[pid])).rows[0].waiting,
+          {timeout:3000}).toBe(true);
+      } finally { await writer.query('COMMIT'); await reading; }
+      expect(await reading).toBe('sun_counter_stale');
+    } finally { await writer.query('ROLLBACK'); writer.release(); vi.unstubAllEnvs(); }
+  });
 });

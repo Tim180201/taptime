@@ -8,9 +8,12 @@ export async function sunCaptureReview(client: PoolClient, event: {
   organizationId: string; id: string; nfcTagId: string; occurredAt: string;
 }, proof: unknown, allowHistoricalCounter: boolean) {
   const args = [event.organizationId, event.nfcTagId];
+  // READ COMMITTED gives the next statement a fresh snapshot after a competing
+  // transaction has released the advisory lock.
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('sun:' || $1::text, 0))", [event.nfcTagId]);
   const { rows: [card] } = await client.query<{
-    card_kind: 'uid' | 'sun'; sun_key_version: number | null; payload_value: string;
-  }>(`SELECT card_kind, sun_key_version, payload_value FROM taptime_server.nfc_tags
+    card_kind: 'uid' | 'sun'; sun_key_version: number | null; sun_provisioned_counter: number | null; payload_value: string;
+  }>(`SELECT card_kind, sun_key_version, sun_provisioned_counter, payload_value FROM taptime_server.nfc_tags
       WHERE organization_id = $1 AND id = $2`, args);
   if (!card) throw new Error('Missing capture card');
   if (card.card_kind === 'uid' && proof === undefined) return null;
@@ -20,9 +23,7 @@ export async function sunCaptureReview(client: PoolClient, event: {
 
   if (card.card_kind === 'uid') return null;
 
-  // READ COMMITTED gives the next statement a fresh snapshot after a competing
-  // transaction has released the advisory lock.
-  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('sun:' || $1::text, 0))", [event.nfcTagId]);
+  if (verified.counter <= card.sun_provisioned_counter!) return 'sun_counter_stale' as const;
   const higherCounters = await client.query<{ too_late: boolean | null }>(
     `SELECT bool_or(NOT $4::boolean OR $5::timestamptz >= accepted_at) AS too_late
      FROM taptime_server.sun_accepted_counters

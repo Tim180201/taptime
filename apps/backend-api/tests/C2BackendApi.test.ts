@@ -12,8 +12,9 @@ import {
 } from '@taptime/backend-lifecycle';
 import { TenantReadSessionCoordinator } from '@taptime/backend-read-model';
 import { Pool } from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { B3_SCHEMA, loadMigrations, migrate } from '@taptime/backend-schema';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SetupTestCard, config as fixtureKeys, uid as fixtureUid } from '../../backend-schema/tests/support/SetupTestCard.js';
+import { setupSunCard, B3_SCHEMA, loadMigrations, migrate } from '@taptime/backend-schema';
 import {
   CustomerId,
   NfcAssignmentId,
@@ -1914,3 +1915,39 @@ function throwingScanResolver(secret: string): ScanContextResolver {
 function throwingLifecycleIngestor(secret: string): LifecycleIngestor {
   return { ingest: async () => { throw new Error(secret); } };
 }
+
+it('accepts a new synthetic SUN tap through canonical HTTP ingestion and sends its provisioning sample to review', async () => {
+  const card = new SetupTestCard();
+  const setup = setupSunCard(fixtureUid, fixtureKeys);
+  let step = setup.next();
+  while (!step.done) step = setup.next(step.value.map(command => card.transceive(command)));
+  const sample = card.lastProof;
+  const client = await installerPool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("UPDATE taptime_server.nfc_tags SET payload_value='nfc:uid:v1:'||$2 WHERE id=$1", [ids.tagA,fixtureUid]);
+    await client.query(`SELECT set_config('app.user_id',$1,true),set_config('app.organization_id',$2,true),
+      set_config('app.membership_id',$3,true),set_config('app.membership_role','administrator',true),
+      set_config('app.correlation_id',$4,true)`,[ids.userA2,ids.organizationA,ids.membershipA2,uuid('5',80)]);
+    await client.query('SET LOCAL ROLE taptime_admin_setup');
+    expect((await client.query('SELECT taptime_server.complete_sun_setup_v1($1,$2,$3) AS ok',
+      [ids.tagA,fixtureUid,step.value])).rows[0].ok).toBe(true);
+    await client.query('COMMIT');
+  } finally { await client.query('ROLLBACK'); client.release(); }
+  card.transceive(Buffer.from('00a4040c07d276000085010100','hex'));
+  card.transceive(Buffer.from('90ad0000070200000020000000','hex'));
+  for (const [name,value] of Object.entries(fixtureKeys)) vi.stubEnv(name,value);
+  try {
+    const employee = await token(ids.subjectA);
+    const fresh = await postProduct('/v2/lifecycle-events', employee, {
+      ...lifecycleBody({event:801,receipt:801}),sunProof:card.lastProof,
+    });
+    expect(JSON.parse(fresh.text)).toMatchObject({decision:{status:'time_entry_started'}});
+    const old = await postProduct('/v2/lifecycle-events', employee, {
+      ...lifecycleBody({event:802,receipt:802}),sunProof:sample,
+    });
+    expect(JSON.parse(old.text)).toMatchObject({decision:{status:'escalation_required'}});
+    const stored = await installerPool.query('SELECT reason FROM taptime_server.canonical_decisions WHERE work_event_id=$1',[uuid('5',802)]);
+    expect(stored.rows[0]?.reason).toBe('sun_counter_stale');
+  } finally { vi.unstubAllEnvs(); }
+});

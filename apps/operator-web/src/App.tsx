@@ -500,6 +500,8 @@ function Business({ runtime }: { runtime: OperatorRuntime }) {
               <dl>
                 <dt>Version</dt>
                 <dd>{health.version ?? "Nicht verfügbar"}</dd>
+                <dt>SUN-Schlüssel</dt>
+                <dd>{health.sun_keys_configured ? "vorhanden" : "fehlen"}</dd>
                 <dt>Datenbankgröße</dt>
                 <dd>
                   {new Intl.NumberFormat("de-DE", {
