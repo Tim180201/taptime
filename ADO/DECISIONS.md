@@ -2534,3 +2534,15 @@ dort und nur, wenn er etwas bewirkt. Umsetzung in T-172, vor T-073c, damit T-073
 Bestätigung aufbauen.
 **Warum:** Praxistest des PO am 11.12.: viele hektische Wechsel beim Scannen, vor allem ohne Netz, und der Knopf
 „Unveränderte Daten erneut senden“ wirkte nicht. One Tap. One Decision.
+
+## D-204 · Erstes Einrichten der NTAG-424-Karten: Grenze offen benennen · 13.12.2026 · Tim (PO), Claude (TL)
+Berichtigt D-201 und ADR-0026 Abschnitt 3. Neue Karten haben ab Werk öffentlich bekannte Schlüssel. Wer das erste
+Einrichten mitschneidet, kann die neuen Schlüssel dieser Karte und den META-Schlüssel der Fassung berechnen; das
+Hauptgeheimnis bleibt auf dem Server. Das gilt für jedes Einrichten über Funk und lässt sich nicht
+wegprogrammieren. Entscheidung (Weg 3): (1) Bis nach dem Pilot richten Administratoren Karten mit der Taptura-App
+ein (T-073b). (2) Der Kunde wird offen informiert: in der Einführung für den Pilot, mit einem kurzen Hinweis beim
+ersten Einrichten in der App und einer Erklärung zum Nachlesen. (3) Später liefert Taptura auf Wunsch fertig
+eingerichtete Karten (T-175); dann sieht kein Kundengerät Schlüssel. Die Wahl trifft der Kunde.
+**Warum:** Vorabreview des Zweitprüfers vor T-073b (P0 gegen die Zusage „kein Schlüssel verlässt den Server“).
+Praktisch gering: Wer einrichtet, ist Administrator und kann Zeiten ohnehin anlegen und ändern; Mitarbeiter richten
+nie ein; mit dem META-Schlüssel lässt sich nichts fälschen. Der Fehler lag in ADR-0026 (TL).

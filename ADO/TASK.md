@@ -12,9 +12,11 @@ unumkehrbar gesetzt · **Zeitbox:** zwei Sitzungen. Vorher ADR-0026 ganz lesen, 
 (NTAG 424 DNA) die Abschnitte zu AuthenticateEV2First, Sitzungsschlüsseln, Secure Messaging, ChangeKey,
 ChangeFileSettings, WriteData, ReadData, GetKeyVersion, GetVersion und SDM, und NXP AN12196 Rev. 2.0.
 
-**Ziel:** Der Server kann eine neue NTAG-424-DNA-Karte so einrichten, wie ADR-0026 es beschreibt, ohne dass ein
-Schlüssel den Server verlässt. Die App wird in Teil 2 nur Befehle (APDUs) an die Karte weiterreichen und die
-Antworten zurückschicken. Nach dem Deploy von Teil 1 ändert sich für Produktion nichts, weil noch keine App die
+**Ziel:** Der Server kann eine neue NTAG-424-DNA-Karte so einrichten, wie ADR-0026 es beschreibt. Er erzeugt jeden
+Befehl selbst; kein Schlüssel und kein Hauptgeheimnis wird im Klartext übertragen. Für das erste Einrichten mit dem
+öffentlichen Werkschlüssel gilt die Grenze aus D-204 (Vorabreview vom 13.12., `.t073b1-review/Vorabreview.md`); sie wird
+nicht wegprogrammiert, sondern dokumentiert. Die App wird in Teil 2 nur Befehle (APDUs) an die Karte weiterreichen und
+die Antworten zurückschicken. Nach dem Deploy von Teil 1 ändert sich für Produktion nichts, weil noch keine App die
 Schnittstelle nutzt.
 
 ### Umfang

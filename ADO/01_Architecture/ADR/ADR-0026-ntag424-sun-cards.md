@@ -4,7 +4,8 @@
 **Entschieden von:** Tim (PO) auf Vorschlag des Technical Lead · **Grundlage:** `D-200`, `D-201`, `D-037`,
 `D-088`, `D-119`, `D-189`, `D-190`
 **Löst ab:** `D-111` (Zeitpunkt) · **Ergänzt:** `D-119` (Kartenformat)
-**Umsetzung:** `T-073a` (Server-Prüfung), `T-073b` (Einrichten), `T-073c` (Erfassen, iPhone)
+**Umsetzung:** `T-073a` (Server-Prüfung), `T-073b` (Einrichten), `T-073c` (Erfassen, iPhone) · **Nachtrag:** `D-204`
+(13.12.2026, erstes Einrichten)
 
 ## Ziel
 
@@ -56,8 +57,9 @@ iPhone geprüft (Mitteilung, Universal Link).
 
 Die App ist Durchreiche: Der Server erzeugt jeden Befehl an die Karte (Authentisierung mit dem Werkschlüssel,
 Schlüssel setzen, Datensätze schreiben, SUN einschalten, Schreiben sperren, Probelesen mit Prüfung), die App
-reicht Befehle und Antworten durch. Kein Schlüssel verlässt den Server. Ein abgebrochener Ablauf wird beim nächsten
-Versuch fortgesetzt. Ohne Netz kein Einrichten.
+reicht Befehle und Antworten durch. Kein Schlüssel und kein Hauptgeheimnis wird im Klartext übertragen. Ein
+abgebrochener Ablauf wird beim nächsten Versuch fortgesetzt. Ohne Netz kein Einrichten. Grenze beim ersten Einrichten:
+siehe „Grenzen“ und D-204.
 
 ### 4. Erfassen und Prüfen
 
@@ -81,6 +83,14 @@ Versuch fortgesetzt. Ohne Netz kein Einrichten.
 - SUN beweist, dass die Karte gelesen wurde, nicht wann. Wer die Karte in der Hand hat, kann Adressen sammeln und
   später nutzen, bis eine echte Berührung sie überholt. Das Kopieren der Seriennummer allein genügt nicht mehr.
 - Ohne installierte App öffnet die Adresse den Browser; `taptura.de/tag` erklärt den Weg zur App.
+- **Erstes Einrichten (D-204):** Eine neue Karte hat ab Werk öffentlich bekannte Schlüssel. Wer den Austausch beim
+  ersten Einrichten mitschneidet (das einrichtende Gerät oder ein Lesegerät wenige Zentimeter neben der Karte in
+  diesen Sekunden), kann daraus die neuen Schlüssel dieser Karte und den META-Schlüssel der Fassung berechnen. Das
+  ist bei jedem Einrichten über Funk so und lässt sich nicht wegprogrammieren (NT4H2421Gx 9.1.5, 10.6.1). Folge: Mit
+  den Schlüsseln einer Karte lassen sich Nachweise dieser Karte fälschen; mit dem META-Schlüssel nur Seriennummer und
+  Zähler lesen, nichts fälschen. Das Hauptgeheimnis auf dem Server bleibt unberührt. Deshalb richten nur
+  Administratoren mit der Taptura-App ein; der Kunde wird darüber offen informiert. Fertig eingerichtete Karten von
+  Taptura (T-175) beseitigen die Grenze später.
 
 ## Quellen
 

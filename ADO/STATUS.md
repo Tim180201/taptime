@@ -69,7 +69,8 @@ Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen 
 - **Karten:** NTAG 424 DNA funktioniert als normale Karte am Android und am iPhone in der geöffneten App (PO, 10.12.).
   Android 15 fragt bei Karten nur mit Adresse „Taptura oder Chrome“; bis T-073c einmal „Taptura“ und „Immer“ wählen. Am
   iPhone bleibt ein Handgriff nötig (Apple); Lösung in D-202. Die Karten sind beim PO; das Format schreibt erst unsere
-  App beim Einrichten (T-073b), also nach dem Gerätetest des Formats einrichten.
+  App beim Einrichten (T-073b), also nach dem Gerätetest des Formats einrichten. Grenze beim ersten Einrichten und
+  Information des Kunden: D-204.
 - **Inventur (D-181):** Offen ist `acceptance.yml` (60 Testnamen, drei Texte; der TL legt sie erneut vor), dazu der
   Rechte-Hinweis nach dem Gewerbe. Die Löschliste ist ausgeführt (07.12., Sicherung in `~/taptime-archiv/`).
 - **Website (D-186 bis D-188, D-191):** Pflichtseiten öffentlich seit 09.12. Preise netto zzgl. 19 % USt. (D-198).
