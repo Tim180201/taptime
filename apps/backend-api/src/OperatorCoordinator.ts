@@ -6,6 +6,7 @@ import type { AccessTokenVerifier } from '@taptime/backend-identity';
 import { accountInvitationEmailHash, normalizeInvitationEmail, type AccountInvitationContext, type SupabaseAccountInviter } from '@taptime/backend-administration';
 
 export type OperatorAction = 'session' | 'overview' | 'create' | 'status' | 'audit' | 'health' | 'package' | 'work_mode' | 'branding' | 'administrator_resend';
+export const OPERATOR_SUN_HEALTH_ACCEPT = 'application/vnd.taptime.operator.v8+json';
 export const OPERATOR_ADMIN_SIGN_IN_ACCEPT = 'application/vnd.taptime.operator.v7+json';
 export const OPERATOR_USAGE_ACCEPT = 'application/vnd.taptime.operator.v6+json';
 export const OPERATOR_BRANDING_ACCEPT = 'application/vnd.taptime.operator.v5+json';

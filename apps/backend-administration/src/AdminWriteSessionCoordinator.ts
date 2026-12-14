@@ -928,6 +928,30 @@ export class AdminWriteSessionCoordinator {
     );
   }
 
+  async sunSetupRound<Reply extends {status: string}>(command: {
+    accessToken: string; expectedMembershipId: MembershipId; nfcTagId: string; uid: string;
+    deadlineEpochMilliseconds: number;
+    takeBudget: (membershipId: string) => { allowed: boolean; retryAfterSeconds: number };
+    advance: (organizationId: string, membershipId: string) => {reply: Reply} | {counter: number};
+  }) {
+    type Result = Reply | {status: 'succeeded' | 'forbidden'}
+      | {status: 'rate_limited'; retryAfterSeconds: number};
+    return this.runWithAuthority<Result>(command.accessToken, command.expectedMembershipId, null,
+      {deadlineEpochMilliseconds: command.deadlineEpochMilliseconds}, async (client, actor, assertActive) => {
+        const budget = command.takeBudget(actor.membership_id);
+        if (!budget.allowed) return {disposition: 'rollback', value: {status: 'rate_limited', retryAfterSeconds: budget.retryAfterSeconds}};
+        const args = [command.nfcTagId, command.uid];
+        const tag = await client.query<{allowed: boolean}>('SELECT taptime_server.lock_sun_setup_tag_v1($1,$2) AS allowed', args);
+        if (!tag.rows[0]?.allowed) return {disposition: 'rollback', value: {status: 'forbidden'}};
+        assertActive();
+        const result = command.advance(actor.organization_id, actor.membership_id);
+        if ('reply' in result) return {disposition: 'commit', value: result.reply};
+        const saved = await client.query<{ok: boolean}>('SELECT taptime_server.complete_sun_setup_v1($1,$2,$3) AS ok',
+          [...args, result.counter]);
+        return {disposition: 'commit', value: {status: saved.rows[0]?.ok ? 'succeeded' : 'forbidden'}};
+      });
+  }
+
   async inspectTag(command:InspectTagRequest & {readonly accessToken:string}):Promise<InspectTagResult> {
     const {accessToken,...request}=command;
     if(!isInspectTagRequest(request))return {status:'invalid_request'};

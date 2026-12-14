@@ -49,9 +49,12 @@ export function decryptPiccData(metaKey: Buffer, encrypted: Buffer): Buffer {
   return Buffer.concat([cipher.update(encrypted), cipher.final()]);
 }
 
-export function deriveFileKey(master: Buffer, version: number, uid: Buffer): Buffer {
-  return crypto.createHmac('sha256', master).update(`taptura/ntag424/v${version}/key1`)
-    .update(uid).digest().subarray(0, 16);
+export function deriveFileKey(master: Buffer, version: number, organizationId: string, uid: Buffer, keyNumber: 0 | 1 | 3 | 4 = 1): Buffer {
+  if (organizationId.length !== 36 || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(organizationId)) {
+    throw new Error('Invalid organization ID');
+  }
+  return crypto.createHmac('sha256', master).update(`taptura/ntag424/v${version}/key${keyNumber}`)
+    .update(Buffer.from(organizationId.replaceAll('-', ''), 'hex')).update(uid).digest().subarray(0, 16);
 }
 
 export function sessionMacKey(fileKey: Buffer, uid: Buffer, counter: Buffer): Buffer {
@@ -69,21 +72,31 @@ function cardHex(value: unknown, length: number): value is string {
   return typeof value === 'string' && value.length === length && !/[^0-9A-F]/.test(value);
 }
 
-export function verifySunProof(proof: unknown, cardVersion: number,
-  env: NodeJS.ProcessEnv = process.env): Verification {
+export function sunKeys(env: NodeJS.ProcessEnv = process.env) {
   const meta = env.TAPTIME_SUN_V1_META_KEY;
   const master = env.TAPTIME_SUN_V1_MASTER_SECRET;
-  if (proof === undefined || !meta || !master || !/^[0-9a-f]{32}$/i.test(meta)
-    || !/^[0-9a-f]{64}$/i.test(master)) return { reason: 'sun_proof_missing' };
+  if (!meta || meta.length !== 32 || !master || master.length !== 64
+    || /[^0-9a-f]/i.test(meta) || /[^0-9a-f]/i.test(master)) return null;
+  return { meta: Buffer.from(meta, 'hex'), master: Buffer.from(master, 'hex') };
+}
+
+export function sunKeysConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
+  return sunKeys(env) !== null;
+}
+
+export function verifySunProof(proof: unknown, cardVersion: number, organizationId: string,
+  env: NodeJS.ProcessEnv = process.env): Verification {
+  const keys = sunKeys(env);
+  if (proof === undefined || !keys) return { reason: 'sun_proof_missing' };
   const invalid = { reason: 'sun_proof_invalid' } as const;
   if (cardVersion !== 1 || typeof proof !== 'object' || proof === null
     || !('k' in proof) || proof.k !== cardVersion || !('e' in proof) || !cardHex(proof.e, 32)
     || !('c' in proof) || !cardHex(proof.c, 16) || Object.keys(proof).length !== 3) return invalid;
-  const data = decryptPiccData(Buffer.from(meta, 'hex'), Buffer.from(proof.e, 'hex'));
+  const data = decryptPiccData(keys.meta, Buffer.from(proof.e, 'hex'));
   if (data[0] !== 0xC7) return invalid;
   const uid = data.subarray(1, 8);
   const counter = data.subarray(8, 11);
-  const fileKey = deriveFileKey(Buffer.from(master, 'hex'), cardVersion, uid);
+  const fileKey = deriveFileKey(keys.master, cardVersion, organizationId, uid);
   const mac = truncatedMac(sessionMacKey(fileKey, uid, counter), Buffer.alloc(0));
   if (!crypto.timingSafeEqual(mac, Buffer.from(proof.c, 'hex'))) return invalid;
   return { uid: uid.toString('hex').toUpperCase(), counter: counter.readUIntLE(0, 3) };

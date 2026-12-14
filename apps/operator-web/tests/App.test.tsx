@@ -119,6 +119,7 @@ beforeEach(() => {
     }),
     health: () => ({
       status: "succeeded",
+      sun_keys_configured: false,
       database_bytes: 1048576,
       last_archived_at: "2026-09-23T09:00:00Z",
       last_base_at: null,
@@ -130,6 +131,7 @@ beforeEach(() => {
     sessionStorage,
     async (input, init) => {
       const path = String(input).replace("/v1/operator/", "");
+      if (path === 'health' && new Headers(init?.headers).get('accept') !== 'application/vnd.taptime.operator.v8+json') throw new Error('Missing SUN health projection');
       if (path === 'overview' && new Headers(init?.headers).get('accept') !== 'application/vnd.taptime.operator.v7+json') {
         const {first_administrator_signed_in, ...legacy} = organization;
         return response({...overview,organizations:[legacy]});
@@ -225,6 +227,7 @@ it("loads truthful totals, Berlin time, paginated audit and health including mis
   await screen.findByText("Keine weiteren Ereignisse.");
   fireEvent.click(screen.getByRole("link", { name: "Betriebszustand" }));
   await screen.findByText("abcdef0");
+  expect(screen.getByText("fehlen")).toBeVisible();
   expect(screen.getByText("Noch kein Nachweis")).toBeVisible();
 });
 it("confirms creation honestly and keeps one commandId across retry after lost reply", async () => {
@@ -330,6 +333,7 @@ it("clears privileged content on forbidden or expired responses and drops pendin
   await act(async () =>
     resolve({
       status: "succeeded",
+      sun_keys_configured: false,
       database_bytes: 1,
       last_archived_at: null,
       last_base_at: null,
@@ -574,4 +578,13 @@ it('T173 closes a revoked operator session on a forbidden resend',async()=>{
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Versand bestätigen'}));
   expect(await screen.findByText('Die Sitzung ist beendet. Bitte melden Sie sich erneut an.')).toBeVisible();
   expect(auth.signOut).toHaveBeenCalled();
+});
+
+it('displays configured SUN keys in operator health', async () => {
+  await ready();
+  replies.health = () => ({status:'succeeded',database_bytes:42,last_archived_at:null,last_base_at:null,
+    version:null,sun_keys_configured:true});
+  fireEvent.click(screen.getByRole('link',{name:'Betriebszustand'}));
+  expect(await screen.findByText('vorhanden')).toBeVisible();
+  expect(screen.getByText('SUN-Schlüssel')).toBeVisible();
 });

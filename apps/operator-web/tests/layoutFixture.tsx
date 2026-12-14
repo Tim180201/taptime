@@ -33,7 +33,7 @@ const runtime = new OperatorRuntime(auth, sessionStorage, async (input,init) => 
     overview: { status: 'succeeded', organizations: variant === 'empty' ? [] : [organization, { ...organization, organization_id: '30000000-0000-4000-8000-000000000002', name: 'Beispiel Hausmeisterdienst', first_administrator_signed_in: true, status: 'paused', active_now: 0, last_tap: null }],
       totals: { organizations: 2, administrators: 2, location_managers: 2, employees: 16, active_now: 4, taps_today: 27 } },
     audit: { status: 'succeeded', events: variant === 'audit-empty' ? [] : [{ id: '51', organization_id: organization.organization_id, action: 'organization_paused', reason: 'Auf Wunsch des Betriebs', created_at: '2026-09-23T09:00:00Z', actor: 'operator',branding_change:null,package_size_before:null,package_size_after:10 }], next_before: '51' },
-    health: { status: 'succeeded', database_bytes: 1048576, last_archived_at: variant === 'health-missing' ? null : '2026-09-23T09:00:00Z', last_base_at: null, version: variant === 'health-missing' ? null : 'example' },
+    health: { status: 'succeeded', sun_keys_configured: variant !== 'health-missing', database_bytes: 1048576, last_archived_at: variant === 'health-missing' ? null : '2026-09-23T09:00:00Z', last_base_at: null, version: variant === 'health-missing' ? null : 'example' },
   };
   if (!(path in replies)) throw new Error('Unexpected test request');
   return Response.json(replies[path]);

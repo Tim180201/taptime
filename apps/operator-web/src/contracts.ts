@@ -1,5 +1,6 @@
 import { isMonthlyUsage, type MonthlyUsage } from '@taptime/core';
 import { OperatorError } from "./OperatorError";
+export const OPERATOR_SUN_HEALTH_ACCEPT = 'application/vnd.taptime.operator.v8+json';
 export const OPERATOR_ADMIN_SIGN_IN_ACCEPT = 'application/vnd.taptime.operator.v7+json';
 export const OPERATOR_USAGE_ACCEPT = 'application/vnd.taptime.operator.v6+json';
 export const OPERATOR_BRANDING_ACCEPT = 'application/vnd.taptime.operator.v5+json';
@@ -61,6 +62,7 @@ export interface Audit {
   next_before: string | null;
 }
 export interface Health {
+  sun_keys_configured: boolean;
   database_bytes: number;
   last_archived_at: string | null;
   last_base_at: string | null;
@@ -178,6 +180,7 @@ export function auditResult(v: Record<string, unknown>): Audit {
 export function healthResult(v: Record<string, unknown>): Health {
   fields(v, [
     "status",
+    "sun_keys_configured",
     "database_bytes",
     "last_archived_at",
     "last_base_at",
@@ -185,6 +188,7 @@ export function healthResult(v: Record<string, unknown>): Health {
   ]);
   if (
     v.status !== "succeeded" ||
+    typeof v.sun_keys_configured !== "boolean" ||
     !count(v.database_bytes) ||
     !["last_archived_at", "last_base_at", "version"].every((k) =>
       nullableText(v[k]),

@@ -251,3 +251,29 @@ it('T148a lets only an active operator change the work mode switch with a reason
   expect((await pool.query('SELECT action,reason FROM taptime_server.platform_audit_events WHERE command_id=$1',[command.commandId])).rows)
     .toEqual([{action:'work_mode_enabled',reason:command.reason}]);
 });
+
+it('projects only a validity flag for SUN keys in the negotiated operator health response', async () => {
+  const execute = vi.fn().mockResolvedValue({status:'succeeded',database_bytes:42});
+  const server = createBackendHttpServer({ operator:{execute} } as unknown as BackendApiDependencies);
+  await listen(server);
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing test address');
+  const health = async (version: number) => {
+    const reply = await fetch(`http://127.0.0.1:${address.port}/v1/operator/health`,{method:'POST',
+      headers:{'x-forwarded-host':'betreiber.tb-infra.de',authorization:'Bearer a.b.c',
+        accept:`application/vnd.taptime.operator.v${version}+json`, 'content-type':'application/json'},body:'{}'});
+    return reply.json();
+  };
+  try {
+    vi.stubEnv('TAPTIME_SUN_V1_MASTER_SECRET','ce'.repeat(32));
+    for (const meta of [undefined, 'ab'.repeat(15), 'zz'.repeat(16), 'ab'.repeat(16)]) {
+      vi.stubEnv('TAPTIME_SUN_V1_META_KEY',meta);
+      expect(await health(8)).toEqual({status:'succeeded',database_bytes:42,sun_keys_configured:meta === 'ab'.repeat(16)});
+    }
+    vi.stubEnv('TAPTIME_SUN_V1_MASTER_SECRET','bad');
+    expect(await health(8)).toEqual({status:'succeeded',database_bytes:42,sun_keys_configured:false});
+    expect(await health(5)).toEqual({status:'succeeded',database_bytes:42});
+    execute.mockResolvedValue({status:'forbidden'});
+    expect(await health(8)).toEqual({error:{code:'forbidden'}});
+  } finally { vi.unstubAllEnvs(); await closeServer(server); }
+});
