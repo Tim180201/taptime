@@ -5,6 +5,7 @@ export type NfcScanCaptureResult =
   | {
       readonly status: 'captured';
       readonly payload: NfcPayload;
+      readonly sunProof?: import('../domain/CanonicalNfcUidPayload').SunProof;
       /** Native discovery time when supplied by a physical adapter. */
       readonly capturedAt?: Timestamp;
     }

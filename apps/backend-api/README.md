@@ -7,6 +7,9 @@ synchronization boundary:
 ```text
 GET  /v1/session
 POST /v1/scan-context/resolve
+POST /v2/scan-context/resolve
+POST /v3/scan-context/resolve
+  { organizationId, sunProof: { k, e, c } }
 POST /v1/lifecycle-events
 POST /v1/lifecycle-events/deferred
 POST /v1/offline-capture-leases
@@ -42,6 +45,21 @@ POST /v1/employee-enrollment/redeem
 
 Authorization: Bearer <Supabase access token>
 ```
+
+Scan context v3 accepts a positive integer version and uppercase hex strings of 32 and 16
+characters. Inside the authenticated read session it decrypts the card ID and returns the same
+assignment, tag and subject as v2, scoped to the current organization. Missing or inaccessible
+assignments return 404 (not_found). Identical IDs resolve only to the caller's own assignment.
+Malformed input returns 400 (invalid_request), unknown versions 400 (sun_version_unknown)
+and missing server keys 503 (sun_not_configured). Only capture verifies the signature and
+consumes the counter. Never log the link, ID or proof.
+
+A connected mobile client posts a new NFC receipt with v3 lease provenance and sunProof
+to /v2/lifecycle-events. This additional exact request shape uses the queue's response
+(including sequence and archive status) and disallows historical counters. The canonical
+v2 request remains supported. Offline delivery and retries post the same queued bytes to
+/v6/lifecycle-events/offline. The v1 restore envelope includes the original proof inside
+evidence and binds it to the digest. The client never resubmits a tap as a new event.
 
 Administration JSON is exact and bounded. Its UUID inputs must already be canonical lowercase text.
 The expected Membership in the body is only a narrowing value: the server derives and locks the

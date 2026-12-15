@@ -42,6 +42,8 @@ before(async()=>{
   await build({ root: resolve('apps/landing-web'), envDir: false, logLevel: 'warn', base: '/releases/abcdef0/', build: { outDir: join(root, 'built'), emptyOutDir: true } });
   for (const path of ['app.html', 'impressum.html', 'datenschutz.html', 'app-assets', 'tag-assets', 'favicon.svg', 'favicon.ico', 'apple-touch-icon.png', 'brand']) cpSync(join(root, 'built', path), join(root, 'landing-web/releases/abcdef0', path), {recursive:true});
   mkdirSync(join(root,'landing-web/releases/abcdef0/.well-known'),{recursive:true});
+  cpSync(join(root,'built/.well-known/apple-app-site-association'),
+    join(root,'landing-web/releases/abcdef0/.well-known/apple-app-site-association'));
   const linksPath='apps/landing-web/public/.well-known/assetlinks.json';
   const links=readFileSync(linksPath,'utf8');
   writeFileSync(join(root,'landing-web/releases/abcdef0/.well-known/assetlinks.json'),links);
@@ -141,6 +143,19 @@ test('T-109 serves every resource of the real download build without authenticat
   assert.equal(response.headers.get('content-security-policy'),(await request('/tag')).headers.get('content-security-policy'));
   for (const path of ['/app-assets/app-ABC123.js','/releases/abcdef0/assets/private.js','/releases/abcdef0/app-assets/private.json']) assert.equal((await request(path)).status,401,path);
 });
+test('the public Apple association serves only the tag path and the iPhone app', async () => {
+  const path = '/.well-known/apple-app-site-association';
+  const response = await request(path);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('location'), null);
+  assert.match(response.headers.get('content-type'), /^application\/json/);
+  assert.deepEqual(await response.json(), { applinks: { details: [
+    { appIDs: ['297XNJ63W9.com.tim180201.mobile'], components: [{ '/': '/tag' }] },
+  ] } });
+  assert.equal((await request(path + '.bak')).status, 401);
+  assert.equal((await request('/')).status, 401);
+});
+
 test('T-096 Android association is public JSON without redirects, with configured fingerprints and unique packages',async()=>{
   const response=await request('/.well-known/assetlinks.json');
   assert.equal(response.status,200);assert.equal(response.headers.get('location'),null);

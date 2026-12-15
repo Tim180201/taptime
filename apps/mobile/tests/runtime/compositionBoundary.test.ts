@@ -17,7 +17,7 @@ vi.mock('../../src/administration/RnNfcTagWriter', () => ({
 }));
 
 // Only host/native ports are replaced. The factory, runtime and product coordinators are real.
-vi.mock('react-native', () => ({ Platform: { OS: 'android' }, AppState: {} }));
+vi.mock('react-native', () => ({ Platform: { OS: 'android' }, AppState: {}, Linking: {} }));
 vi.mock('expo/fetch', () => ({ fetch: vi.fn(() => { throw new Error('Unexpected network request'); }) }));
 vi.mock('expo-crypto', () => ({ randomUUID: vi.fn(), getRandomBytesAsync: vi.fn() }));
 vi.mock('expo-secure-store', () => ({ WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'device-only' }));

@@ -27,6 +27,24 @@ it('retains all installed provenance versions inside an exact recovery envelope'
   }
 });
 
+it('binds proof only to a complete NFC receipt in the recovery digest', () => {
+  const sunProof = {k:1,e:'AB'.repeat(16),c:'CD'.repeat(8)};
+  const workEvent = {...event,subject:{type:'work'},trigger:{type:'nfc',assignmentId:id,nfcTagId:id}};
+  const evidence = {...base,provenanceVersion:3,workEvent,sunProof};
+  const envelope = {contractVersion:1,operationId:id,localState:'pending',evidence};
+  if (!isRestoreEvidenceCommandV1(envelope)) throw new Error('Rejected NFC receipt');
+  const bytes = encodeRestoreEvidenceV1(envelope);
+  for (const changed of [{...sunProof,c:'FF'.repeat(8)},{...sunProof,e:'FF'.repeat(16)},{...sunProof,k:2}]) {
+    const other = {...envelope,evidence:{...evidence,sunProof:changed}};
+    if (!isRestoreEvidenceCommandV1(other)) throw new Error('Rejected NFC receipt');
+    expect(encodeRestoreEvidenceV1(other)).not.toEqual(bytes);
+  }
+  for (const bad of [{...evidence,extra:true},{...evidence,provenanceVersion:4},
+    {...evidence,sunProof:{...sunProof,k:'1'}},{...evidence,workEvent:{...workEvent,trigger:{type:'manual'}}}]) {
+    expect(isRestoreEvidenceCommandV1({...envelope,evidence:bad})).toBe(false);
+  }
+});
+
 it('binds both explicit manual work modes in canonical recovery bytes', () => {
   const vectors = {
     "onsite": "a5d551953c188efcec485b1293e9d13a3d5522164193db071c621f1d82456436",

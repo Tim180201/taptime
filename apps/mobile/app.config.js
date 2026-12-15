@@ -53,6 +53,7 @@ const configuration = {
   ios: {
     ...base.expo.ios,
     supportsTablet: false,
+    associatedDomains: ['applinks:taptura.de'],
     infoPlist: {
       ...base.expo.ios.infoPlist,
       UIRequiredDeviceCapabilities: ['nfc'],

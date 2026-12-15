@@ -1,4 +1,5 @@
 import NfcManager, { NfcError, NfcEvents, NfcTech, type TagEvent } from 'react-native-nfc-manager';
+import { readCardProof } from './SunCardRead';
 import { iosChannel } from './CardChannel';
 import type { CardChannel } from '../administration/SunCardSetup';
 import { Alert } from 'react-native';
@@ -129,7 +130,9 @@ export class IosNfcSession {
         diagnose('read');
         if (outcome !== null) return;
         const capture = tag === null ? { status: 'unreadable' as const } : this.normalize(tag);
-        if (outcome === null) finish(capture);
+        const proof = capture.status === 'captured' && tag?.id?.length === 14
+          ? await readCardProof(await iosChannel(tag).catch(() => undefined)) : undefined;
+        if (outcome === null) finish(capture.status === 'captured' && proof ? { ...capture, sunProof: proof } : capture);
       } catch (error) {
         finish(errorResult(error));
       } finally {

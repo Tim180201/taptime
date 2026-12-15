@@ -2,7 +2,18 @@ import { describe, expect, it } from 'vitest';
 import {
   createCanonicalNfcUidPayload,
   isCanonicalNfcUidPayload,
+  isSunProof,
 } from '../../src/domain/CanonicalNfcUidPayload';
+
+it('accepts only a positive integer key version and exact upper-case proof fields', () => {
+  const valid = {k:1,e:'AB'.repeat(16),c:'CD'.repeat(8)};
+  expect(isSunProof(valid)).toBe(true);
+  for (const value of [undefined,null,[],{}, {...valid,uid:'04'}, ...[0,-1,'1',1.5,2**53].map(k => ({...valid,k})),
+    ...(['e','c'] as const).flatMap(key => [undefined,12,valid[key].toLowerCase(),valid[key]+'0',
+      valid[key].slice(1), 'G'+valid[key].slice(1)].map(field => ({...valid,[key]:field})))]) {
+    expect(isSunProof(value)).toBe(false);
+  }
+});
 
 describe('CanonicalNfcUidPayload', () => {
   it.each([

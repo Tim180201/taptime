@@ -1,8 +1,9 @@
+import { proof, file } from './sunFixture';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { createTimestamp } from '@taptime/core';
 
 const { manager, errors, listeners, alert, diagnostic } = vi.hoisted(() => ({
-  manager: { start: vi.fn(), isSupported: vi.fn(), isEnabled: vi.fn(), requestTechnology: vi.fn(),
+  manager: { isoDepHandler: { transceive: vi.fn() }, start: vi.fn(), isSupported: vi.fn(), isEnabled: vi.fn(), requestTechnology: vi.fn(),
     getTag: vi.fn(), cancelTechnologyRequest: vi.fn(), setAlertMessageIOS: vi.fn(), invalidateSessionWithErrorIOS: vi.fn(), restartTechnologyRequestIOS: vi.fn(), setEventListener: vi.fn(),
     registerTagEvent: vi.fn(), unregisterTagEvent: vi.fn() },
   errors: { UserCancel: class extends Error {}, Timeout: class extends Error {}, TagConnectionLost: class extends Error {}, RetryExceeded: class extends Error {}, TagResponseError: class extends Error {}, TagNotConnected: class extends Error {}, TagUpdateFailure: class extends Error {}, TagNotWritable: class extends Error {} },
@@ -39,6 +40,19 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('iOS explicit tag reader', () => {
+  it('reads the SUN file on the same connected ISO 7816 session before closing it', async () => {
+    manager.getTag.mockResolvedValue({ ...tag, tech: 'IsoDep' });
+    manager.isoDepHandler.transceive.mockImplementation(async (apdu: number[]) => {
+      expect(manager.cancelTechnologyRequest).not.toHaveBeenCalled();
+      if (apdu[1] === 0xa4) return [0x90,0];
+      expect(apdu).toEqual([0x90,0xad,0,0,7,2,apdu[6],0,0,apdu[9],0,0,0]);
+      return [...file.slice(apdu[6],apdu[6]+apdu[9]),0x91,0];
+    });
+    expect(await adapter().scan()).toEqual({status:'captured',payload:'nfc:uid:v1:0400A1B2C3D4E5',capturedAt,sunProof:proof});
+    expect(manager.requestTechnology).toHaveBeenCalledOnce();
+    expect(manager.cancelTechnologyRequest).toHaveBeenCalledOnce();
+    expect(JSON.stringify(diagnostic.mock.calls)).not.toContain(proof.e);
+  });
   it('checks TagReader support without opening a session or asking Android isEnabled', async () => {
     await expect(adapter().checkCapability()).resolves.toBe('ready');
     expect(manager.isSupported).toHaveBeenCalledWith('mifare');

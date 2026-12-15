@@ -5,7 +5,8 @@ import type {
   ScanContextResolutionCommand,
   ScanContextResolver,
 } from './types.js';
-import { isBreakNfcAssignment } from '@taptime/core';
+import { readSunUid } from '@taptime/backend-schema';
+import { createCanonicalNfcUidPayload, isBreakNfcAssignment } from '@taptime/core';
 
 /**
  * Resolves the narrow C2 scan projection entirely inside B5's expiring, read-only tenant session.
@@ -20,9 +21,16 @@ export class B5ScanContextResolver implements ScanContextResolver {
         accessToken: command.accessToken,
         requestedOrganizationId: command.requestedOrganizationId,
       },
-      async (repositories): Promise<ResolvedScanContext | null> => {
-        const tag = await repositories.nfcTag.findByPayload(command.payload);
-        if (tag === null || tag.payload !== command.payload) {
+      async (repositories): Promise<ResolvedScanContext | null | 'sun_version_unknown' | 'sun_not_configured'> => {
+        let payload;
+        if ('sunProof' in command) {
+          const card = readSunUid(command.sunProof);
+          if (card.status === 'not_resolved') return null;
+          if (card.status !== 'read') return card.status;
+          payload = createCanonicalNfcUidPayload(card.uid);
+        } else payload = command.payload;
+        const tag = await repositories.nfcTag.findByPayload(payload);
+        if (tag === null || tag.payload !== payload) {
           return null;
         }
 
@@ -62,6 +70,7 @@ export class B5ScanContextResolver implements ScanContextResolver {
     if (result.status === 'rejected') {
       return { status: 'rejected' };
     }
+    if (typeof result.value === 'string') return { status: result.value };
     if (result.value === null) {
       return { status: 'not_resolved' };
     }

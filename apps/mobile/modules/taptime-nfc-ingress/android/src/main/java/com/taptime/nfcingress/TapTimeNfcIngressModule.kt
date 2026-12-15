@@ -1,6 +1,7 @@
 package com.taptime.nfcingress
 
 import android.content.Intent
+import android.nfc.NdefMessage
 import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.os.Build
@@ -14,6 +15,7 @@ import java.security.MessageDigest
 
 data class PendingNfcCapture(
   val uid: ByteArray,
+  val ndef: ByteArray?,
   val wallClockMilliseconds: Long,
   val elapsedRealtimeMilliseconds: Long,
   val processStartElapsedRealtimeMilliseconds: Long,
@@ -117,7 +119,11 @@ object TapTimeNfcIngress {
 
   private fun captureIntent(intent: Intent?, intentOrigin: String) {
     if (intent == null || !isNfcIntent(intent)) return
-    val tag = intent.getParcelableExtra<Tag>(NfcAdapter.EXTRA_TAG)
+    val tag = runCatching { intent.getParcelableExtra<Tag>(NfcAdapter.EXTRA_TAG) }.getOrNull()
+    val ndef = runCatching {
+      val message = intent.getParcelableArrayExtra(NfcAdapter.EXTRA_NDEF_MESSAGES)?.singleOrNull() as? NdefMessage
+      message?.takeIf { it.records.size == 2 && it.byteArrayLength <= 256 }?.toByteArray()
+    }.getOrNull()
     stripNfcExtras(intent)
     if (pending != null) return
     val uid = tag?.id?.copyOf() ?: return
@@ -128,6 +134,7 @@ object TapTimeNfcIngress {
     deliveries++
     pending = PendingNfcCapture(
       uid,
+      ndef,
       System.currentTimeMillis(),
       elapsed,
       android.os.Process.getStartElapsedRealtime(),
@@ -140,6 +147,7 @@ object TapTimeNfcIngress {
     intent.removeExtra(NfcAdapter.EXTRA_TAG)
     intent.removeExtra(NfcAdapter.EXTRA_ID)
     intent.removeExtra(NfcAdapter.EXTRA_NDEF_MESSAGES)
+    intent.data = null
   }
 
   @Synchronized
@@ -182,6 +190,7 @@ class TapTimeNfcIngressModule : Module() {
     Function("consume") {
       TapTimeNfcIngress.consume()?.let { capture ->
         mapOf(
+          "ndef" to capture.ndef?.map { byte -> byte.toInt() and 0xff },
           "uid" to capture.uid.map { byte -> byte.toInt() and 0xff },
           "wallClockMilliseconds" to capture.wallClockMilliseconds.toDouble(),
           "elapsedRealtimeMilliseconds" to capture.elapsedRealtimeMilliseconds.toDouble()

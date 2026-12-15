@@ -10,7 +10,10 @@ import * as Network from 'expo-network';
 import { TimeEditingCoordinator } from '../timeEditing/TimeEditingCoordinator';
 import { EmployeesCoordinator } from '../employees/EmployeesCoordinator';
 import { TapTimeEmployeesApiClient } from '../employees/TapTimeEmployeesApiClient';
-import { AppState, Platform } from 'react-native';
+import { AppState, Linking, Platform } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
+import { CardOpening } from '../nfc/CardOpening';
+import { SunLinkReceiver, type CardStore } from '../nfc/SunLink';
 import { fetch as expoFetch } from 'expo/fetch';
 import { randomUUID } from 'expo-crypto';
 import Constants from 'expo-constants';
@@ -141,6 +144,10 @@ export function createProductMobileRuntime(): ProductMobileRuntimeCreation {
   const nfcArbiter = new ExclusiveNfcCaptureArbiter(nfcAdapter, Platform.OS === 'android' ? nativeNfcIngress : null);
   const lifecycleNfc = nfcArbiter.scope('lifecycle');
   const administrationNfc = nfcArbiter.scope('administration');
+  const hasNetwork = async () => {
+    const state = await Network.getNetworkStateAsync();
+    return state.isConnected === true && state.isInternetReachable !== false;
+  };
   const offlineLifecycle = new OfflineLifecycleClient(
     new URL(configuration.configuration.tapTimeApiBaseUrl),
     authenticatedRequests,
@@ -171,7 +178,18 @@ export function createProductMobileRuntime(): ProductMobileRuntimeCreation {
     activity,
     branding,
     () => offlineLifecycle.readRestoreReviews(),
+    hasNetwork,
   );
+  const cardStorage: CardStore = {
+    read: key => SecureStore.getItemAsync(key),
+    write: (key, value) => SecureStore.setItemAsync(key, value, {
+      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+    }),
+  };
+  const cards = new CardOpening(Platform.OS, AppState, Linking, cardStorage, new SunLinkReceiver(
+    new URL(configuration.configuration.tapTimeApiBaseUrl),
+    new AuthenticatedHttpRequestExecutor(coordinator, appFetch, 3000), cardStorage,
+  ), scanOrchestrator);
   const offlineSchedulingLifecycle = new OfflineSchedulingLifecycle(scanOrchestrator);
   const nativeNfcIngressLifecycle = new NativeNfcIngressLifecycle(
     nativeNfcIngress,
@@ -209,7 +227,7 @@ export function createProductMobileRuntime(): ProductMobileRuntimeCreation {
     serverTransport.administration,
     randomUUID,
     new RnNfcTagWriter(Constants.expoConfig?.android?.package, Platform.OS),
-    async () => { const state = await Network.getNetworkStateAsync(); return state.isConnected === true && state.isInternetReachable !== false; },
+    hasNetwork,
     new NativeAndroidFeedback(),
     confirmCardSetup,
   );
@@ -238,6 +256,7 @@ export function createProductMobileRuntime(): ProductMobileRuntimeCreation {
       activity,
       lockScreen,
       Object.freeze({getState: () => scanOrchestrator.getBranding(), subscribe: (listener: () => void) => branding.subscribe(listener)}),
+      cards,
     ),
   };
 }

@@ -46,6 +46,8 @@ describe('Android NFC Tag Dispatch configuration plugin', () => {
     mutateAndroidManifest(manifest, hosts);
     expect((manifest.manifest.application[0].activity[0] as ReturnType<typeof activity>)['intent-filter']).toEqual([
       exactNfcFilter(),
+      { ...nfcFilter('android.nfc.action.NDEF_DISCOVERED'),
+        data: [{ $: { 'android:scheme': 'vnd.android.nfc', 'android:host': 'ext', 'android:path': '/taptura.de:t' } }] },
       ...hosts.flatMap((host) => [
         { ...nfcFilter('android.nfc.action.NDEF_DISCOVERED'),
           data: [{ $: { 'android:scheme': 'https', 'android:host': host, 'android:path': '/tag' } }] },
@@ -266,6 +268,7 @@ describe('Android NFC Tag Dispatch configuration plugin', () => {
   });
 
   it.each([
+    { label: 'broadened external type', data: { 'android:scheme': 'vnd.android.nfc', 'android:host': 'ext' } },
     { label: 'foreign host', data: { 'android:scheme': 'https', 'android:host': 'foreign.example', 'android:path': '/tag' } },
     { label: 'wrong scheme', data: { 'android:scheme': 'http', 'android:host': TAG_HOSTS[0], 'android:path': '/tag' } },
     { label: 'missing path', data: { 'android:scheme': 'https', 'android:host': TAG_HOSTS[0] } },
@@ -409,9 +412,9 @@ class MainActivity {
       );
       expect(once).toContain(
         'override fun onNewIntent(intent: Intent) {\n'
+        + '    TapTimeNfcIngress.captureActivityDeliveryIntent(intent)\n'
         + '    super.onNewIntent(intent)\n'
-        + '    setIntent(intent)\n'
-        + '    TapTimeNfcIngress.captureActivityDeliveryIntent(intent)',
+        + '    setIntent(intent)',
       );
       expect(once).toContain(
         'override fun onPostResume() {\n'

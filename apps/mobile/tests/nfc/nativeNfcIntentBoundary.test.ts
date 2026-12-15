@@ -1,3 +1,6 @@
+import { proof, message, link } from './sunFixture';
+import { SunLinkReceiver } from '../../src/nfc/SunLink';
+import { OfflineLifecycleClient } from '../../src/offline/OfflineLifecycleClient';
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +13,7 @@ vi.mock('expo-crypto', () => ({ getRandomBytesAsync: vi.fn() }));
 vi.mock('../../src/offline/registerOfflineBackgroundTask', () => ({ registerOfflineBackgroundTask: async () => {} }));
 const native = vi.hoisted(() => ({
   pending: null as null | {
-    uid: number[]; wallClockMilliseconds: number; elapsedRealtimeMilliseconds: number;
+    uid: number[]; ndef?: number[]; wallClockMilliseconds: number; elapsedRealtimeMilliseconds: number;
     processStartElapsedRealtimeMilliseconds: number; bootMarker: string;
     intentOrigin: 'process_start_intent' | 'activity_delivery_intent';
   },
@@ -46,7 +49,7 @@ const native = vi.hoisted(() => ({
 }));
 vi.mock('expo-modules-core', () => ({ requireOptionalNativeModule: () => native }));
 
-import { createCanonicalNfcUidPayload, type NfcScanCaptureResult } from '@taptime/core';
+import { createCanonicalNfcUidPayload, createTimestamp, type NfcScanCaptureResult } from '@taptime/core';
 import { AdminSetupCoordinator } from '../../src/administration/AdminSetupCoordinator';
 import type { CapturedTagAction } from '../../src/nfc/IosNfcSession';
 import { NativeNfcIngressCapturePort, NativeNfcIngressLifecycle } from '../../src/nfc/NativeNfcIngress';
@@ -337,6 +340,112 @@ describe('native NFC intent boundary', () => {
       } finally { release(); await h.close(); }
     });
 
+  it('routes a resolved iPhone link through the same lease and queue with no additional reader', async () => {
+    const h = ingressHarness();
+    try {
+      await h.runtime.start();
+      await h.ready();
+      const session = h.capture.linkSession()!;
+      const card = {assignmentId:uuid(9), nfcTagId:uuid(10), customerId:uuid(11)};
+      for (const bad of [{assignmentId:uuid(1)}, {nfcTagId:uuid(1)}, {customerId:null}]) {
+        await session.capture({...card,...bad},proof,'2026-10-14T10:00:00.000Z');
+        expect(h.appendEvent).not.toHaveBeenCalled();
+      }
+      const post = vi.fn(async () => ({status:'response',statusCode:200,contentType:'application/json',
+        body:JSON.stringify({assignmentId:card.assignmentId,nfcTagId:card.nfcTagId,
+          subject:{type:'work',target:{targetType:'customer',targetId:card.customerId}}})} as const));
+      const values = new Map<string,string>();
+      const receiver = new SunLinkReceiver(new URL('https://api.example.test'),{post},{
+        read:async key => values.get(key) ?? null,write:async (key,value) => { values.set(key,value); },
+      },() => Date.parse('2026-10-14T10:00:01.000Z'));
+      const notice = vi.fn();
+      await receiver.open(link,session,notice);
+      await receiver.open(link,session,notice);
+      expect(post).toHaveBeenCalledOnce();
+      expect(notice).toHaveBeenCalledExactlyOnceWith('duplicate');
+      await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+      expect(h.onlineSends).toEqual([true]);
+      expect(h.sent[0]).toMatchObject({sunProof:proof,workEvent:{occurredAt:'2026-10-14T10:00:01.000Z'}});
+      expect(h.readerScan).not.toHaveBeenCalled();
+      expect(h.appendEvent).toHaveBeenCalledOnce();
+      expect(JSON.stringify(h.capture.getState())).not.toContain(proof.e);
+    } finally { await h.close(); }
+  });
+
+  it('queues only the second physical read when an iPhone opens a link without a connection', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'sun-second-tap-'));
+    const filename = join(folder,'capture.db');
+    const initial = ingressHarness(true,{filename});
+    try {
+      await initial.runtime.start();
+      await vi.waitFor(() => expect(initial.capture.getState().status).toBe('ready'));
+      await initial.close();
+      const h = ingressHarness(true,{filename,offline:true,processStart:900,elapsed:1000});
+      try {
+        await h.runtime.start();
+        await h.capture.waitForCaptureGrant();
+        const second = {...proof,e:'12'.repeat(16),c:'34'.repeat(8)};
+        h.readerScan.mockResolvedValueOnce({status:'captured',payload:createCanonicalNfcUidPayload('04AABBCC'),
+          capturedAt:createTimestamp('2026-10-14T10:00:02.000Z'),sunProof:second});
+        const post = vi.fn();
+        const write = vi.fn(async () => {});
+        const receiver = new SunLinkReceiver(new URL('https://api.example.test'),{post},{read:async () => null,write});
+        const notice = vi.fn();
+        await receiver.open(link,h.capture.linkSession(),notice);
+        expect(post).not.toHaveBeenCalled();
+        expect(notice).toHaveBeenCalledExactlyOnceWith('second_tap');
+        expect(h.readerScan).toHaveBeenCalledOnce();
+        expect(h.appendEvent).toHaveBeenCalledOnce();
+        const head = await h.database.claimHead(Date.now());
+        expect(head!.command).toMatchObject({sunProof:second,workEvent:{occurredAt:'2026-10-14T10:00:02.000Z'}});
+        for (const raw of [proof.e,proof.c,link]) expect(JSON.stringify([head,write.mock.calls])).not.toContain(raw);
+      } finally { await h.close(); }
+    } finally { rmSync(folder,{recursive:true,force:true}); }
+  });
+
+  it('keeps intent proof in SQLite across restart, retry and restore, without a UID or URI', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'sun-queue-'));
+    const filename = join(folder,'capture.db');
+    const initial = ingressHarness(true,{filename});
+    try {
+      await initial.runtime.start();
+      await vi.waitFor(() => expect(initial.capture.getState().status).toBe('ready'));
+      await initial.close();
+      const offline = ingressHarness(true,{filename,offline:true,processStart:900,elapsed:1000});
+      try {
+        offline.deliver('process_start_intent',950);
+        native.pending!.ndef = message;
+        await offline.runtime.start();
+        await vi.waitFor(async () => expect(await offline.database.queueCount()).toBe(1));
+        expect(offline.appendEvent).toHaveBeenCalledWith(expect.objectContaining({sunProof:proof}));
+        expect(native.pending).toBeNull();
+      } finally { await offline.close(); }
+      const restarted = ingressHarness(true,{filename,offline:true,processStart:1100,elapsed:1200});
+      try {
+        await restarted.runtime.start();
+        await vi.waitFor(async () => expect(await restarted.database.queueCount()).toBe(1));
+        const db = restarted.database;
+        const head = await db.claimHead(Date.now());
+        expect(head!.command).toMatchObject({sunProof:proof});
+        const post = vi.fn(async (_url:URL,_body:string) => ({status:'unavailable' as const}));
+        const client = new OfflineLifecycleClient(new URL('https://api.example.test'),{post});
+        await client.ingest(head!.command,true);
+        await client.ingest(head!.command);
+        await db.observeRestore((await db.readOwner())!,uuid(88));
+        const offer = (await db.readRestoreDelivery())!;
+        await client.offerEvidence(offer.command);
+        expect(post.mock.calls.map(([url]) => url.pathname)).toEqual([
+          '/v2/lifecycle-events','/v6/lifecycle-events/offline','/v1/restore-recovery/evidence',
+        ]);
+        const [first,retry,restore] = post.mock.calls.map(([,text]) => JSON.parse(text));
+        expect(first.sunProof).toEqual(proof);
+        expect(retry).toEqual(first);
+        expect(restore.evidence).toEqual(first);
+        expect(JSON.stringify(first)).not.toMatch(/04AABBCC|https:/);
+      } finally { await restarted.close(); }
+    } finally { await initial.close(); rmSync(folder,{recursive:true,force:true}); }
+  });
+
   it('T139 captures offline after cold restoration with a retained same-boot grant', async () => {
     const folder = mkdtempSync(join(tmpdir(), 't139-offline-'));
     const filename = join(folder, 'capture.db');
@@ -539,13 +648,17 @@ describe('native NFC intent boundary', () => {
       expect(body).toMatch(/\{\s*if \(intent == null \|\| !isNfcIntent\(intent\)\) return/);
     }
     expect(source).toContain('if (isHistoryLaunch || (isRestoredCreation && !isNfcIntent))');
-    expect(source).toContain('val tag = intent.getParcelableExtra<Tag>(NfcAdapter.EXTRA_TAG)\n    stripNfcExtras(intent)');
+    expect(source).toMatch(/getParcelableExtra<Tag>\(NfcAdapter.EXTRA_TAG\)[\s\S]*getParcelableArrayExtra\(NfcAdapter.EXTRA_NDEF_MESSAGES\)[\s\S]*stripNfcExtras\(intent\)[\s\S]*if \(pending != null\) return/);
+    expect(source).toContain('intent.data = null');
     expect(source).toContain('val uid = tag?.id?.copyOf() ?: return');
     for (const extra of ['EXTRA_TAG', 'EXTRA_ID', 'EXTRA_NDEF_MESSAGES']) {
       expect(source).toContain(`intent.removeExtra(NfcAdapter.${extra})`);
     }
     expect(source).not.toContain('getData(');
-    expect(source).not.toContain('NdefMessage');
+    expect(source).toContain('as? NdefMessage');
+    expect(source).toContain('intent.data = null');
+    expect(source).toContain('it.records.size == 2 && it.byteArrayLength <= 256');
+    expect(source).toContain('"ndef" to capture.ndef?.map');
   });
 });
 
@@ -626,6 +739,7 @@ function ingressHarness(restoreSession = false, options: {
   const database = new OfflineCaptureDatabase(async () => new NodeSqliteOfflineConnection(options.filename), new Uint8Array(32).fill(8));
   const appendEvent = vi.spyOn(database, 'appendEvent');
   const sent: import('@taptime/offline-sync-contract').OfflineLifecycleEventCommandV3[] = [];
+  const onlineSends: boolean[] = [];
   let scheduler!: OfflineSyncScheduler;
   const capture = new OfflineCaptureCoordinator(nfc, nfc, sessionReader, {
     loadOrCreate: async () => ({ status: 'ready', secrets: { installationBinding: encodeBase64Url(new Uint8Array(32).fill(6)),
@@ -652,7 +766,7 @@ function ingressHarness(restoreSession = false, options: {
   }, new AndroidMonotonicClock({ sample: async () => ({ bootMarker: 'boot-1', processStartElapsedRealtimeMilliseconds: processStart,
     elapsedRealtimeMilliseconds: elapsed, wallClockMilliseconds: wallClock }) }), (db, authority) => {
     scheduler = new OfflineSyncScheduler(db, {
-      async ingest(command) { sent.push(command as typeof sent[number]); return { status: 'synchronized', idempotentRetry: false,
+      async ingest(command, online) { onlineSends.push(!!online); sent.push(command as typeof sent[number]); return { status: 'synchronized', idempotentRetry: false,
         workEventId: command.workEvent.id, receiptId: command.receipt.id, deviceSequence: command.deviceSequence,
         archiveStatus: 'offsite_archived', decision: { status: 'time_entry_started', timeEntryId: uuid(12) } }; },
       async reconcile() { return { status: 'ready', records: [] }; }, async readReviewState() { return { status: 'unavailable' }; },
@@ -678,7 +792,7 @@ function ingressHarness(restoreSession = false, options: {
     { start() {}, stop() {} }, {} as ProductServerTransport, capture,
     { start: async () => {}, stop: async () => {} } as unknown as ProductAdministrationRuntimeOwner,
     scheduling, undefined, lifecycle, undefined, undefined, undefined, undefined, undefined, lockScreen);
-  return { runtime, capture, admin, auth, database, appendEvent, sent, readerScan, leases, lockIssue, lockScreen, latestLease: () => uuid(1000 + leaseCalls),
+  return { runtime, capture, admin, auth, database, appendEvent, sent, onlineSends, readerScan, leases, lockIssue, lockScreen, latestLease: () => uuid(1000 + leaseCalls),
     setOnline: () => { offline = false; },
     delayNextRefresh: () => { let release!: () => void; refreshGate = new Promise<void>(resolve => { release = resolve; }); return release; },
     changeSession: async (change: Partial<ProductSessionContext>) => { session = { ...session, ...change }; await auth.refresh(); },

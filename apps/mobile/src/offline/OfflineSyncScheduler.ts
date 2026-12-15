@@ -74,6 +74,11 @@ export class OfflineSyncScheduler {
   private state: OfflineSyncSchedulerState = Object.freeze({ status: 'idle', queueCount: 0 });
   private readonly listeners = new Set<() => void>();
   private readonly completedListeners = new Set<(completion: SyncCompletion) => void>();
+  // Only an immediate first send is online. Restarted queues and retries use the
+  // offline endpoint with the identical evidence and idempotency key.
+  private freshSunEvent: string | null = null;
+  markOnlineCapture(workEventId: string): void { this.freshSunEvent = workEventId; }
+
   private readonly restoreListeners = new Set<(newOperation: boolean) => void>();
   private flight: Promise<OfflineSyncSchedulerState> | null = null;
   private timerHandle: unknown | null = null;
@@ -119,6 +124,7 @@ export class OfflineSyncScheduler {
   }
 
   trigger(trigger: OfflineSyncTrigger): Promise<OfflineSyncSchedulerState> {
+    if (trigger !== 'event_append') this.freshSunEvent = null;
     if (this.stopped) return Promise.resolve(this.state);
     if (this.updateRequired) return Promise.resolve(this.state);
     if (['runtime_start','session_restored','restore_check','network_hint'].includes(trigger)) this.discoverBeforeSending = true;
@@ -173,6 +179,7 @@ export class OfflineSyncScheduler {
   }
 
   stop(): void {
+    this.freshSunEvent = null;
     this.stopped = true;
     this.transmissionGeneration += 1;
     for (const finish of this.discoveryWaiters) finish(false);
@@ -630,7 +637,10 @@ export class OfflineSyncScheduler {
 
     let result: OfflineLifecycleTransportResult;
     try {
-      result = await this.offlineLifecycle.ingest(head.command);
+      const online = this.freshSunEvent === head.command.workEvent.id && head.attemptCount === 0;
+      if (this.freshSunEvent === head.command.workEvent.id) this.freshSunEvent = null;
+      result = online ? await this.offlineLifecycle.ingest(head.command, true)
+        : await this.offlineLifecycle.ingest(head.command);
     } catch {
       result = { status: 'unavailable' };
     }

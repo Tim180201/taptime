@@ -102,6 +102,7 @@ export type ProductScanState = ProductScanStateValue & {
 };
 
 export interface ProductScanCapability {
+  readonly cards?: import('../nfc/CardOpening').CardOpeningCapability;
   getState(): ProductScanState;
   subscribe(listener: () => void): () => void;
   scan(): Promise<void>;

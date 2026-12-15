@@ -154,6 +154,8 @@ const diagnostics: BackendApiDiagnostic[] = [];
 let jwks: SyntheticJwksInfrastructure;
 let runtime: BackendApiRuntime;
 let apiOrigin: string;
+// Tests share a server and loopback address, but each test has its own rate-limit window.
+let rateLimitTime = Date.now();
 
 interface HttpResult {
   readonly status: number;
@@ -192,6 +194,7 @@ beforeAll(async () => {
     timeReviewWriteDatabaseUrl: connectionStrings.timeReviewWrite,
     supabaseIssuer: jwks.issuerA,
   }, {
+    rateLimitClock: () => rateLimitTime,
     onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
     lifecycleArchiveDurability: archivedLifecycleDurability,
   });
@@ -200,6 +203,7 @@ beforeAll(async () => {
 }, 30_000);
 
 beforeEach(async () => {
+  rateLimitTime += 60_000;
   diagnostics.length = 0;
   await resetAndSeedC2(installerPool, jwks.issuerA);
 });
@@ -1942,6 +1946,133 @@ describe('SUN administration through authenticated HTTP', () => {
     }
     return {http: result.status, body: JSON.parse(result.text)};
   }
+
+  const resolvePath = '/v3/scan-context/resolve';
+  async function freshProof(card = new SetupTestCard(ids.organizationA)) {
+    expect(await provision(card, await token(ids.subjectA2), a)).toEqual({http:200, body:{status:'succeeded'}});
+    card.transceive(Buffer.from('00a4040c07d276000085010100','hex'));
+    card.transceive(Buffer.from('90ad0000070200000020000000','hex'));
+    return card.lastProof!;
+  }
+
+  it('resolves only the current tenant, without verifying the signature or consuming the counter', async () => {
+    const employee = await token(ids.subjectA);
+    const sunProof = await freshProof();
+    const body = { organizationId: ids.organizationA, sunProof };
+    const resolve = (actor: string, organizationId: string) => postProduct(resolvePath, actor, {...body, organizationId});
+    const v2 = await postProduct('/v2/scan-context/resolve', employee, scanBody('nfc:uid:v1:' + fixtureUid));
+    expect(v2.status).toBe(200);
+    expect((await resolve(employee, ids.organizationA)).text).toBe(v2.text);
+    expect((await postProduct(resolvePath, employee, {...body, sunProof:{...sunProof,c:'0'.repeat(16)}})).text).toBe(v2.text);
+    const other = await token(ids.subjectB);
+    expect(JSON.parse((await resolve(other, ids.organizationB)).text)).toEqual({
+      assignmentId:ids.assignmentB, nfcTagId:ids.tagB, subject:{type:'work', target:{targetType:'customer',targetId:ids.customerB}},
+    });
+    expectGenericError(await resolve(employee, ids.organizationB), 401, 'unauthorized');
+    expectGenericError(await resolve(await token(ids.revokedMembershipSubject), ids.organizationA), 401, 'unauthorized');
+    await installerPool.query("UPDATE taptime_server.nfc_tags SET payload_value='other' WHERE id=$1",[ids.tagB]);
+    expectGenericError(await resolve(other, ids.organizationB), 404, 'not_found');
+    expect((await installerPool.query('SELECT FROM taptime_server.sun_accepted_counters')).rowCount).toBe(0);
+    const post = (id: number) => postProduct('/v2/lifecycle-events',employee,{...lifecycleBody({event:id,receipt:id}),sunProof});
+    expect(JSON.parse((await post(820)).text).decision.status).toBe('time_entry_started');
+    expect(JSON.parse((await post(821)).text).decision).toMatchObject({status:'escalation_required',reason:'sun_counter_reused'});
+    expect((await installerPool.query('SELECT work_event_id FROM taptime_server.sun_accepted_counters')).rows)
+      .toEqual([{work_event_id:uuid('5',820)}]);
+    expect(diagnostics).toEqual([]);
+  });
+
+  it('shares the v2 address budget with v3 even for a malformed lookup', async () => {
+    const take = RequestRateLimiter.prototype.take;
+    let primed = false;
+    vi.spyOn(RequestRateLimiter.prototype,'take').mockImplementation(function(this: RequestRateLimiter,scope,key) {
+      if (!primed && scope === 'general_api') {
+        primed = true;
+        for (let i=1; i<REQUEST_RATE_LIMIT_POLICIES.general_api; i++) take.call(this,scope,key);
+      }
+      return take.call(this,scope,key);
+    });
+    const employee = await token(ids.subjectA);
+    expectGenericError(await postProduct('/v2/scan-context/resolve',employee,{}),400,'invalid_request');
+    const blocked = await postProduct(resolvePath,employee,{});
+    expectGenericError(blocked,429,'rate_limited');
+    expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
+  });
+
+  it('rejects malformed, unsupported and unconfigured SUN lookups without disclosing card data', async () => {
+    const employee = await token(ids.subjectA);
+    const proof = await freshProof();
+    const resolve = (sunProof:unknown, extra={}) => postProduct(resolvePath, employee, {organizationId:ids.organizationA,sunProof,...extra});
+    for (const bad of [null, undefined, {...proof,e:'A'.repeat(31)}, {...proof,c:'B'.repeat(17)},
+      {...proof,e:'a'.repeat(32)}, {...proof,c:'b'.repeat(16)}, {...proof,k:'1'}, {...proof,k:1.5},
+      {...proof,k:0}, {...proof,uid:fixtureUid}]) expectGenericError(await resolve(bad),400,'invalid_request');
+    expectGenericError(await resolve(proof,{payload:fixtureUid}),400,'invalid_request');
+    expectGenericError(await resolve(proof,{organizationId:'wrong'}),400,'invalid_request');
+    expectGenericError(await resolve({...proof,k:2}),400,'sun_version_unknown');
+    expectGenericError(await resolve({...proof,e:'0'.repeat(32)}),404,'not_found');
+    vi.stubEnv('TAPTIME_SUN_V1_META_KEY','');
+    expectGenericError(await resolve(proof),503,'sun_not_configured');
+    expect(diagnostics).toEqual([]);
+  });
+
+  it.each(['/v2/lifecycle-events', '/v6/lifecycle-events/offline'])('accepts a queued SUN receipt on %s and reconciles v6 retry and replay', async endpoint => {
+    const actor = await token(ids.subjectA);
+    const card = new SetupTestCard(ids.organizationA);
+    const earlier = await freshProof(card);
+    card.transceive(Buffer.from('00a4040c07d276000085010100','hex'));
+    card.transceive(Buffer.from('90ad0000070200000020000000','hex'));
+    const sunProof = card.lastProof!;
+    const installationBinding = Buffer.alloc(32,7).toString('base64url');
+    const lease = await postProduct('/v3/offline-capture-leases',actor,{
+      commandId:uuid('5',851), installationBinding, lookupKey:Buffer.alloc(32,9).toString('base64url'),
+    });
+    expect(lease.status).toBe(200);
+    const {page} = JSON.parse(lease.text);
+    const item = page.items.find((candidate:{nfcTagId:string}) => candidate.nfcTagId === ids.tagA);
+    const receipt = (seq: number) => ({
+      organizationId:ids.organizationA, expectedMembershipId:ids.membershipA, leaseId:page.leaseId,
+      leaseItemId:item.itemId, installationBinding, deviceSequence:seq, provenanceVersion:3, sunProof,
+      clock:{bootMarker:'test-boot',monotonicAnchorMilliseconds:1000,monotonicDeltaMilliseconds:0,
+        wallClockAnchor:page.issuedAt,clockProofStatus:'verified_same_boot',clockProofVersion:1},
+      workEvent:{id:uuid('5',860+seq),occurredAt:page.issuedAt,subject:{type:'work'},
+        target:{targetType:'customer',targetId:ids.customerA},
+        trigger:{type:'nfc',assignmentId:ids.assignmentA,nfcTagId:ids.tagA}},
+      receipt:{id:uuid('6',860+seq),attemptNumber:1},
+    });
+    if (endpoint === '/v2/lifecycle-events') {
+      const body = JSON.stringify(receipt(1));
+      expectGenericError(await rawRequest(apiOrigin, {
+        method:'POST', path:endpoint, body, headers:{
+          authorization:'Bearer '+actor, 'content-type':'application/json',
+          'content-length':String(Buffer.byteLength(body)), 'x-taptime-expected-membership-id':ids.membershipB,
+        },
+      }),400,'invalid_request');
+      expectGenericError(await postProduct(endpoint,actor,{...receipt(1),sunProof:undefined}),400,'invalid_request');
+    }
+    const first = await postProduct(endpoint,actor,receipt(1));
+    expect(JSON.parse(first.text)).toMatchObject({status:'synchronized',decision:{status:'time_entry_started'},deviceSequence:1});
+    const again = (seq:number) => postProduct('/v6/lifecycle-events/offline',actor,receipt(seq));
+    expect(JSON.parse((await again(1)).text)).toMatchObject({status:'synchronized',idempotentRetry:true});
+    const operationId = uuid('5',endpoint.startsWith('/v2') ? 890 : 891);
+    await installerPool.query("INSERT INTO taptime_server.restore_recovery_operations " +
+      "(id,cluster_identifier,timeline_id,target_kind,replay_lsn,time_basis) VALUES($1,'0000000000000000',1,'latest','0/1','no_replayed_transaction')",
+      [operationId]);
+    const recover = (evidence:unknown) => postProduct('/v1/restore-recovery/evidence',actor,{
+      contractVersion:1, operationId, localState:'confirmed', evidence,
+    });
+    expect(JSON.parse((await recover(receipt(1))).text)).toMatchObject({status:'synchronized',idempotentRetry:true});
+    expect((await recover({...receipt(1),sunProof:{...sunProof,c:'0'.repeat(16)}})).status).toBe(409);
+    expect((await recover({...receipt(1),sunProof:{...sunProof,k:'1'}})).status).toBe(400);
+    expect((await recover({...receipt(1),workEvent:{...receipt(1).workEvent,trigger:{type:'manual'}}})).status).toBe(400);
+    expect(JSON.parse((await again(2)).text)).toMatchObject({status:'review_pending',reason:'sun_counter_reused'});
+    expect((await installerPool.query('SELECT work_event_id FROM taptime_server.sun_accepted_counters')).rows)
+      .toEqual([{work_event_id:receipt(1).workEvent.id}]);
+    // An event timestamp before the higher counter's arrival is insufficient online.
+    if (endpoint === '/v2/lifecycle-events') {
+      const delayed = await postProduct(endpoint,actor,{...receipt(3),sunProof:earlier});
+      expect(JSON.parse(delayed.text)).toMatchObject({status:'review_pending',reason:'sun_counter_stale'});
+    }
+    expect(diagnostics).toEqual([]);
+  });
 
   it('provisions through HTTP, isolates identical UIDs and accepts only a fresh local SUN capture', async () => {
     const adminA = await token(ids.subjectA2);

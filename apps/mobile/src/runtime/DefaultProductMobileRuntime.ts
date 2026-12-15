@@ -134,6 +134,7 @@ export class DefaultProductMobileRuntime implements ProductMobileRuntime {
     private readonly activity?: MobileAppActivity,
     private readonly lockScreenOwner?: LockScreenCapability & CaptureBoundary & {start():void;stop():void},
     readonly branding?: MobileBrandingCapability,
+    private readonly cards?: import('../nfc/CardOpening').CardOpening,
   ) {
     const lockScreen = this.lockScreenOwner;
     this.lockScreenCapability = lockScreen ? Object.freeze({
@@ -172,6 +173,7 @@ export class DefaultProductMobileRuntime implements ProductMobileRuntime {
     });
     // React receives state/actions only: no native manager, C2 client, token or raw UID.
     this.scanCapability = Object.freeze({
+      ...(this.cards ? { cards: this.cards.capability } : {}),
       getState: () => this.protectionState ?? this.scanOrchestrator.getState(),
       subscribe: (listener: () => void) => {
         this.protectionListeners.add(listener);
@@ -296,6 +298,7 @@ export class DefaultProductMobileRuntime implements ProductMobileRuntime {
     }
     this.started = true;
     const runtimeGeneration = ++this.runtimeGeneration;
+    this.cards?.start();
     if (this.activity !== undefined) {
       let previous = this.activity.appState.currentState;
       this.activitySubscription = this.activity.appState.addEventListener('change', state => {
@@ -348,6 +351,7 @@ export class DefaultProductMobileRuntime implements ProductMobileRuntime {
     this.mobileWorkCoordinator.start();
     this.employeesCoordinator?.start();
     this.nativeIngressLifecycle.start();
+    void this.cards?.restored();
     this.lockScreenOwner?.start();
   }
 
@@ -370,6 +374,7 @@ export class DefaultProductMobileRuntime implements ProductMobileRuntime {
     this.offlineSchedulingLifecycle.stop();
     this.mobileWorkCoordinator.stop();
     this.employeesCoordinator?.stop();
+    this.cards?.stop();
     this.nativeIngressLifecycle.stop();
     this.scanFeedbackLifecycle.stop();
     this.stoppingFlight = Promise.all([this.administrationCoordinator.stop(), this.scanOrchestrator.stop()]);

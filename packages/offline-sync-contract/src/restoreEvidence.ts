@@ -1,12 +1,22 @@
+import { isSunProof, type SunProof } from '@taptime/core';
 import type { OfflineLifecycleEventCommand, OfflineLifecycleEventCommandV2, OfflineLifecycleEventCommandV3, OfflineLifecycleEventCommandV4,
   OfflineLifecycleEventResultV4 } from './types.js';
 import { isCanonicalOfflineUuid, isOfflineLifecycleEventCommandV2, isOfflineLifecycleEventCommandV3, isOfflineLifecycleEventCommandV4 } from './validation.js';
+
+export type SunCaptureEvidence = OfflineLifecycleEventCommandV3 & { readonly sunProof: SunProof };
+
+export function isSunCaptureEvidence(value: unknown): value is SunCaptureEvidence {
+  if (!record(value) || !isSunProof(value.sunProof)) return false;
+  const { sunProof: _, ...command } = value;
+  return isOfflineLifecycleEventCommandV3(command) && record(command.workEvent)
+    && record(command.workEvent.trigger) && command.workEvent.trigger.type === 'nfc';
+}
 
 export interface RestoreEvidenceCommandV1 {
   readonly contractVersion: 1;
   readonly operationId: string;
   readonly localState: 'confirmed' | 'pending';
-  readonly evidence: OfflineLifecycleEventCommand | OfflineLifecycleEventCommandV2 | OfflineLifecycleEventCommandV3;
+  readonly evidence: OfflineLifecycleEventCommand | OfflineLifecycleEventCommandV2 | OfflineLifecycleEventCommandV3 | SunCaptureEvidence;
 }
 export interface RestoreEvidenceCommandV2 extends Omit<RestoreEvidenceCommandV1, 'contractVersion'|'evidence'> {
   readonly contractVersion: 2;
@@ -38,7 +48,7 @@ export function isRestoreEvidenceCommandV1(value: unknown): value is RestoreEvid
   const e = value.evidence;
   if (!record(e)) return false;
   if (e.provenanceVersion === 2) return isOfflineLifecycleEventCommandV2(e);
-  if (e.provenanceVersion === 3) return isOfflineLifecycleEventCommandV3(e);
+  if (e.provenanceVersion === 3) return isOfflineLifecycleEventCommandV3(e) || isSunCaptureEvidence(e);
   if (e.provenanceVersion !== 1 || !fields(e,['organizationId','expectedMembershipId','leaseId','leaseItemId',
     'installationBinding','deviceSequence','provenanceVersion','clock','workEvent','receipt'])
     || !fields(e.workEvent,['id','assignmentId','nfcTagId','target','occurredAt'])) return false;

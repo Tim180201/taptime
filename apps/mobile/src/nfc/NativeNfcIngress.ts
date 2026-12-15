@@ -1,3 +1,4 @@
+import { proofFromMessage } from './SunCardRead';
 import {
   CANONICAL_NFC_UID_PREFIX,
   createCanonicalNfcUidPayload,
@@ -15,6 +16,7 @@ export interface NativeNfcIngressSource {
   readPendingEvidence(): NativeNfcIngressCaptureEvidence | null;
   consume(): {
     readonly uid: readonly number[];
+    readonly ndef?: readonly number[] | null;
     readonly wallClockMilliseconds: number;
     readonly elapsedRealtimeMilliseconds: number;
   } | null;
@@ -96,12 +98,14 @@ export class NativeNfcIngressCapturePort {
     const capture = this.source.consume();
     if (capture === null) return null;
     try {
+      const sunProof = proofFromMessage(capture.ndef);
       const uid = capture.uid
         .map((byte) => byte.toString(16).padStart(2, '0'))
         .join('');
       return {
         status: 'captured',
         payload: createCanonicalNfcUidPayload(uid),
+        ...(sunProof ? { sunProof } : {}),
         capturedAt: createTimestamp(new Date(capture.wallClockMilliseconds).toISOString()),
       };
     } catch {

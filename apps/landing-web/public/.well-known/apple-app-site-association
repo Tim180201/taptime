@@ -1,0 +1,10 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["297XNJ63W9.com.tim180201.mobile"],
+        "components": [{ "/": "/tag" }]
+      }
+    ]
+  }
+}
