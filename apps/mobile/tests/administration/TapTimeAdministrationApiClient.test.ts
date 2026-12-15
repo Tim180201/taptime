@@ -128,7 +128,7 @@ describe('TapTimeAdministrationApiClient', () => {
     };
 
     await expect(client.provisionTag(command)).resolves.toEqual({
-      status: 'succeeded', validationFingerprint: 'A1B2C3D4E5F6',
+      status: 'succeeded', nfcTagId: ids.tag, assignmentId: ids.assignment, validationFingerprint: 'A1B2C3D4E5F6',
     });
     expect(request.calls).toEqual([{
       endpoint: 'https://api.example/base/v1/administration/nfc-tags/provision',
@@ -164,7 +164,7 @@ describe('TapTimeAdministrationApiClient', () => {
       canonicalPayload: 'nfc:uid:v1:B55E8B6AEB30',
     };
     await expect(client.provisionBreakTag(command)).resolves.toEqual({
-      status: 'succeeded', validationFingerprint: 'A1B2C3D4E5F6',
+      status: 'succeeded', nfcTagId: ids.tag, assignmentId: ids.assignment, validationFingerprint: 'A1B2C3D4E5F6',
     });
     expect(request.calls).toEqual([{
       endpoint: 'https://api.example/base/v1/administration/nfc-tags/provision-break',
@@ -261,4 +261,24 @@ it('T116 inspect v2 preserves a configured API base path',async()=>{
  const transport=new FakeJsonPost();const client=new TapTimeAdministrationApiClient('https://example.invalid/api/',transport);
  transport.result=projectionResponse({status:'succeeded',assignment:'unassigned',customerName:null,locationName:null,nfcTagId:null,activeAssignmentId:null});
  expect(await client.inspectTag({expectedMembershipId:ids.membership,canonicalPayload:'nfc:uid:v1:AA'})).toMatchObject({status:'succeeded'});expect(transport.calls[0]!.endpoint).toBe('https://example.invalid/api/v2/administration/nfc-tags/inspect');
+});
+
+it('uses the setup-specific inspection endpoint and rejects malformed or unsuccessful answers', async () => {
+  const post = new FakeJsonPost();
+  const client = new TapTimeAdministrationApiClient('https://example.test/api', post);
+  const request = {expectedMembershipId:ids.membership,canonicalPayload:'nfc:uid:v1:AA'};
+  const known = {status:'succeeded',cardKind:'sun',nfcTagId:ids.tag,activeAssignmentId:null};
+  const valid = {status:'response' as const,statusCode:200,contentType:'application/json',body:JSON.stringify(known)};
+  post.result = valid;
+  expect(await client.inspectSetupTag(request)).toEqual(known);
+  expect(post.calls[0]).toMatchObject({endpoint:'https://example.test/api/v3/administration/nfc-tags/inspect',body:JSON.stringify(request)});
+  for (const result of [{...valid,body:JSON.stringify({...known,extra:true})},{...valid,statusCode:500},
+    {...valid,contentType:'text/plain'},{status:'transient_failure' as const}]) {
+    post.result = result;
+    expect(await client.inspectSetupTag(request)).toEqual({status:'unavailable'});
+  }
+  for (const result of [{...valid,statusCode:401},{...valid,statusCode:403},{status:'authority_rejected' as const}]) {
+    post.result = result;
+    expect(await client.inspectSetupTag(request)).toEqual({status:'forbidden'});
+  }
 });

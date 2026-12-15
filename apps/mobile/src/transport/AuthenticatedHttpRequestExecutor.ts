@@ -125,12 +125,15 @@ export class AuthenticatedHttpRequestExecutor implements AuthenticatedJsonPostPo
           ) {
             return { status: 'completed', value: { status: 'unavailable' } };
           }
-          // Only the invitation client reads named failures from these bounded response bodies.
+          // These clients distinguish named failures inside bounded response bodies.
+          const setupUnavailable = response.status === 503
+            && (endpoint.pathname === '/v1/administration/nfc-tags/sun/start'
+              || endpoint.pathname === '/v1/administration/nfc-tags/sun/step');
           const accountInvitation = this.preserveAccountInvitationErrors && (
             endpoint.pathname === '/v1/administration/employee-account-invitations'
             || (response.status === 429 && endpoint.pathname === '/v1/administration/employee-account-invitations/resend')
           );
-          if ((response.status === 429 || response.status >= 500) && !accountInvitation) {
+          if ((response.status === 429 || response.status >= 500) && !accountInvitation && !setupUnavailable) {
             const retryAfter = parseRetryAfter(response.headers.get('retry-after'));
             if (retryAfter.status === 'invalid') {
               return { status: 'completed', value: { status: 'unavailable' } };

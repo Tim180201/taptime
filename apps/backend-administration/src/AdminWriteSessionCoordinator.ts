@@ -2,7 +2,7 @@ import { boundedSearchPage, createSearchContext, createTargetAssignmentContext }
 import { isTargetAssignmentChangeRequest, type TargetAssignmentChangeRequest, type TargetAssignmentChangeResult,
   type TargetAssignmentQueryRequest, type TargetAssignmentQueryResult, type TargetAssignmentItem } from '@taptime/mobile-work-contract';
 import type { SearchRequests, SearchReadResult, SearchSetupResponse } from '@taptime/mobile-work-contract';
-import {isRemoveNfcTagRequest,type RemoveNfcTagRequest,type RemoveNfcTagResult,type InspectTagResultV2} from '@taptime/mobile-work-contract';
+import {isRemoveNfcTagRequest,type RemoveNfcTagRequest,type RemoveNfcTagResult,type InspectTagResultV2,type InspectTagResultV3} from '@taptime/mobile-work-contract';
 import {isInspectTagRequest,type InspectTagRequest,type InspectTagResult} from '@taptime/mobile-work-contract';
 import { isManageCustomerRequest, type ManageCustomerRequest, type ManageCustomerResult } from '@taptime/mobile-work-contract';
 import { isSetCustomerQuotaRequest, type SetCustomerQuotaRequest, type SetCustomerQuotaResult } from '@taptime/mobile-work-contract';
@@ -959,6 +959,17 @@ export class AdminWriteSessionCoordinator {
       const row=await client.query<{result:InspectTagResult}>('SELECT taptime_server.inspect_nfc_tag_v1($1) result',[request.canonicalPayload]);
       return {disposition:'commit',value:row.rows[0]!.result};
     },null);
+  }
+
+  async inspectTagV3(command: InspectTagRequest & {readonly accessToken: string}): Promise<InspectTagResultV3> {
+    const { accessToken, ...request } = command;
+    if (!isInspectTagRequest(request)) return {status: 'invalid_request'};
+    // Omitting nfcCustomerId selects administrator authority, including for unassigned tags.
+    return this.runWithAuthority<InspectTagResultV3>(accessToken, request.expectedMembershipId as MembershipId, null, {}, async client => {
+      const row = await client.query<{result: InspectTagResultV3}>(
+        'SELECT taptime_server.inspect_nfc_tag_v3($1) AS result', [request.canonicalPayload]);
+      return {disposition: 'commit', value: row.rows[0]!.result};
+    });
   }
 
   async inspectTagV2(command:InspectTagRequest & {readonly accessToken:string}):Promise<InspectTagResultV2> {

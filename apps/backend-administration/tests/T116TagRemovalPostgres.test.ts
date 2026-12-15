@@ -2,8 +2,8 @@ import {ManualLifecycleIngestionCoordinator,ServerCanonicalLifecycleIngestionCoo
 import type {SupabaseJwtAccessTokenVerifier} from '@taptime/backend-identity';
 import {CustomerId,OrganizationId,NfcAssignmentId,NfcTagId,WorkEventId,createTimestamp,customerAssignmentTarget} from '@taptime/core';
 import { randomUUID } from 'node:crypto';
-import { Pool } from 'pg';
-import { beforeAll, beforeEach, afterAll, it, expect } from 'vitest';
+import { Client, Pool } from 'pg';
+import { beforeAll, beforeEach, afterAll, it, expect, vi } from 'vitest';
 import { migrate, B3_SCHEMA, B3_MIGRATION_TABLE } from '@taptime/backend-schema';
 import { AdminWriteSessionCoordinator } from '../src/index.js';
 import { seedC3C, truncateC3C, ids, membershipIds, fixtureTokens, fixtureAccessTokenVerifier } from './fixtures.js';
@@ -65,6 +65,15 @@ it('manager removes cards in own scope and break cards, without leaking other sc
  await pool.query("INSERT INTO taptime_server.work_target_location_assignments(id,organization_id,target_type,target_id,location_id) SELECT gen_random_uuid(),organization_id,target_type,target_id,$2 FROM taptime_server.work_targets WHERE organization_id=$1 AND active AND target_id<>$3",[ids.organizationA,locA,ids.customerA]);
  await pool.query('UPDATE taptime_server.organizations SET locations_enabled=true,row_version=row_version+1 WHERE id=$1',[ids.organizationA]);
  const manager={accessToken:fixtureTokens.employeeA,expectedMembershipId:membershipIds.employeeA};
+
+ // A location manager with real NFC permissions must be stopped before the setup-only SQL call.
+ const inspection = {...manager,canonicalPayload:await payload()};
+ expect(await setup.inspectTagV2(inspection)).toMatchObject({status:'succeeded',nfcTagId:ids.tagAssignedA});
+ const queries = vi.spyOn(Client.prototype,'query');
+ try {
+   expect(await setup.inspectTagV3(inspection)).toEqual({status:'forbidden'});
+   expect(queries.mock.calls.some(([sql]) => String(sql).includes('inspect_nfc_tag_v3'))).toBe(false);
+ } finally { queries.mockRestore(); }
 
  const other=await setup.createCustomer({...admin,commandId:randomUUID(),displayName:'Andere',locationId:locB});if(other.status!=='succeeded')throw new Error('customer');
  expect(await setup.provisionNfcTag({...admin,commandId:randomUUID(),customerId:other.customer.id,displayName:'Andere Karte',canonicalPayload:'nfc:uid:v1:CC'})).toMatchObject({status:'succeeded'});
@@ -129,4 +138,65 @@ it.each(['work','break'] as const)('removing a %s card leaves running time and p
  }
  expect(await manual.ingestManual({accessToken:fixtureTokens.employeeA,expectedMembershipId:membershipIds.employeeA,workEvent:{id:WorkEventId(randomUUID()),target:customerAssignmentTarget(CustomerId(ids.customerA))},receipt:{id:randomUUID(),attemptNumber:1}})).toMatchObject({decision:{status:'time_entry_stopped'}});
  expect((await pool.query('SELECT status FROM taptime_server.time_entries')).rows).toEqual([{status:'stopped'}]);
+});
+
+it.each(['uid', 'sun'] as const)('inspect v3 keeps the %s card and reports only its current assignment through removal and reuse', async cardKind => {
+  const canonicalPayload = await payload();
+  const command = {...admin, canonicalPayload};
+  if (cardKind === 'sun') {
+    await pool.query(`UPDATE taptime_server.nfc_tags SET card_kind='sun', sun_key_version=1,
+      sun_provisioned_at=now(), sun_provisioned_counter=7 WHERE id=$1`, [ids.tagAssignedA]);
+  }
+  const known = {status:'succeeded', cardKind, nfcTagId:ids.tagAssignedA};
+  expect(await setup.inspectTagV3(command)).toEqual({...known, activeAssignmentId:ids.assignmentA});
+  expect(await setup.removeTag(removal())).toMatchObject({status:'succeeded'});
+  expect(await setup.provisionBreakNfcTag({...admin, commandId:randomUUID(), displayName:'Pause',
+    canonicalPayload:'nfc:uid:v1:DD'})).toMatchObject({status:'succeeded'});
+  expect(await setup.inspectTagV3(command)).toEqual({...known, activeAssignmentId:null});
+  expect(await setup.inspectTagV2(command)).toMatchObject({assignment:'unassigned', nfcTagId:null, activeAssignmentId:null});
+  const reuse = {...command, commandId:randomUUID(), customerId:ids.customerA, displayName:'Neuer Eingang'};
+  const result = await setup.reuseTag(reuse);
+  expect(result).toMatchObject({status:'succeeded'});
+  expect(await setup.reuseTag(reuse)).toEqual(result);
+  const rows = await pool.query(`SELECT a.id, t.sun_provisioned_counter AS counter FROM taptime_server.nfc_assignments a
+    JOIN taptime_server.nfc_tags t ON t.id=a.nfc_tag_id WHERE t.id=$1 AND a.active`, [ids.tagAssignedA]);
+  expect(rows.rows).toEqual([{id:expect.any(String), counter:cardKind === 'sun' ? 7 : null}]);
+  expect(rows.rows[0].id).not.toBe(ids.assignmentA);
+  expect(await setup.inspectTagV3(command)).toEqual({...known, activeAssignmentId:rows.rows[0].id});
+});
+
+it('inspect v3 makes foreign and unknown cards indistinguishable and rejects invalid authority', async () => {
+  const canonicalPayload = await payload();
+  const other = {accessToken:fixtureTokens.adminB, expectedMembershipId:membershipIds.adminB};
+  const empty = {status:'succeeded', cardKind:null, nfcTagId:null, activeAssignmentId:null};
+  expect(await setup.inspectTagV3({...other, canonicalPayload})).toEqual(empty);
+  expect(await setup.inspectTagV3({...admin, canonicalPayload:'nfc:uid:v1:FF'})).toEqual(empty);
+  expect(await setup.inspectTagV3({...admin, canonicalPayload:'nfc:uid:v1:BB'}))
+    .toEqual({status:'succeeded', cardKind:'uid', nfcTagId:ids.tagUnassignedA, activeAssignmentId:null});
+  expect(await setup.inspectTagV3({...admin, canonicalPayload:'invalid'})).toEqual({status:'invalid_request'});
+  expect(await setup.inspectTagV3({...admin, canonicalPayload, expectedMembershipId:membershipIds.adminB})).toEqual({status:'forbidden'});
+  expect(await setup.inspectTagV3({...admin, canonicalPayload, accessToken:fixtureTokens.rejected})).toEqual({status:'unauthorized'});
+  expect(await setup.inspectTagV3({accessToken:fixtureTokens.employeeA, expectedMembershipId:membershipIds.employeeA, canonicalPayload}))
+    .toEqual({status:'forbidden'});
+});
+
+it('inspect v3 grants execute only to the setup role and its function owner', async () => {
+  const roles = await pool.query(`SELECT rolname FROM pg_roles WHERE rolname LIKE 'taptime_%'
+    AND NOT rolsuper AND NOT rolcanlogin AND has_function_privilege(oid, 'taptime_server.inspect_nfc_tag_v3(text)', 'EXECUTE')
+    ORDER BY rolname`);
+  expect(roles.rows.map(row => row.rolname)).toEqual(['taptime_admin_setup','taptime_admin_setup_data_function_owner']);
+});
+it.each(['wrong role','wrong actor'])('inspect v3 checks the effective role and active membership in SQL (%s)', async fault => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(fault === 'wrong role' ? 'SET LOCAL ROLE taptime_admin_setup_data_function_owner' : 'SET LOCAL ROLE taptime_admin_setup');
+    await client.query(`SELECT set_config('app.organization_id',$1,true),set_config('app.membership_id',$2,true),
+      set_config('app.user_id',$3,true),set_config('app.membership_role','administrator',true)`,
+      [ids.organizationA,membershipIds.adminA,fault === 'wrong actor' ? ids.employeeA : ids.adminA]);
+    await expect(client.query("SELECT taptime_server.inspect_nfc_tag_v3('nfc:uid:v1:AA')")).rejects.toMatchObject({code:'42501',message:'Card inspection denied'});
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
 });

@@ -450,6 +450,7 @@ describe('migration 007, roles and database contracts', () => {
           'insert_admin_setup_nfc_tag_v1',
           'inspect_nfc_tag_v1',
           'inspect_nfc_tag_v2',
+          'inspect_nfc_tag_v3',
           'is_current_customer_creation_v1',
           'is_current_customer_deactivation_v1',
           'is_current_project_creation_v1',

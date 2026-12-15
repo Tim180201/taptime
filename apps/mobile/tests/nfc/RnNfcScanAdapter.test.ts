@@ -348,3 +348,23 @@ it('T112 holds quiet Android reader mode until setup I/O drains',async()=>{
  expect(nfcManagerMock.unregisterTagEvent).not.toHaveBeenCalled();
  written.resolve();await pending;expect(nfcManagerMock.unregisterTagEvent).toHaveBeenCalledOnce();
 });
+
+it('waits for the next Android discovery without polling, re-registering or replaying a command', async () => {
+  vi.clearAllMocks();
+  const adapter = createAdapter({platform:'android'});
+  const action = vi.fn<import('../../src/nfc/IosNfcSession').CapturedTagAction>()
+    .mockResolvedValueOnce({status:'failed',message:'Noch einmal anhalten',waitForCard:true})
+    .mockResolvedValue({status:'succeeded'});
+  const pending = adapter.scanWithTagAction!(action);
+  await vi.waitFor(() => expect(nfcManagerMock.registerTagEvent).toHaveBeenCalledOnce());
+  const tag = {id:'04AABBCCDDEEFF', techTypes:['android.nfc.tech.IsoDep']};
+  discoverListener()(tag);
+  await vi.waitFor(() => expect(action).toHaveBeenCalledOnce());
+  expect(action.mock.calls[0]![2]).toBeDefined();
+  expect(nfcManagerMock.unregisterTagEvent).not.toHaveBeenCalled();
+  discoverListener()(tag);
+  await pending;
+  expect(action).toHaveBeenCalledTimes(2);
+  expect(nfcManagerMock.registerTagEvent).toHaveBeenCalledOnce();
+  expect(nfcManagerMock.unregisterTagEvent).toHaveBeenCalledOnce();
+});

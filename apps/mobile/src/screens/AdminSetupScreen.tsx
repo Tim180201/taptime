@@ -1,3 +1,4 @@
+import { alreadyConfiguredMessage, holdAgain } from '../administration/SunCardSetup';
 import {DestructiveDialog} from '../design/DestructiveDialog';
 import {useSearchPages} from '../search/useSearchPages';
 import {SearchField,SearchStatus} from '../search/SearchControls';
@@ -63,10 +64,10 @@ export function AdminSetupScreen({ administration }: { readonly administration: 
     }
   }, [state.pendingTag?.customerId, state.pendingTag?.displayName]);
   useEffect(() => {
-    if (state.status === 'ready' && state.outcome?.status === 'tag_provisioned') {
-      setAssigning(false); setCustomerId(''); setTagName(''); setNameEdited(false);
+    if (receipt?.status === 'tag_provisioned') {
+      setAssigning(false); setCustomerId(''); setTagName(''); setNameEdited(false); setPauseTag(false);
     }
-  }, [state]);
+  }, [receipt]);
   const scanning=state.status==='capturing'||state.status==='writing';
   const locked=state.status==='submitting'||state.status==='creating_customer';
   const goBack=()=>{if(locked)return;if(scanning){void administration.cancel();return;}setAssigning(false);};
@@ -85,6 +86,7 @@ export function AdminSetupScreen({ administration }: { readonly administration: 
     if (!form.validate()) return;
 
     if(!pauseTag&&!pending&&(customers.state.busy||customers.state.failed))return;
+    setRemovalMessage(null);
     if (pauseTag) void administration.provisionBreak(tagName);
     else void administration.provision(customerId, tagName);
   };
@@ -92,7 +94,7 @@ export function AdminSetupScreen({ administration }: { readonly administration: 
     {assigning ? <>
       <SubviewBack label="Karten" disabled={locked} onBack={goBack}/>
       <Text accessibilityRole="header" style={styles.title}>NFC-Karte einrichten</Text>
-      <Text style={styles.muted}>Wähle ein Arbeitsziel und gib der Karte einen Namen. Tippe dann auf den Kreis und halte dein Handy an die Karte, bis sie zugeordnet ist. Dabei wird die Karte beschrieben und ihr bisheriger Inhalt ersetzt.</Text>
+      <Text style={styles.muted}>Wähle ein Arbeitsziel und gib der Karte einen Namen. Tippe dann auf den Kreis und halte dein Handy an die Karte, bis sie zugeordnet ist. Beim Beschreiben wird der bisherige Inhalt ersetzt. Karten mit eingerichtetem Echtheitsnachweis behalten ihren Inhalt.</Text>
       <RequiredField form={form} error={!pauseTag && !customerId ? "Bitte einen Kunden oder Pause wählen." : null}><Text style={styles.label}>Arbeitsziel</Text>
       <SearchField value={customers.input} onChange={customers.setSearch} disabled={busy||pending}/><SearchStatus state={customers.state} onRetry={customers.pager.retry} onClear={()=>customers.setSearch('')}/><View accessibilityRole="list">{customers.state.items.filter((customer) => customer.active).map((customer) => <ActionButton
         key={customer.id} title={customer.displayName} tone={!pauseTag && customerId === customer.id ? 'primary' : 'secondary'}
@@ -109,7 +111,7 @@ export function AdminSetupScreen({ administration }: { readonly administration: 
       <TouchTarget accessibilityRole="button" accessibilityLabel={pending ? "Zuordnung erneut versuchen" : "Karte einrichten"} disabled={busy}
         accessibilityState={{ disabled: busy }} onPress={capture} style={styles.capture}>
         <LineIcon name="capture" size={48} color={mobileTokens.color.accent} />
-        <Text style={{ fontWeight: '800', textAlign: 'center' }}>{state.status === 'creating_customer' ? 'Kunde wird angelegt …' : busy ? 'Karte wird eingerichtet …' : pending ? 'Zuordnung erneut versuchen' : 'Karte einrichten'}</Text>
+        <Text style={{ fontWeight: '800', textAlign: 'center' }}>{state.status === 'creating_customer' ? 'Kunde wird angelegt …' : state.status === 'capturing' && state.retap ? holdAgain : busy ? 'Karte wird eingerichtet … nicht wegnehmen.' : pending ? 'Zuordnung erneut versuchen' : 'Karte einrichten'}</Text>
       </TouchTarget>
       <ActionButton title="Abbrechen" tone="quiet" disabled={locked} onPress={goBack} />
     </> : <>
@@ -160,9 +162,9 @@ function presentAssignment(
 
 export function presentAdminSetupState(state: AdminSetupState, platform = 'android'): { title: string; message: string } {
   if (state.status === 'creating_customer') return { title: 'Kunde wird angelegt', message: 'Kunde und Standort werden gemeinsam gespeichert.' };
+  if (state.status === 'capturing' && state.retap) return { title: 'Einrichtung fortsetzen', message: holdAgain };
   if (state.status === 'capturing') return { title: 'Bereit zum Erfassen', message: platform === 'ios' ? 'Halte dein iPhone an die neue Karte.' : 'Halte das Android-Gerät an die neue Karte.' };
-  if (state.status === 'writing') return { title: 'Karte wird beschrieben', message: 'Halte dein Handy weiter an die Karte.' };
-  if (state.status === 'submitting') return { title: 'Karte wird sicher eingerichtet', message: 'Die Karte und ihre Zuordnung werden gemeinsam gespeichert.' };
+  if (state.status === 'writing' || state.status === 'submitting') return { title: 'Karte wird eingerichtet …', message: 'Bitte nicht wegnehmen.' };
   if (state.status !== 'ready' || state.outcome === null) return { title: 'Einrichtung bereit', message: 'Wähle einen Kunden und gib eine Kartenbezeichnung ein.' };
   switch (state.outcome.status) {
     case 'tag_checked': return {title: state.outcome.assignment==='customer'?state.outcome.customerName??'Kunde':state.outcome.assignment==='break'?'Pause':'Nicht zugeordnet', message:`Standort: ${state.outcome.locationName??'Ohne Standortzuordnung'}`};
@@ -174,7 +176,10 @@ export function presentAdminSetupState(state: AdminSetupState, platform = 'andro
     case 'customer_location_required': return { title: 'Standort fehlt', message: 'Wähle einen Standort für den neuen Kunden. Deine Eingaben bleiben erhalten.' };
     case 'customer_forbidden': return { title: 'Kunde nicht angelegt', message: 'Du darfst an diesem Standort keinen Kunden anlegen. Aktualisiere die Standortauswahl. Deine Eingaben bleiben erhalten.' };
     case 'customer_request_failed': return { title: 'Noch keine Bestätigung', message: 'Prüfe deine Verbindung und versuche es mit denselben Eingaben erneut. Der Kunde wird dabei nicht doppelt angelegt.' };
-    case 'tag_provisioned': return { title: 'Karte erfolgreich zugeordnet', message: 'Die Karte und ihre Zuordnung sind gespeichert.' };
+    case 'tag_interrupted': return { title: 'Einrichtung fortsetzen', message: holdAgain };
+    case 'tag_provisioned': return state.outcome.alreadyConfigured
+      ? { title: alreadyConfiguredMessage, message: 'Die bisherige Zuordnung bleibt erhalten.' }
+      : { title: 'Karte eingerichtet', message: 'Die Karte und ihre Zuordnung sind gespeichert.' };
     case 'tag_already_registered': return { title: 'Karte bereits registriert', message: 'Die bisherige Zuordnung bleibt erhalten.' };
     case 'tag_write_failed': return { title: 'Karte konnte nicht beschrieben werden, nichts wurde registriert', message: {
       ndef_not_supported: 'Die Karte wurde nicht eingerichtet. Verwende eine andere beschreibbare Karte.',
@@ -191,7 +196,9 @@ export function presentAdminSetupState(state: AdminSetupState, platform = 'andro
     case 'cancelled': return { title: 'Erfassung abgebrochen', message: 'Es wurden keine Kartendaten gesendet.' };
     case 'nfc_unavailable': return { title: 'NFC nicht verfügbar', message: 'Die Karte wurde nicht eingerichtet. Prüfe, ob NFC am Handy eingeschaltet ist.' };
     case 'session_rejected': return { title: 'Sitzung nicht mehr gültig', message: 'Bitte melde dich erneut an.' };
-    case 'request_failed': return { title: 'Einrichtung nicht abgeschlossen', message: 'Ob die Zuordnung gespeichert wurde, ist noch unklar. Versuche die Zuordnung erneut. Die Angaben bleiben dafür erhalten; die Karte musst du nicht erneut antippen.' };
+    case 'request_failed': return { title: 'Einrichtung nicht abgeschlossen', message: state.pendingTag
+      ? 'Ob die Zuordnung gespeichert wurde, ist noch unklar. Versuche die Zuordnung erneut. Die Angaben bleiben dafür erhalten. Die Karte musst du nicht erneut antippen.'
+      : 'Prüfe deine Verbindung und starte die Einrichtung erneut.' };
     default: return state.outcome satisfies never;
   }
 }

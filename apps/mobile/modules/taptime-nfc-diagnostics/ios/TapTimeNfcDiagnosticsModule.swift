@@ -7,7 +7,7 @@ public class TapTimeNfcDiagnosticsModule: Module {
   private let phases: Set<String> = ["requested", "connected", "read", "action_finished",
     "cancel_ok", "cancel_failed", "session_closed", "deadline_expired",
     "write_started", "readback_started", "readback_verified", "reconnect_started",
-    "registration_started", "registration_finished"]
+    "registration_started", "registration_finished", "sun_not_configured"]
 
   public func definition() -> ModuleDefinition {
     Name("TapTimeNfcDiagnostics")

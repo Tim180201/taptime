@@ -82,9 +82,9 @@ export class ExclusiveNfcCaptureArbiter {
     this.activeReader = active;
     try {
       if (action !== undefined && this.native.scanWithTagAction !== undefined) {
-        return await this.native.scanWithTagAction((capture, session) => {
+        return await this.native.scanWithTagAction((capture, session, channel) => {
           card?.claim(capture.payload);
-          return action(capture, session);
+          return action(capture, session, channel);
         });
       }
       const capture = await this.native.scan();
