@@ -403,6 +403,48 @@ describe('native NFC intent boundary', () => {
     } finally { cards.stop(); await h.close(); }
   });
 
+  it.each(['renewal first','link first'])('waits for foreground grant renewal before a warm UID read (%s)', async order => {
+    const h = ingressHarness();
+    const store = {read:async () => '0',write:vi.fn(async () => {})};
+    const post = vi.fn(async () => ({status:'unavailable' as const}));
+    let receive!: (event:{url:string}) => void;
+    let app!: (state:'background'|'active') => void;
+    const cards = new CardOpening('ios',{
+      currentState:'active',addEventListener:(_,listener) => { app = listener; return {remove(){}}; },
+    },{
+      getInitialURL:async () => null,
+      addEventListener:(_,listener) => { receive = listener; return {remove(){}}; },
+    },store,new SunLinkReceiver(new URL('https://api.example.test'),{post},store),h.capture);
+    let release = () => {};
+    try {
+      await h.runtime.start();
+      await h.ready();
+      await h.capture.waitForCaptureGrant();
+      cards.start();
+      cards.capability.setVisible(true);
+      await cards.restored();
+      await vi.waitFor(() => expect(cards.capability.getState().enabled).toBe(false));
+      h.readerScan.mockResolvedValueOnce({status:'captured',payload:createCanonicalNfcUidPayload('04AABBCC'),
+        capturedAt:createTimestamp('2026-10-14T10:00:02.000Z')});
+      const before = h.leaseCalls();
+      release = h.delayNextLease();
+      app('background');
+      const event = {url:link.split('?')[0]};
+      if (order === 'link first') receive(event);
+      app('active');
+      h.capture.triggerForeground();
+      if (order === 'renewal first') receive(event);
+      await vi.waitFor(() => expect(h.leaseCalls()).toBeGreaterThan(before));
+      expect(h.readerScan).not.toHaveBeenCalled();
+      release();
+      await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+      expect(h.readerScan).toHaveBeenCalledOnce();
+      expect(h.appendEvent).toHaveBeenCalledOnce();
+      expect(post).not.toHaveBeenCalled();
+      expect(store.write).not.toHaveBeenCalled();
+    } finally { release(); cards.stop(); await h.close(); }
+  });
+
   it.each(['retry', 'stale online signal', 'queued tap'] as const)(
     'sends only an immediate first SUN receipt over v2 and preserves queued bytes over v6 (%s)', async mode => {
       const requests: {path:string; body:string}[] = [];

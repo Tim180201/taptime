@@ -50,7 +50,7 @@ export class CardOpening {
   private opened = false;
   private processing = 0;
   private pending: { url: string | null; session?: LinkSession | null }[] = [];
-  private requestedRead: LinkSession | null = null;
+  private requestedRead: { session: LinkSession; grantReady: boolean } | null = null;
   private preferenceKey: string | null = null;
   private listening = false;
   private startTimer?: ReturnType<typeof setTimeout>;
@@ -177,8 +177,16 @@ export class CardOpening {
         this.requestedRead = null;
         if (url === null) {
           if (!session) { this.notice('sign_in'); continue; }
-          this.requestedRead = session;
+          const request = {session, grantReady:false};
+          this.requestedRead = request;
           this.publish({opening:this.state.opening + 1,notice:null});
+          // Other foreground listeners can start renewal in the same AppState
+          // dispatch. Wait for it before opening a reader it would cancel.
+          void Promise.resolve().then(() => this.capture.waitForCaptureGrant()).then(() => {
+            if (this.requestedRead !== request) return;
+            this.requestedRead.grantReady = true;
+            this.update();
+          });
           continue;
         }
         this.processing++;
@@ -196,9 +204,9 @@ export class CardOpening {
     // Wait for navigation and the local grant. An already open reader handles
     // a late notification itself. Consume the request before scan publishes state.
     if (this.requestedRead) {
-      if (!this.requestedRead.current() || this.capture.getState().status === 'scanning') {
+      if (!this.requestedRead.session.current() || this.capture.getState().status === 'scanning') {
         this.requestedRead = null;
-      } else if (this.active && this.visible && this.capture.canReadCard()) {
+      } else if (this.requestedRead.grantReady && this.active && this.visible && this.capture.canReadCard()) {
         this.requestedRead = null;
         void this.capture.scan().catch(() => this.notice('unavailable'));
       }

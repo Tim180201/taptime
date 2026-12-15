@@ -260,6 +260,24 @@ it('does not open a second reader when the UID notification arrives during a sca
   h.stop();
 });
 
+it('cannot release a newer read when an earlier grant check completes', async () => {
+  const h = fixture('ios',null,'administrator');
+  await h.start();
+  const grants: (() => void)[] = [];
+  h.capture.waitForCaptureGrant = () => new Promise<void>(resolve => grants.push(resolve));
+  h.link(withoutProof[0][1]);
+  await vi.advanceTimersByTimeAsync(0);
+  h.link(withoutProof[1][1]);
+  await vi.advanceTimersByTimeAsync(0);
+  grants[0]();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(h.capture.scan).not.toHaveBeenCalled();
+  grants[1]();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(h.capture.scan).toHaveBeenCalledOnce();
+  h.stop();
+});
+
 it.each(['inactive','background','other tab'] as const)(
   'only starts a pending UID read in the current foreground capture view (%s)', async transition => {
     const h = fixture('ios',withoutProof[0][1],'administrator');
