@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createCanonicalNfcUidPayload } from '@taptime/core';
+import { createCanonicalNfcUidPayload, createTimestamp } from '@taptime/core';
 import { act, createElement, useEffect, useImperativeHandle, type ReactNode, type Ref } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { fireEvent } from '@testing-library/react';
@@ -15,11 +15,11 @@ vi.mock('react-native', () => {
   type Props = { children?: ReactNode; onPress?: () => void; disabled?: boolean; accessibilityRole?: string;
     accessibilityLabel?: string; accessibilityState?: { selected?: boolean }; onLayout?: (event: unknown) => void };
   const element = ({ children, onPress, disabled, accessibilityRole, accessibilityLabel, accessibilityState, onLayout }: Props) => {
-    useEffect(() => { onLayout?.({ nativeEvent: { layout: { y: native.headingY } } }); }, []);
+    useEffect(() => { onLayout?.({ nativeEvent: { layout: { y: native.headingY, height: 844 } } }); }, []);
     return createElement(onPress ? 'button' : 'div', { onClick: onPress, disabled, role: accessibilityRole,
       'aria-label': accessibilityLabel, 'aria-selected': accessibilityState?.selected }, children);
   };
-  return { RefreshControl: () => null, View: element, Text: element, Pressable: element,
+  return { Modal: element, RefreshControl: () => null, View: element, Text: element, Pressable: element,
     ScrollView: ({ ref, children }: { ref?: Ref<unknown>; children?: ReactNode }) => {
       useImperativeHandle(ref, () => ({ scrollTo: native.scroll })); return createElement('div', {}, children);
     },
@@ -37,8 +37,9 @@ const locationA = '50000000-0000-4000-8000-000000000001';
 const customer = { id: '40000000-0000-4000-8000-000000000001', displayName: 'Neuer Kunde', active: true };
 const snapshot: AdminSessionSnapshot = { generation: 1, session: { userId: '10000000-0000-4000-8000-000000000001', membershipId: '20000000-0000-4000-8000-000000000001', organizationId: '30000000-0000-4000-8000-000000000001', role: 'standortleitung', nfcSetupAvailable: true, locationsEnabled: true } };
 const empty = { status: 'succeeded' as const, organization: { id: snapshot.session.organizationId, name: 'Testbetrieb' }, customers: [] as typeof customer[], nfcTags: [], nextCursor: null };
-function harness(locations = [{ id: locationA, displayName: 'Nord' }]) {
-  let current = snapshot;
+function harness(locations = [{ id: locationA, displayName: 'Nord' }], administrator = false) {
+  let current: AdminSessionSnapshot = administrator
+    ? {...snapshot, session:{...snapshot.session, role:'administrator'}} : snapshot;
   const online = vi.fn(async () => true);
   const api = { manageCustomer: vi.fn<NonNullable<AdminSetupApiPort['manageCustomer']>>(async()=>({status:'succeeded'})), readProjection: vi.fn<AdminSetupApiPort['readProjection']>(async () => empty),
     readCustomerCreationProjection: vi.fn<NonNullable<AdminSetupApiPort['readCustomerCreationProjection']>>(async()=>empty),
@@ -257,4 +258,57 @@ it('confirms an active SUN card on the same target without asking for another ta
   expect(presentAdminSetupState({status:'ready',projection:empty,
     outcome:{status:'tag_provisioned',validationFingerprint:'private',alreadyConfigured:true}}))
     .toEqual({title:'Karte ist bereits eingerichtet.',message:'Die bisherige Zuordnung bleibt erhalten.'});
+});
+
+it('keeps the selected customer available through removal, SUN reuse and immediate setup on the same screen', async () => {
+  const h = harness(undefined, true);
+  let assignment: string | null = 'original';
+  const tag = {id:'card',displayName:'Eingang',validationFingerprint:'ABCDEF123456'};
+  // The actual setup_tags page never includes setup_customers and vice versa.
+  h.api.readProjection.mockImplementation(async () => ({...empty,nfcTags:[{...tag,
+    assignmentState:assignment ? 'assigned' : 'unassigned', assignmentType:assignment ? 'work' : null,
+    targetCustomerId:assignment ? customer.id : null, activeAssignmentId:assignment}]}));
+  h.api.readCustomerCreationProjection.mockResolvedValue({...empty,customers:[customer]});
+  const removeTag = vi.fn(async () => { assignment = null; return {status:'succeeded',removedAt:new Date().toISOString()}; });
+  const reuseTag = vi.fn(async () => { assignment = 'replacement'; return {status:'succeeded',validationFingerprint:tag.validationFingerprint}; });
+  const inspectSetupTag = vi.fn(async () => ({status:'succeeded',cardKind:'sun',nfcTagId:tag.id,activeAssignmentId:assignment}));
+  const sunRound = vi.fn();
+  Object.assign(h.api,{removeTag,reuseTag,inspectSetupTag,sunRound});
+  Object.assign(h.nfc,{scanWithTagAction:async (action:import('../../src/nfc/IosNfcSession').CapturedTagAction) => {
+    const capture = {...await h.nfc.scan(), capturedAt:createTimestamp('2026-07-14T08:30:00.000Z')};
+    await action(capture,undefined,{connect:vi.fn(),transceive:vi.fn(),close:vi.fn()});
+    return capture;
+  }});
+  await h.coordinator.start();
+  await act(async () => root.render(createElement(AdminSetupScreen,{administration:h.coordinator})));
+  await click('Karte einrichten');
+  await click('Abbrechen');
+  await click('Karte Eingang entfernen');
+  await click('Entfernen bestätigen');
+  expect(removeTag).toHaveBeenCalledOnce();
+  expect(h.coordinator.getState()).toMatchObject({projection:{customers:[customer]}});
+  await click('Karte einrichten');
+  await click(customer.displayName);
+  await click('Karte einrichten');
+  expect(reuseTag).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({customerId:customer.id}));
+  expect(container.textContent).toContain('Karte eingerichtet');
+  expect(container.textContent).not.toContain('Karte entfernt.');
+  expect(h.coordinator.getState()).toMatchObject({projection:{customers:[customer],nfcTags:[{activeAssignmentId:'replacement'}]}});
+  await click('Karte einrichten');
+  await click(customer.displayName);
+  await click('Karte einrichten');
+  expect(container.textContent).toContain('Karte ist bereits eingerichtet.');
+  expect(inspectSetupTag).toHaveBeenCalledTimes(2);
+  expect(h.writer.write).not.toHaveBeenCalled();
+  expect(sunRound).not.toHaveBeenCalled();
+  await click('Karte einrichten');
+  await act(async () => { await h.coordinator.querySearch('setup_customers',{kind:'customers',search:'Neuer',cursor:null}); });
+  expect(container.textContent).toContain('NFC-Karte einrichten');
+});
+
+it('promises a retry without the card only when the registration command is still pending', () => {
+  const failed = {status:'ready' as const,projection:empty,outcome:{status:'request_failed' as const}};
+  expect(presentAdminSetupState(failed).message).not.toContain('nicht erneut antippen');
+  expect(presentAdminSetupState({...failed,pendingTag:{customerId:customer.id,displayName:'Eingang'}}).message)
+    .toContain('nicht erneut antippen');
 });

@@ -160,7 +160,8 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
         if(!this.isManagementCurrent(authorityGeneration,snapshot))return {status:'forbidden'};
         if(refreshed.status==='authority_rejected'){this.rejectAuthority();return {status:'forbidden'};}
         // Preserve the confirmed removal even if its list reload loses connectivity.
-        const projection=refreshed.status==='succeeded'?refreshed:{...previous,nfcTags:previous.nfcTags.map(tag=>
+        const cards = refreshed.status === 'succeeded' ? refreshedCards(previous, refreshed) : null;
+        const projection=cards ?? {...previous,nfcTags:previous.nfcTags.map(tag=>
           tag.id===nfcTagId&&tag.activeAssignmentId===expectedAssignmentId?{...tag,assignmentState:'unassigned' as const,assignmentType:null,targetCustomerId:null,activeAssignmentId:null}:tag)};
         this.projectionInvalidated=false;
         this.setState({status:'ready',projection,outcome:null});
@@ -499,8 +500,11 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
           if (this.isTagAuthorityCurrent(snapshot) && this.state.status === 'ready' && this.state.outcome === outcome) {
             if (result?.status === 'authority_rejected') this.rejectAuthority();
             else if (result?.status === 'succeeded') {
-              this.projectionInvalidated = false;
-              this.setState({ status: 'ready', projection: result, outcome });
+              const projection = refreshedCards(this.state.projection, result);
+              if (projection) {
+                this.projectionInvalidated = false;
+                this.setState({ status: 'ready', projection, outcome });
+              }
             }
           }
         }
@@ -634,6 +638,13 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
       pendingTag: { customerId: pending.customerId, displayName: pending.displayName } });
     for (const listener of this.listeners) listener();
   }
+}
+
+// setup_tags and setup_customers are independent pages. A tag refresh must not
+// erase the customers still displayed by the picker in the current session.
+function refreshedCards(current: AdminSetupProjection, page: AdminSetupProjection): AdminSetupProjection | null {
+  if (page.organization.id !== current.organization.id) return null;
+  return { ...page, customers: current.customers };
 }
 
 function mergeProjection(current: Extract<AdminSetupState, { status: 'ready' }>['projection'], next: Extract<Awaited<ReturnType<AdminSetupApiPort['readProjection']>>, { status: 'succeeded' }>, requestedCursor: string): Extract<AdminSetupState, { status: 'ready' }>['projection'] | null {

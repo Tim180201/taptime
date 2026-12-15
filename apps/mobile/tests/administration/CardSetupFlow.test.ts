@@ -384,3 +384,17 @@ it('cancels the original operation when the account changes during inspection af
   expect(h.api.sunRound).not.toHaveBeenCalled();
   expect(h.feedback.perform).not.toHaveBeenCalled();
 });
+
+it.each(['remove','setup'])('does not combine customers with another organization’s card page after %s', async operation => {
+  const h = await setup();
+  h.api.readProjection.mockResolvedValue({...projection,organization:{id:'other',name:'Other'},customers:[],
+    nfcTags:[{...tag,id:'other-tag'}]});
+  if (operation === 'remove') {
+    Object.assign(h.api,{removeTag:async () => ({status:'succeeded',removedAt:new Date().toISOString()})});
+    await h.coordinator.removeTag(tag.id,tag.activeAssignmentId);
+  } else {
+    await h.run();
+  }
+  expect(h.coordinator.getState()).toMatchObject({status:'ready',projection:{organization:projection.organization,
+    customers:projection.customers,nfcTags:[{id:tag.id,activeAssignmentId:operation === 'remove' ? null : tag.activeAssignmentId}]}});
+});

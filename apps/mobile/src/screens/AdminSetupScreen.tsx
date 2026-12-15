@@ -64,10 +64,10 @@ export function AdminSetupScreen({ administration }: { readonly administration: 
     }
   }, [state.pendingTag?.customerId, state.pendingTag?.displayName]);
   useEffect(() => {
-    if (state.status === 'ready' && state.outcome?.status === 'tag_provisioned') {
-      setAssigning(false); setCustomerId(''); setTagName(''); setNameEdited(false);
+    if (receipt?.status === 'tag_provisioned') {
+      setAssigning(false); setCustomerId(''); setTagName(''); setNameEdited(false); setPauseTag(false);
     }
-  }, [state]);
+  }, [receipt]);
   const scanning=state.status==='capturing'||state.status==='writing';
   const locked=state.status==='submitting'||state.status==='creating_customer';
   const goBack=()=>{if(locked)return;if(scanning){void administration.cancel();return;}setAssigning(false);};
@@ -196,7 +196,9 @@ export function presentAdminSetupState(state: AdminSetupState, platform = 'andro
     case 'cancelled': return { title: 'Erfassung abgebrochen', message: 'Es wurden keine Kartendaten gesendet.' };
     case 'nfc_unavailable': return { title: 'NFC nicht verfügbar', message: 'Die Karte wurde nicht eingerichtet. Prüfe, ob NFC am Handy eingeschaltet ist.' };
     case 'session_rejected': return { title: 'Sitzung nicht mehr gültig', message: 'Bitte melde dich erneut an.' };
-    case 'request_failed': return { title: 'Einrichtung nicht abgeschlossen', message: 'Ob die Zuordnung gespeichert wurde, ist noch unklar. Versuche die Zuordnung erneut. Die Angaben bleiben dafür erhalten; die Karte musst du nicht erneut antippen.' };
+    case 'request_failed': return { title: 'Einrichtung nicht abgeschlossen', message: state.pendingTag
+      ? 'Ob die Zuordnung gespeichert wurde, ist noch unklar. Versuche die Zuordnung erneut. Die Angaben bleiben dafür erhalten. Die Karte musst du nicht erneut antippen.'
+      : 'Prüfe deine Verbindung und starte die Einrichtung erneut.' };
     default: return state.outcome satisfies never;
   }
 }
