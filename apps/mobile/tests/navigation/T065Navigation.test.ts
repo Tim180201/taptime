@@ -106,6 +106,7 @@ describe('T-065 rendered navigation and manual lifecycle', () => {
     await act(async () => root.render(createElement(AppNavigator,h.props)));
     expect(setVisible).toHaveBeenLastCalledWith(true);
     expect(container.textContent).toContain('Halte dein Handy an die Karte.');
+    expect(container.querySelector('button[aria-label="Karte scannen"]')).toBeNull();
     await press('Karten');
     expect(setVisible).toHaveBeenLastCalledWith(false);
     await press('Übertragung: alles bestätigt');
@@ -117,6 +118,8 @@ describe('T-065 rendered navigation and manual lifecycle', () => {
     await act(async () => publish({opening:1,processing:true}));
     expect(setVisible).toHaveBeenLastCalledWith(true);
     expect(button('Karte scannen').disabled).toBe(true);
+    expect(container.textContent).toContain('Karte wird erkannt');
+    expect(container.textContent).not.toContain('Tippe auf den Kreis');
     await act(async () => publish({processing:false,notice:'duplicate'}));
     expect(container.textContent).toContain('Schon erfasst. Es hat sich nichts geändert.');
     expect(container.textContent).toContain('Tippe auf den Kreis und halte dein Handy an die Karte.');

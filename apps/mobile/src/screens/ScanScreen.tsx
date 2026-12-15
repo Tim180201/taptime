@@ -54,8 +54,10 @@ export function ScanScreen({ actor, scan, signOut, retryRecovery, embedded = fal
   // published repeatedly by the scheduler, including after a later sign-in or foreground.
   const retained = state.status === 'server_decision' || state.status === 'server_review_pending'
     || 'outcome' in state && state.outcome && !localOutcomes.has(state.outcome.status);
-  const presentation = presentScanState(retained && snapshot && !state.transmissionPaused
-    ? {status:'ready',outcome:null} : state, Platform.OS, cards?.enabled === true);
+  const presentation: ScanScreenPresentation = cards?.processing
+    ? {title:cards.notice === 'second_tap' ? 'Karte erneut anhalten' : 'Karte wird erkannt',message:'',tone:'neutral'}
+    : presentScanState(retained && snapshot && !state.transmissionPaused
+      ? {status:'ready',outcome:null} : state, Platform.OS, cards?.enabled === true);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const [beforeHeight, setBeforeHeight] = useState(0);
   const [copyHeight, setCopyHeight] = useState(0);
@@ -89,6 +91,7 @@ export function ScanScreen({ actor, scan, signOut, retryRecovery, embedded = fal
       </View>
       <View style={styles.scene} testID="scan-status">
         <CaptureConfirmation snapshot={snapshot} resting={presentation} scan={scan}
+          handsFree={Platform.OS === 'android' && cards?.enabled === true}
           disabled={!ready || !!cards?.processing} size={ringSize} measure={setCopyHeight}/>
       </View>
       {hasAfter ? <View style={styles.group} testID="scan-after" onLayout={({ nativeEvent: { layout } }) => setAfterHeight(layout.height)}>

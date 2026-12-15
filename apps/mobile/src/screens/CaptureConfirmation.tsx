@@ -20,12 +20,13 @@ const empty = () => () => {};
 const unknown = () => null;
 
 /** Shared by the scan surface and both manual forms. Speech and haptics belong to the runtime. */
-export function CaptureConfirmation({snapshot, resting, size, scan, disabled, measure}: {
+export function CaptureConfirmation({snapshot, resting, size, scan, disabled, handsFree, measure}: {
   snapshot: CaptureSnapshot | null;
   resting: ScanScreenPresentation;
   size: number;
   scan?: ProductScanCapability;
   disabled?: boolean;
+  handsFree?: boolean;
   measure?: (height: number) => void;
 }) {
   const tokens = useMobileTokens();
@@ -41,7 +42,7 @@ export function CaptureConfirmation({snapshot, resting, size, scan, disabled, me
     <Text style={[styles.message, {color:tokens.color.textMuted}]} numberOfLines={copy.tone === 'success' ? 2 : undefined}>{copy.message}</Text>
   </>;
   return <>
-    {scan ? <TouchTarget accessibilityRole="button" accessibilityLabel="Karte scannen"
+    {scan && !handsFree ? <TouchTarget accessibilityRole="button" accessibilityLabel="Karte scannen"
       accessibilityState={{disabled}} disabled={disabled} onPress={() => scan.scan()} testID="scan-button">{ring}</TouchTarget> : ring}
     <View testID="scan-copy" style={[styles.copy,!scan && styles.manualCopy]} onLayout={event => measure?.(event.nativeEvent.layout.height)}>
       {snapshot ? <FadeIn change={moment ?? null}>{content}</FadeIn> : content}
