@@ -4185,8 +4185,8 @@ describe('B3 structural constraints and idempotency primitives', () => {
   });
 });
 
-it('T116 grants removal and inspect v2 only to setup; callers receive no direct assignment writes',async()=>{
- const signatures=['taptime_server.remove_nfc_tag_v1(uuid,uuid,uuid)','taptime_server.inspect_nfc_tag_v2(text)'];
+it('T116 grants removal and inspect v2/v3 only to setup; callers receive no direct assignment writes',async()=>{
+ const signatures=['taptime_server.remove_nfc_tag_v1(uuid,uuid,uuid)','taptime_server.inspect_nfc_tag_v2(text)','taptime_server.inspect_nfc_tag_v3(text)'];
  for(const signature of signatures){
   const functionRow=(await installerPool.query("SELECT pg_get_userbyid(proowner) owner,prosecdef,proconfig FROM pg_proc WHERE oid=$1::regprocedure",[signature])).rows[0];
   expect(functionRow).toMatchObject({owner:'taptime_admin_setup_data_function_owner',prosecdef:true,proconfig:['search_path=pg_catalog']});

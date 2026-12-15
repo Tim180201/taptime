@@ -158,6 +158,7 @@ export const BACKEND_HTTP_ROUTES = Object.freeze({
   '/v1/administration/nfc-tags/sun/step': 'admin_sun_step',
   '/v1/administration/nfc-tags/inspect':'admin_tag_inspect',
   '/v2/administration/nfc-tags/inspect':'admin_tag_inspect_v2',
+  '/v3/administration/nfc-tags/inspect':'admin_tag_inspect_v3',
   '/v1/administration/nfc-tags/remove':'admin_tag_remove',
   '/v1/administration/nfc-tags/reuse':'admin_tag_reuse',
   '/v1/administration/customers/manage': 'admin_customer_manage',
@@ -712,12 +713,15 @@ async function handleRequest(
       default: return result satisfies never;
     }
   }
-  if(route==='admin_tag_inspect'||route==='admin_tag_inspect_v2'){
+  if(route==='admin_tag_inspect'||route==='admin_tag_inspect_v2'||route==='admin_tag_inspect_v3'){
     if(!isInspectTagRequest(body)){respondError(response,400,'invalid_request');return;}
-    const inspect=route==='admin_tag_inspect_v2'?dependencies.administration.inspectTagV2:dependencies.administration.inspectTag;
-    if(!inspect){respondError(response,503,'service_unavailable');return;}
-    try{
-      const result=await withTimeout(inspect.call(dependencies.administration,{...body,accessToken}),timeoutMilliseconds);
+    try {
+      const command = { ...body, accessToken };
+      const inspection = route === 'admin_tag_inspect_v3' ? dependencies.administration.inspectTagV3?.(command)
+        : route === 'admin_tag_inspect_v2' ? dependencies.administration.inspectTagV2?.(command)
+        : dependencies.administration.inspectTag?.(command);
+      if (!inspection) { respondError(response, 503, 'service_unavailable'); return; }
+      const result = await withTimeout<Awaited<typeof inspection>>(inspection, timeoutMilliseconds);
       respondJson(response,result.status==='succeeded'?200:result.status==='forbidden'?403:result.status==='unauthorized'?401:503,result);
     }catch(error){if(isOrganizationPausedError(error)){respondError(response,403,'organization_paused');return;}respondError(response,503,'service_unavailable');}
     return;
@@ -3338,7 +3342,7 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
     case 'operator_administrator_resend': case 'operator_branding': case 'operator_work_mode': case 'operator_package': case 'operator_status': case 'operator_audit': case 'operator_health':
       return 'operator_failed';
     case 'admin_sun_start': case 'admin_sun_step':
-    case 'admin_tag_inspect': case 'admin_tag_inspect_v2': case 'admin_tag_remove': case 'admin_tag_reuse':
+    case 'admin_tag_inspect': case 'admin_tag_inspect_v2': case 'admin_tag_inspect_v3': case 'admin_tag_remove': case 'admin_tag_reuse':
     case 'admin_customer_manage':
     case 'admin_customer_quota':
     case 'admin_create_customer':
@@ -3464,7 +3468,7 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
 function isAdministrationRoute(route: Route): boolean {
   if (route === 'admin_sun_start' || route === 'admin_sun_step') return true;
   if (route === 'admin_target_assignment_change' || route === 'admin_target_assignment_query') return true;
-  return route === 'admin_tag_inspect_v2' || route === 'admin_tag_remove' || route === 'admin_tag_inspect' || route === 'admin_tag_reuse' || route === 'admin_customer_manage' || route === 'admin_customer_quota' || route === 'admin_create_customer'
+  return route === 'admin_tag_inspect_v3' || route === 'admin_tag_inspect_v2' || route === 'admin_tag_remove' || route === 'admin_tag_inspect' || route === 'admin_tag_reuse' || route === 'admin_customer_manage' || route === 'admin_customer_quota' || route === 'admin_create_customer'
     || route === 'admin_resend_employee_account_invitation'
     || route === 'admin_create_employee_account_invitation'
     || route === 'admin_create_employee_invitation'

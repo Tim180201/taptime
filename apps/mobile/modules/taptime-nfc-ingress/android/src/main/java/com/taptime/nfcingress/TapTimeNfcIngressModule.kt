@@ -165,6 +165,11 @@ class TapTimeNfcIngressModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("TapTimeNfcIngress")
 
+    Function("setupNotConfigured") {
+      android.util.Log.i("TapturaNfc", "sun_not_configured")
+      Unit
+    }
+
     Function("administrationReadStart") { TapTimeNfcIngress.administrationReadStart() }
     Function("finishUnidentifiedRead") { afterDelivery: Double ->
       TapTimeNfcIngress.finishUnidentifiedRead(afterDelivery.toLong())

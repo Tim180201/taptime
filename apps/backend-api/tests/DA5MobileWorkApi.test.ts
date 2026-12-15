@@ -604,3 +604,30 @@ it('T116 inspect v2 dispatches independently and preserves identifiers',async()=
  const inspectTagV2=vi.fn(async()=>result),inspectTag=vi.fn();const origin=await start({administration:{inspectTagV2,inspectTag} as unknown as BackendApiDependencies['administration']});
  const response=await post(origin,'/v2/administration/nfc-tags/inspect',{expectedMembershipId:ids.membership,canonicalPayload:'nfc:uid:v1:AA'});expect(response.status).toBe(200);expect(await response.json()).toEqual(result);expect(inspectTag).not.toHaveBeenCalled();
 });
+
+it('routes setup inspection only to v3 and rejects client-supplied tenant information', async () => {
+  const result = {status:'succeeded',cardKind:'sun',nfcTagId:ids.project,activeAssignmentId:null};
+  const inspectTagV3 = vi.fn(async () => result), inspectTagV2 = vi.fn(), inspectTag = vi.fn();
+  const origin = await start({administration:{inspectTagV3,inspectTagV2,inspectTag} as unknown as BackendApiDependencies['administration']});
+  const request = {expectedMembershipId:ids.membership,canonicalPayload:'nfc:uid:v1:AA'};
+  const path = '/v3/administration/nfc-tags/inspect';
+  const response = await post(origin, path, request);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual(result);
+  await expectError(await post(origin, path, {...request,organizationId:ids.project}),400,'invalid_request');
+  await expectError(await fetch(origin + path, { method:'POST', body:JSON.stringify(request), headers:{
+    authorization:'Bearer abc.def.ghi','content-type':'application/json','x-taptime-expected-membership-id':ids.membership,
+  }}),400,'invalid_request');
+  expect(inspectTagV3).toHaveBeenCalledExactlyOnceWith({...request,accessToken:'abc.def.ghi'});
+  expect(inspectTagV2).not.toHaveBeenCalled();
+  expect(inspectTag).not.toHaveBeenCalled();
+});
+
+it('never falls back to general inspection if the setup capability is missing', async () => {
+  const inspectTagV2 = vi.fn(), inspectTag = vi.fn();
+  const origin = await start({administration:{inspectTagV2,inspectTag} as unknown as BackendApiDependencies['administration']});
+  await expectError(await post(origin,'/v3/administration/nfc-tags/inspect',
+    {expectedMembershipId:ids.membership,canonicalPayload:'nfc:uid:v1:AA'}),503,'service_unavailable');
+  expect(inspectTagV2).not.toHaveBeenCalled();
+  expect(inspectTag).not.toHaveBeenCalled();
+});

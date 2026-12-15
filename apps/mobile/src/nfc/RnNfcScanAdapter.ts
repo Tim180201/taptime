@@ -1,3 +1,4 @@
+import { androidChannel } from './CardChannel';
 import { Platform } from 'react-native';
 import NfcManager, { NfcAdapter, NfcEvents, type TagEvent } from 'react-native-nfc-manager';
 import { IosNfcSession, isIosTagReaderSupported, type CapturedTagAction } from './IosNfcSession';
@@ -212,9 +213,17 @@ export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
           }
           if (action !== undefined && result.status === 'captured') {
             if (timeoutHandle !== null) { this.clearScheduledTimeout(timeoutHandle); timeoutHandle = null; }
-            actionFlight = Promise.resolve().then(() => action(result as Extract<NfcScanCaptureResult, { status: 'captured' }>))
+            const captured = result;
+            const dispatched = Promise.resolve().then(() => action(captured, undefined, androidChannel(tag)))
               .catch(() => { result = { status: 'unavailable' }; });
-            void actionFlight.then(() => capture.finish(result));
+            actionFlight = dispatched;
+            void dispatched.then(completion => {
+              if (!settled && completion?.status === 'failed' && completion.waitForCard) {
+                // Keep reader mode and the arbiter claim. Only a new DiscoverTag can run the action.
+                discovered = false;
+                timeoutHandle = this.scheduleTimeout(() => { void capture.finish({ status: 'timed_out' }); }, this.timeoutMilliseconds);
+              } else void capture.finish(result);
+            });
           } else void capture.finish(result);
         });
       } catch {

@@ -36,6 +36,7 @@ export class SetupTestCard {
   readonly versions = [0, 0, 0, 0, 0];
   readonly writes: string[] = [];
   readonly storage = Buffer.alloc(256);
+  readonly cc = join([hex('001720010000ff0406e104010000000506e10500808283'), Buffer.alloc(9)]);
   readonly keys = Array.from({length: 5}, () => Buffer.alloc(16) as Buffer);
   readonly trace: number[] = [];
   counter = 0;
@@ -167,6 +168,16 @@ export class SetupTestCard {
       case 0xad: case 0x8d: {
         const offset = data.readUIntLE(1, 3);
         const length = data.readUIntLE(4, 3);
+        if (data[0] === 1) {
+          if (offset + length > this.cc.length) return hex('91be');
+          if (this.enc) this.cmdCtr++;
+          if (ins === 0xad) return join([this.cc.subarray(offset, offset + length), ok]);
+          if (!this.enc || this.slot !== 0) return hex('91ae');
+          if (data.length !== 7 + length) return hex('917e');
+          data.copy(this.cc, offset, 7);
+          this.writes.push('cc');
+          return ok;
+        }
         if (data[0] !== 2 || offset + length > 256) return hex('91be');
         if (this.enc) this.cmdCtr++;
         if (ins === 0xad) return join([this.fileRead(previous).subarray(offset, offset + length), ok]);

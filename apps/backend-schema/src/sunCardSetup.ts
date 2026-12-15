@@ -5,6 +5,10 @@ const join = Buffer.concat;
 const slots = [1, 2, 3, 4, 0] as const;
 const factoryKey = Buffer.alloc(16);
 const fileNo = Buffer.from([2]);
+// NT4H2421Gx 8.2.3.2: file 01, NDEF File Control TLV, last byte = write access.
+const ccHeader = Buffer.from('010000000f0000', 'hex');
+const ccWriteAccess = Buffer.from('010e0000010000ff', 'hex');
+const ndefControl = Buffer.from('0406e104010000', 'hex');
 const selectNdef = Buffer.from('00a4040c07d276000085010100', 'hex');
 const factorySettings = Buffer.from('0000e0ee000100', 'hex');
 const type = Buffer.from('taptura.de:t');
@@ -92,6 +96,9 @@ export function* setupSunCard(organizationId: string, uid: string, env: NodeJS.P
   let session: Session | undefined;
   for (const item of plan) session = yield* authenticate(item.slot, item.installed ? item.key : factoryKey);
   const master = plan.at(-1)!;
+  const cc = yield* send(command(0xad, ccHeader));
+  session!.counter++;
+  if (cc.length !== 15 || !cc.subarray(7, 14).equals(ndefControl)) unsupported();
   const raw = yield* readNdef();
   session!.counter += chunks.length;
   if (master.installed && (!file.equals(configured) || plan.some(item => !item.installed)
@@ -111,6 +118,11 @@ export function* setupSunCard(organizationId: string, uid: string, env: NodeJS.P
   if (!file.equals(configured)) {
     const [reply] = yield* exchange([fullCommand(session!, 0x5f, fileNo, settings)]);
     verifyWrite(session!, reply!);
+  }
+  if (cc[14] !== 0xff) {
+    const ack = yield* send(command(0x8d, ccWriteAccess));
+    if (ack.length) unsupported();
+    session!.counter++;
   }
   if (!master.installed) {
     const ack = yield* send(changeKey(session!, 0, master.key, factoryKey));

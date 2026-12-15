@@ -11,7 +11,7 @@ const { manager, errors, listeners, alert, diagnostic } = vi.hoisted(() => ({
 }));
 vi.mock('react-native', () => ({ Platform: { OS: 'ios' }, Alert: { alert } }));
 vi.mock('../../src/nfc/IosNfcDiagnostics', () => ({ recordNfcDiagnostic: diagnostic }));
-vi.mock('react-native-nfc-manager', () => ({ default: manager, NfcTech: { MifareIOS: 'mifare' },
+vi.mock('react-native-nfc-manager', () => ({ default: manager, NfcTech: { MifareIOS: 'mifare', IsoDep: 'IsoDep' },
   NfcEvents: { SessionClosed: 'closed', DiscoverTag: 'discover' }, NfcError: errors }));
 import { RnNfcScanAdapter, normalizeTag } from '../../src/nfc/RnNfcScanAdapter';
 import { AdminSetupCoordinator } from '../../src/administration/AdminSetupCoordinator';
@@ -50,7 +50,7 @@ describe('iOS explicit tag reader', () => {
     const ios = await adapter().scan();
     expect(ios).toEqual(normalizeTag(tag, capturedAt));
     expect(ios).toEqual({ status: 'captured', payload: 'nfc:uid:v1:0400A1B2C3D4E5', capturedAt });
-    expect(manager.requestTechnology).toHaveBeenCalledWith('mifare', { alertMessage: 'Halte dein iPhone an die Karte.' });
+    expect(manager.requestTechnology).toHaveBeenCalledWith(['IsoDep', 'mifare'], { alertMessage: 'Halte dein iPhone an die Karte.' });
     expect(manager.cancelTechnologyRequest).toHaveBeenCalledOnce();
     expect(listeners.get('closed')).toBeNull();
   });
@@ -285,7 +285,7 @@ it('T112 has a fresh 25 second budget after discovery, then succeeds with the se
  await vi.advanceTimersByTimeAsync(19_000);request.resolve('mifare');await vi.advanceTimersByTimeAsync(2_000);
  expect(control.isOpen()).toBe(true);expect(manager.cancelTechnologyRequest).not.toHaveBeenCalled();
  server.resolve();await vi.advanceTimersByTimeAsync(0);await result;
- expect(manager.setAlertMessageIOS).toHaveBeenLastCalledWith('Karte zugeordnet');
+ expect(manager.setAlertMessageIOS).toHaveBeenLastCalledWith('Karte eingerichtet');
  expect(manager.cancelTechnologyRequest).toHaveBeenCalledOnce();expect(manager.invalidateSessionWithErrorIOS).not.toHaveBeenCalled();
 });
 it('T112 reconnects only to the original card, with at most three rediscoveries',async()=>{
@@ -327,8 +327,48 @@ it('T112 does not signal assignment until the actual native SessionClosed, and n
  const coordinator=new AdminSetupCoordinator({capture:()=>snapshot,isCurrent:()=>true,subscribe:()=>()=>{}},new ExclusiveNfcCaptureArbiter(adapter()).scope('administration'),api,()=> 'cmd',{write:vi.fn(async()=>({status:'written' as const})),cancel:vi.fn(async()=>{})},async()=>true,feedback);
  await coordinator.start();await coordinator.provisionBreak('Pause');
  expect(feedback.perform).not.toHaveBeenCalled();expect(api.provisionBreakTag).toHaveBeenCalledOnce();
- expect(manager.setAlertMessageIOS).toHaveBeenLastCalledWith('Karte zugeordnet');
+ expect(manager.setAlertMessageIOS).toHaveBeenLastCalledWith('Karte eingerichtet');
  close();expect(feedback.perform).toHaveBeenCalledExactlyOnceWith('tag_assigned');
  await coordinator.refresh();expect(feedback.perform).toHaveBeenCalledOnce();
  await coordinator.stop();
+});
+
+it.each([true,false])('waits for new iOS discovery and only resumes on the original card (same: %s)', async same => {
+  manager.getTag.mockResolvedValueOnce({...tag,tech:'IsoDep'}).mockResolvedValue({...tag,tech:'IsoDep',id:same?tag.id:'04AABBCCDDEEFF'});
+  const next = deferred<string>();
+  manager.restartTechnologyRequestIOS.mockReturnValueOnce(next.promise);
+  const action = vi.fn<import('../../src/nfc/IosNfcSession').CapturedTagAction>()
+    .mockResolvedValueOnce({status:'failed',message:'Noch einmal anhalten',waitForCard:true})
+    .mockResolvedValue({status:'succeeded'});
+  const pending = adapter().scanWithTagAction!(action);
+  await vi.waitFor(() => expect(manager.restartTechnologyRequestIOS).toHaveBeenCalledOnce());
+  expect(action).toHaveBeenCalledOnce();
+  expect(action.mock.calls[0]![2]).toBeDefined();
+  next.resolve('IsoDep');
+  await pending;
+  expect(action).toHaveBeenCalledTimes(same ? 2 : 1);
+  expect(manager.requestTechnology).toHaveBeenCalledOnce();
+  expect(manager.cancelTechnologyRequest).toHaveBeenCalledTimes(same ? 1 : 0);
+});
+
+it('waits for fresh iOS contact on every interruption within the same reader window',async()=>{
+  manager.getTag.mockResolvedValue({...tag,tech:'IsoDep'});
+  const next = deferred<string>();
+  manager.restartTechnologyRequestIOS.mockResolvedValueOnce('IsoDep').mockReturnValueOnce(next.promise);
+  const lost = {status:'failed' as const,message:'Noch einmal anhalten',waitForCard:true};
+  const action = vi.fn<import('../../src/nfc/IosNfcSession').CapturedTagAction>()
+    .mockResolvedValueOnce(lost).mockResolvedValueOnce(lost).mockResolvedValue({status:'succeeded'});
+  const pending = adapter().scanWithTagAction!(action);
+  await vi.waitFor(() => expect(manager.restartTechnologyRequestIOS).toHaveBeenCalledTimes(2));
+  expect(action).toHaveBeenCalledTimes(2);
+  next.resolve('IsoDep');
+  await pending;
+  expect(action).toHaveBeenCalledTimes(3);
+  expect(manager.requestTechnology).toHaveBeenCalledOnce();
+});
+
+it('closes the native sheet successfully for an already configured card', async () => {
+  await adapter().scanWithTagAction!(async () => ({status:'succeeded',message:'Karte ist bereits eingerichtet.'}));
+  expect(manager.setAlertMessageIOS).toHaveBeenLastCalledWith('Karte ist bereits eingerichtet.');
+  expect(manager.invalidateSessionWithErrorIOS).not.toHaveBeenCalled();
 });
