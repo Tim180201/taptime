@@ -107,11 +107,7 @@ enum LockLogic {
   }
   static func message(_ display: LockDisplay) -> String {
     switch display {
-    case .STATE: return ""
-    case .SAVING: return "wird gesichert"
-    case .OFFLINE: return "offline gespeichert"
-    case .TRANSFERRING: return "Wird übertragen …"
-    case .SENDING: return "Wird gesendet …"
+    case .STATE, .SAVING, .OFFLINE, .TRANSFERRING, .SENDING: return ""
     case .NOT_SENT: return "Nicht gesendet · kein Netz"
     case .UNCONFIRMED: return "Noch nicht bestätigt"
     case .OPEN_APP: return "Bitte App öffnen"
@@ -134,10 +130,9 @@ enum LockLogic {
     settled(display) && state.status == "stopped" ? "Zeit beendet · \(duration(state.workDurationSeconds))" : state.target.displayName
   }
   static func subtitle(_ state: LockState, _ display: LockDisplay) -> String {
-    guard settled(display) || display == .OFFLINE else { return message(display) }
-    if state.status == "stopped" { return state.target.displayName }
-    let suffix = display == .SAVING ? " · wird gesichert" : display == .OFFLINE ? " · offline gespeichert" : ""
-    if let at = state.breakStartedAt { return "Pause seit \(berlin(at))\(suffix)" }
-    return "Läuft seit \(berlin(state.startedAt))\(suffix)"
+    if !message(display).isEmpty { return message(display) }
+    if state.status == "stopped" { return settled(display) ? state.target.displayName : "Zeit beendet" }
+    if let at = state.breakStartedAt { return "Pause seit \(berlin(at))" }
+    return "Läuft seit \(berlin(state.startedAt))"
   }
 }

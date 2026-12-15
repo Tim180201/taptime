@@ -94,6 +94,13 @@ export class OfflineSyncScheduler {
   private recoveryAttempts = 0;
   private archiveNextAttemptAt = 0;
   private archiveGeneration = 0;
+  private lastAutomaticReset = -Infinity;
+  private serverRetryAt = 0;
+  // A sequence gap can itself carry Retry-After. Remember which successor proved the gap,
+  // then re-read the report from storage after the deadline and a fresh reconciliation.
+  private deferredGapFor: string | null = null;
+  private wakeAfterFlight = false;
+  private readonly activityListeners = new Set<() => void>();
   private retryClock: number | null = null;
   private updateRequired = false;
   private transmissionPause: 'system_failure' | 'quarantine' | null = null;
@@ -123,12 +130,41 @@ export class OfflineSyncScheduler {
     };
   }
 
+  subscribeActivity(listener: () => void): () => void {
+    this.activityListeners.add(listener);
+    return () => this.activityListeners.delete(listener);
+  }
+
+  private activityChanged(): void {
+    for (const listener of this.activityListeners) listener();
+  }
+
+  waitingForServer(): boolean { return this.now() < this.serverRetryAt; }
+
+  canSendNow(): boolean {
+    return !this.stopped && !this.updateRequired && !this.isBusy()
+      && this.now() >= this.serverRetryAt
+      && (this.transmissionPause !== 'quarantine' || !!this.offlineLifecycle.skip);
+  }
+
+  private respectServerDelay(seconds?: number): void {
+    if (seconds !== undefined) this.serverRetryAt = Math.max(this.serverRetryAt, this.now() + seconds * 1000);
+  }
+
   trigger(trigger: OfflineSyncTrigger): Promise<OfflineSyncSchedulerState> {
     if (trigger !== 'event_append') this.freshSunEvent = null;
     if (this.stopped) return Promise.resolve(this.state);
     if (this.updateRequired) return Promise.resolve(this.state);
     if (['runtime_start','session_restored','restore_check','network_hint'].includes(trigger)) this.discoverBeforeSending = true;
-    if (this.flight !== null) return this.flight;
+    const wake = trigger === 'network_hint' || trigger === 'foreground';
+    if (this.flight !== null) {
+      if (wake && this.now() - this.lastAutomaticReset >= 10_000) this.wakeAfterFlight = true;
+      return this.flight;
+    }
+    if (this.now() < this.serverRetryAt) {
+      this.scheduleRetry(this.serverRetryAt - this.now());
+      return Promise.resolve(this.state);
+    }
     const resuming = this.transmissionPause !== null;
     if (resuming) {
       if (this.transmissionPause !== 'system_failure' && !this.offlineLifecycle.skip
@@ -137,20 +173,32 @@ export class OfflineSyncScheduler {
     }
     this.cancelTimer();
     const generation = this.transmissionGeneration;
-    const operation = this.prepareDrain(trigger, generation);
+    const reset = wake && this.now() - this.lastAutomaticReset >= 10_000;
+    if (reset) this.lastAutomaticReset = this.now();
+    const operation = this.prepareDrain(trigger, generation, reset);
     let flight!: Promise<OfflineSyncSchedulerState>;
     flight = operation.finally(() => {
       if (this.flight === flight) this.flight = null;
-      if (this.isTransmissionCurrent(generation)) for (const listener of this.completedListeners) listener('transmission');
+      this.activityChanged();
+      if (this.isTransmissionCurrent(generation)) {
+        for (const listener of this.completedListeners) listener('transmission');
+        if (this.wakeAfterFlight) {
+          this.wakeAfterFlight = false;
+          void this.trigger('network_hint');
+        }
+      }
     });
     this.flight = flight;
-    if (resuming) void this.reconcileArchives(true);
+    this.activityChanged();
+    if (resuming || reset && this.archiveNextAttemptAt > 0) void this.reconcileArchives(true);
     return flight;
   }
 
-  private async prepareDrain(trigger: OfflineSyncTrigger, generation: number): Promise<OfflineSyncSchedulerState> {
+  private async prepareDrain(trigger: OfflineSyncTrigger, generation: number, reset: boolean): Promise<OfflineSyncSchedulerState> {
     const now = this.now();
-    if (this.retryClock === null || trigger === 'manual' || trigger === 'runtime_start' || now < this.retryClock) {
+    if (reset || this.retryClock === null || trigger === 'manual' || trigger === 'runtime_start' || now < this.retryClock) {
+      this.recoveryRetryAt = 0;
+      this.recoveryAttempts = 0;
       try { await this.database.resetRetryDeadlines(now); }
       catch { return this.publish(generation, {status:'protected',queueCount:await this.safeQueueCount() ?? 0}); }
     }
@@ -181,6 +229,9 @@ export class OfflineSyncScheduler {
   stop(): void {
     this.freshSunEvent = null;
     this.stopped = true;
+    this.deferredGapFor = null;
+    this.wakeAfterFlight = false;
+    this.activityChanged();
     this.transmissionGeneration += 1;
     for (const finish of this.discoveryWaiters) finish(false);
     this.discoverBeforeSending = true;
@@ -194,6 +245,7 @@ export class OfflineSyncScheduler {
 
   start(): void {
     this.stopped = false;
+    this.activityChanged();
     const generation = this.transmissionGeneration;
     if (this.flight !== null) void this.flight.then(() => {
       if (this.isTransmissionCurrent(generation)) void this.trigger('session_restored');
@@ -206,7 +258,8 @@ export class OfflineSyncScheduler {
   reconcileArchives(force = false): Promise<void> {
     if (this.stopped || this.updateRequired) return Promise.resolve();
     if (this.archiveFlight !== null) return this.archiveFlight;
-    if (!force && this.now() < this.archiveNextAttemptAt) {
+    if (this.now() < this.serverRetryAt || !force && this.now() < this.archiveNextAttemptAt) {
+      this.archiveNextAttemptAt = Math.max(this.archiveNextAttemptAt, this.serverRetryAt);
       this.scheduleArchiveReconciliation();
       return Promise.resolve();
     }
@@ -220,7 +273,7 @@ export class OfflineSyncScheduler {
         if (this.offlineLifecycle.offerEvidence) {
           // Discovery can change the destination of every retained receipt.
           if (this.discoverBeforeSending) await this.trigger('restore_check');
-          if (!current() || this.discoverBeforeSending) return;
+          if (!current() || this.discoverBeforeSending || this.now() < this.serverRetryAt) return;
           let retained = await this.database.readRestoreDelivery(true, this.restoreArchiveAfterSequence);
           if (!retained && this.restoreArchiveAfterSequence) retained = await this.database.readRestoreDelivery(true);
           if (retained && current()) {
@@ -236,7 +289,7 @@ export class OfflineSyncScheduler {
           this.archiveAfterSequence = 0;
           rows = await this.database.readAwaitingArchive(0, OFFLINE_RECONCILIATION_MAXIMUM_EVENT_IDS);
         }
-        if (!current() || rows.length === 0) return;
+        if (!current() || rows.length === 0 || this.now() < this.serverRetryAt) return;
         const result = await this.offlineLifecycle.reconcile(rows.map((row) => row.workEventId));
         if (!current()) return;
         if(result.status==='update_required') {
@@ -255,7 +308,8 @@ export class OfflineSyncScheduler {
         }
         if (result.status !== 'ready') {
           if ('retryAfterSeconds' in result && result.retryAfterSeconds !== undefined) {
-            this.archiveNextAttemptAt = this.now() + result.retryAfterSeconds * 1_000;
+            this.respectServerDelay(result.retryAfterSeconds);
+            this.archiveNextAttemptAt = this.serverRetryAt;
           }
           return;
         }
@@ -290,6 +344,7 @@ export class OfflineSyncScheduler {
         } catch { /* The last server page can still require a refresh. */ }
       }
       if (this.archiveFlight === flight) this.archiveFlight = null;
+      this.activityChanged();
       if (current()) for (const listener of this.completedListeners) listener(completion);
       if (!this.stopped) {
         this.archiveNextAttemptAt = Math.max(this.archiveNextAttemptAt,
@@ -298,6 +353,7 @@ export class OfflineSyncScheduler {
       }
     });
     this.archiveFlight = flight;
+    this.activityChanged();
     return flight;
   }
 
@@ -317,7 +373,7 @@ export class OfflineSyncScheduler {
   }
 
   private async sendRestore(delivery: RestoreDelivery, current: () => boolean) {
-    if (!current()) return null;
+    if (!current() || this.now() < this.serverRetryAt) return null;
     const result = await this.offlineLifecycle.offerEvidence!(delivery.command);
     if (!current()) return null;
     if (result.status === 'synchronized' || result.status === 'review_pending' || result.status === 'recovery_pending') {
@@ -333,7 +389,8 @@ export class OfflineSyncScheduler {
       return result;
     }
     if ('retryAfterSeconds' in result && result.retryAfterSeconds !== undefined) {
-      const deadline = this.now() + result.retryAfterSeconds * 1000;
+      this.respectServerDelay(result.retryAfterSeconds);
+      const deadline = this.serverRetryAt;
       if (delivery.answered) this.archiveNextAttemptAt = Math.max(this.archiveNextAttemptAt,deadline);
       else this.recoveryRetryAt = Math.max(this.recoveryRetryAt,deadline);
     }
@@ -363,6 +420,10 @@ export class OfflineSyncScheduler {
       const queueCount = await this.safeQueueCount();
       if (!this.isTransmissionCurrent(generation)) return this.state;
       if (queueCount === null) return this.publish(generation, { status: 'protected', queueCount: 0 });
+      if (this.now() < this.serverRetryAt) {
+        this.scheduleRetry(this.serverRetryAt - this.now());
+        return this.publish(generation, {status:'retry_wait', queueCount});
+      }
       if (this.offlineLifecycle.discoverRecovery && this.offlineLifecycle.offerEvidence) {
         const current = () => this.isTransmissionCurrent(generation);
         if (this.now() < this.recoveryRetryAt) {
@@ -373,10 +434,12 @@ export class OfflineSyncScheduler {
           if (this.discoverBeforeSending) {
             const owner = await this.database.readOwner();
             if (!owner || !current()) return this.state;
+            if (this.waitingForServer()) return this.waitForRecovery(generation,queueCount);
             const state = await this.offlineLifecycle.discoverRecovery();
             if (!current()) return this.state;
             if ('status' in state) {
-              if (state.retryAfterSeconds !== undefined) this.recoveryRetryAt = this.now() + state.retryAfterSeconds * 1000;
+              this.respectServerDelay(state.retryAfterSeconds);
+              this.recoveryRetryAt = this.serverRetryAt;
               this.updateRequired = state.status === 'update_required';
               return this.waitForRecovery(generation,queueCount);
             }
@@ -552,6 +615,13 @@ export class OfflineSyncScheduler {
     | { readonly status: 'stop'; readonly state: OfflineSyncSchedulerState }
   > {
     const identity = commandIdentity(head);
+    // A concurrent archive response can impose a deadline while claiming or reconciling this head.
+    const defer = async () => {
+      await this.releaseOffline(identity);
+      this.scheduleRetry(this.serverRetryAt - this.now());
+      return {status:'stop' as const,state:this.publish(generation,{status:'retry_wait',queueCount})};
+    };
+    if (this.now() < this.serverRetryAt) return defer();
     let reconciliation;
     try {
       reconciliation = await this.offlineLifecycle.reconcile([head.command.workEvent.id]);
@@ -635,6 +705,13 @@ export class OfflineSyncScheduler {
           };
     }
 
+    if (this.now() < this.serverRetryAt) return defer();
+    if (this.deferredGapFor === identity.workEventId) {
+      this.deferredGapFor = null;
+      const outcome = await this.reportGap(head,queueCount,generation);
+      if (outcome) return outcome;
+      if (this.waitingForServer()) return defer();
+    }
     let result: OfflineLifecycleTransportResult;
     try {
       const online = this.freshSunEvent === head.command.workEvent.id && head.attemptCount === 0;
@@ -706,30 +783,9 @@ export class OfflineSyncScheduler {
       return this.pauseTransmission(identity, 'system_failure', queueCount, generation);
     }
     if (result.status === 'pending' && result.reason === 'sequence_gap') {
-      try {
-        const issues = await this.database.readUntransferredCaptures();
-        if (!this.isTransmissionCurrent(generation)) {
-          await this.releaseOffline(identity);
-          return {status:'stop',state:this.state};
-        }
-        if (issues.some(issue=>!issue.reported)) {
-          const report=await this.database.readQuarantineReport();
-          if(report && report.deviceSequence<head.command.deviceSequence && this.offlineLifecycle.skip) {
-            let reported;
-            try {reported=await this.offlineLifecycle.skip(report);} catch {reported={status:'unavailable'} as const;}
-            if(!this.isTransmissionCurrent(generation)) {await this.releaseOffline(identity);return {status:'stop',state:this.state};}
-            if(reported.status==='reported' && sameDurableIdentity(report,reported) && reported.evidenceSha256===report.evidenceSha256) {
-              await this.database.confirmQuarantineReport(report);
-              await this.database.releaseHead(identity);
-              this.publish(generation,{status:'quarantined',queueCount,workEventId:report.workEventId});
-              return {status:'continue',durable:null};
-            }
-          }
-          return this.pauseTransmission(identity, 'quarantine', queueCount, generation);
-        }
-      } catch {
-        return {status:'stop',state:this.publish(generation,{status:'protected',queueCount})};
-      }
+      this.respectServerDelay(result.retryAfterSeconds);
+      const outcome = await this.reportGap(head,queueCount,generation);
+      if (outcome) return outcome;
     }
     return {
       status: 'stop',
@@ -741,6 +797,48 @@ export class OfflineSyncScheduler {
         'retryAfterSeconds' in result ? result.retryAfterSeconds : undefined,
       ),
     };
+  }
+
+  private async reportGap(head: OfflineQueueHead, queueCount: number, generation: number): Promise<
+    {status:'stop';state:OfflineSyncSchedulerState} | {status:'continue';durable:null} | null
+  > {
+    const identity = commandIdentity(head);
+    const stale = async () => {
+      await this.releaseOffline(identity);
+      return {status:'stop' as const,state:this.state};
+    };
+    const defer = async () => {
+      this.deferredGapFor = identity.workEventId;
+      await this.database.releaseHead(identity);
+      if (!this.isTransmissionCurrent(generation)) return {status:'stop' as const,state:this.state};
+      this.scheduleRetry(this.serverRetryAt - this.now());
+      return {status:'stop' as const,state:this.publish(generation,{status:'retry_wait',queueCount})};
+    };
+    try {
+      const issues = await this.database.readUntransferredCaptures();
+      if (!this.isTransmissionCurrent(generation)) return stale();
+      if (!issues.some(issue => !issue.reported)) return null;
+      const report = await this.database.readQuarantineReport();
+      if (!this.isTransmissionCurrent(generation)) return stale();
+      if (report && report.deviceSequence < head.command.deviceSequence && this.offlineLifecycle.skip) {
+        if (this.waitingForServer()) return await defer();
+        const result = await this.offlineLifecycle.skip(report).catch(() => ({status:'unavailable' as const}));
+        if (!this.isTransmissionCurrent(generation)) return stale();
+        if ('retryAfterSeconds' in result) {
+          this.respectServerDelay(result.retryAfterSeconds);
+          if (this.waitingForServer()) return await defer();
+        }
+        if (result.status === 'reported' && sameDurableIdentity(report,result) && result.evidenceSha256 === report.evidenceSha256) {
+          await this.database.confirmQuarantineReport(report);
+          await this.database.releaseHead(identity);
+          this.publish(generation,{status:'quarantined',queueCount,workEventId:report.workEventId});
+          return {status:'continue',durable:null};
+        }
+      }
+      return this.pauseTransmission(identity,'quarantine',queueCount,generation);
+    } catch {
+      return {status:'stop',state:this.publish(generation,{status:'protected',queueCount})};
+    }
   }
 
   private async quarantineOrPause(
@@ -773,6 +871,7 @@ export class OfflineSyncScheduler {
     generation: number,
     retryAfterSeconds?: number,
   ): Promise<OfflineSyncSchedulerState> {
+    this.respectServerDelay(retryAfterSeconds);
     const attemptCount = head.attemptCount + 1;
     const delay = retryDelay(
       head.attemptCount,
@@ -851,13 +950,18 @@ export class OfflineSyncScheduler {
   ): Promise<number | null> {
     try {
       const context = await this.database.readActiveCaptureContext();
-      if (context === null || !this.isTransmissionCurrent(generation)) return expectedSequence;
+      if (context === null || !this.isTransmissionCurrent(generation) || this.waitingForServer()) return expectedSequence;
       const state = await this.offlineLifecycle.readReviewState({
         expectedMembershipId: context.membershipId,
         installationId: context.installationId,
       });
+      if (!this.isTransmissionCurrent(generation)) return expectedSequence;
+      if ('retryAfterSeconds' in state) {
+        this.respectServerDelay(state.retryAfterSeconds);
+        this.scheduleRetry(this.serverRetryAt - this.now());
+      }
       if (
-        !this.isTransmissionCurrent(generation) || state.status !== 'clear'
+        state.status !== 'clear'
         || state.expectedMembershipId !== context.membershipId
         || state.installationId !== context.installationId
         || state.confirmedThroughSequence < expectedSequence

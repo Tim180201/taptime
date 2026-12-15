@@ -57,6 +57,17 @@ it('puts sign out in an explicit account section',()=>{
  expect(screen.getByRole('heading',{name:'Konto'})).toBeDefined();
  fireEvent.click(screen.getByRole('button',{name:'Abmelden'}));expect(signOut).toHaveBeenCalledOnce();
 });
+it.each([
+ {status:'saved_locally',transmissionPaused:true},
+ {status:'saved_locally',updateRequired:true},
+ {status:'protected_pending',reason:'local_evidence_protected'},
+ {status:'secure_storage_unavailable'},
+])('T-172 does not promise automatic delivery while blocked, %j', flags=>{
+ const state={...flags,queueCount:1};
+ render(h(SynchronizationScreen,{scan:{subscribe:()=>()=>{},getState:()=>state} as never}));
+ expect(screen.queryByText(/automatisch gesendet/)).toBeNull();
+ expect(screen.getByText(/1 Erfassung wartet/)).toBeDefined();
+});
 it('explains why active controls are locked after an unconfirmed capture',()=>{
  const activeRecord={timeRecordId:'entry',targetDisplayName:'Beispielkunde',startedAt:'2026-10-06T07:00Z',breakStartedAt:null};
  const state={status:'ready',capturePending:true,submitting:false,ownTime:{activeRecord,records:[]},targets:{targets:[]}};
@@ -64,7 +75,15 @@ it('explains why active controls are locked after an unconfirmed capture',()=>{
  const scanState={status:'ready' as const,outcome:null};
  const scan={getState:()=>scanState,subscribe:()=>()=>{}} as never;
  render(h(ScanScreen,{actor:'employee',work,scan,signOut:async()=>{},retryRecovery:async()=>{}}));
- expect(screen.getByText('Deine letzte Erfassung wartet noch auf Bestätigung.')).toBeDefined();
+ const reason = 'Deine letzte Erfassung wartet noch auf Bestätigung.';
+ expect(screen.queryByText(reason)).toBeNull();
+ vi.useFakeTimers();
+ try {
+   fireEvent.click(screen.getByRole('button',{name:'Zeit beenden'}));
+   expect(getComputedStyle(screen.getByText(reason)).position).toBe('absolute');
+   act(()=>vi.advanceTimersByTime(2500));
+   expect(screen.queryByText(reason)).toBeNull();
+ } finally {vi.useRealTimers();}
 });
 
 it('does not label a cached card projection with the reopening time or a failed refresh time',async()=>{

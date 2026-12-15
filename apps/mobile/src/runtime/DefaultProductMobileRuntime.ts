@@ -174,6 +174,7 @@ export class DefaultProductMobileRuntime implements ProductMobileRuntime {
     // React receives state/actions only: no native manager, C2 client, token or raw UID.
     this.scanCapability = Object.freeze({
       ...(this.cards ? { cards: this.cards.capability } : {}),
+      presentation: this.scanOrchestrator.presentation,
       getState: () => this.protectionState ?? this.scanOrchestrator.getState(),
       subscribe: (listener: () => void) => {
         this.protectionListeners.add(listener);
@@ -243,8 +244,8 @@ export class DefaultProductMobileRuntime implements ProductMobileRuntime {
       ...(this.lockScreenOwner ? {prepareActiveCapture:()=>this.lockScreenOwner!.beforeCapture(),activeCaptureRejection:()=>this.lockScreenOwner!.getCaptureRejection?.()??null,finishActiveCapture:()=>this.lockScreenOwner!.afterCapture()} : {}),
       readOfflineManualTargets: () => offlineManualCapture.readOfflineManualTargets(),
       hasUnconfirmedCapture: () => offlineManualCapture.hasUnconfirmedCapture?.() ?? Promise.resolve(true),
-      captureManual: (target: SafeWorkTarget, workMode?: WorkMode) => offlineManualCapture.captureManual(target, workMode),
-      captureBreak: () => offlineManualCapture.captureBreak?.()
+      captureManual: (target: SafeWorkTarget, workMode?: WorkMode, continuedFrom?: string) => offlineManualCapture.captureManual(target, workMode, continuedFrom),
+      captureBreak: (stopAfterBreak?: boolean) => offlineManualCapture.captureBreak?.(stopAfterBreak)
         ?? Promise.resolve({ status: 'unavailable' as const }),
       readManualAcknowledgement: (workEventId: string) => (
         offlineManualCapture.readManualAcknowledgement?.(workEventId) ?? null

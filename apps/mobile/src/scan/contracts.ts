@@ -74,8 +74,6 @@ type ProductScanStateValue =
       readonly queueCount: number;
     }
   | { readonly status: 'scanning' }
-  | { readonly status: 'submitting'; readonly phase: 'scan_context' | 'lifecycle' }
-  | { readonly status: 'retry_pending' }
   /** Durable evidence cannot be loaded or updated safely; new scans are fail-closed. */
   | { readonly status: 'secure_storage_unavailable' }
   /** Pending evidence cannot be replayed under the current exact Membership context. */
@@ -103,6 +101,7 @@ export type ProductScanState = ProductScanStateValue & {
 
 export interface ProductScanCapability {
   readonly cards?: import('../nfc/CardOpening').CardOpeningCapability;
+  readonly presentation?: import('../screens/tapMoment').CaptureView;
   getState(): ProductScanState;
   subscribe(listener: () => void): () => void;
   scan(): Promise<void>;

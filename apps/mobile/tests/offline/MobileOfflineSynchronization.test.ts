@@ -86,12 +86,15 @@ describe('Mobile complete offline clients', () => {
       h.skip.mockImplementationOnce(async command=>failure==='unavailable' ? {status:'unavailable'} :
         {status:'reported',workEventId:command.workEventId,receiptId:command.receiptId,deviceSequence:command.deviceSequence,
           evidenceSha256:'f'.repeat(64),idempotentRetry:false});
+      expect(await h.scheduler.trigger('event_append')).toMatchObject({status:'retry_wait'});
+      h.setNow(21_000);
       expect(await h.scheduler.trigger('event_append')).toMatchObject({status:'transmission_paused',reason:'quarantine'});
       expect(await h.connection.getAllAsync('SELECT * FROM offline_quarantine_reports')).toEqual([]);
       expect(await h.connection.getFirstAsync('SELECT evidence_json FROM offline_protected_quarantine')).toEqual({evidence_json:original!.command_json});
       expect(h.records.size).toBe(0);
       expect(await h.database.readOwnerReleaseBlock()).toBe('quarantine');
-      await h.scheduler.trigger('manual');
+      expect(await h.scheduler.trigger('manual')).toMatchObject({status:'retry_wait'});
+      h.setNow(22_000); h.timer.fireDue(); await h.scheduler.whenIdle();
       expect(h.records.has(eventId(2))).toBe(true);
     } finally {await h.close();}
   });
@@ -102,6 +105,7 @@ describe('Mobile complete offline clients', () => {
       const original=await h.connection.getFirstAsync<{command_json:string}>('SELECT command_json FROM offline_event_queue WHERE device_sequence=1');
       h.ingest.mockResolvedValueOnce({status:'conflict',reason:'event_content_conflict'});
       await h.scheduler.trigger('event_append');
+      h.setNow(21_000); await h.scheduler.trigger('event_append');
       expect(h.skip).toHaveBeenCalledOnce();
       expect(h.records.has(eventId(2))).toBe(true);
       expect(await h.connection.getFirstAsync('SELECT evidence_json FROM offline_protected_quarantine')).toEqual({evidence_json:original!.command_json});
@@ -207,6 +211,9 @@ describe('Mobile complete offline clients', () => {
       expect(h.ingest.mock.calls.map(([command]) => command.deviceSequence)).toEqual([1, 2]);
       expect(await h.connection.getFirstAsync('SELECT evidence_json, reason FROM offline_protected_quarantine')).toEqual({ evidence_json: original!.command_json, reason: 'event_content_conflict' });
       expect(h.scheduler.getState()).toMatchObject({status:'transmission_paused'});
+      expect(h.scheduler.canSendNow()).toBe(false);
+      h.setNow(21_000); // The gap deadline expired; the non-retryable stop alone still hides the button.
+      expect(h.scheduler.canSendNow()).toBe(false);
       const remaining=await h.connection.getFirstAsync('SELECT command_json, device_sequence FROM offline_event_queue');
       await h.scheduler.trigger('manual');await h.scheduler.trigger('foreground');await h.scheduler.trigger('runtime_start');await h.scheduler.trigger('network_hint');await h.poll();
       expect(h.ingest.mock.calls.map(([command])=>command.deviceSequence)).toEqual([1,2]);
@@ -216,11 +223,11 @@ describe('Mobile complete offline clients', () => {
       expect(await h.database.canReleaseOwner({organizationId:ids.organization,userId:ids.user,membershipId:ids.membership,installationBindingDigest:'8'.repeat(64)})).toBe(false);
     } finally { await h.close(); }
   });
-  it('T-095 manual retry bypasses a persisted future deadline after a clock rollback', async () => {
+  it('T-095 manual retry bypasses a local backoff deadline', async () => {
     const h = await archiveHarness();
     try {
       await h.append(1);
-      h.ingest.mockResolvedValueOnce({status:'unavailable',retryAfterSeconds:300});
+      h.ingest.mockResolvedValueOnce({status:'unavailable'});
       await h.scheduler.trigger('event_append');
       await h.scheduler.trigger('manual');
       expect(h.ingest).toHaveBeenCalledTimes(2);
@@ -257,7 +264,7 @@ describe('Mobile complete offline clients', () => {
       const restoration=h.scheduler.trigger('session_restored');
       const startup=h.scheduler.trigger('runtime_start');
       await Promise.all([restoration,startup]);expect(h.ingest).toHaveBeenCalledOnce();
-      await h.append(2);h.setNow(30_000);h.ingest.mockResolvedValueOnce({status:'unavailable',retryAfterSeconds:300});
+      await h.append(2);h.setNow(30_000);h.ingest.mockResolvedValueOnce({status:'unavailable'});
       await h.scheduler.trigger('event_append');h.setNow(5_000);
       await h.scheduler.trigger('foreground');expect(h.ingest.mock.calls.map(([command])=>command.deviceSequence)).toEqual([1,2,2]);
     } finally {await h.close();await rm(root,{recursive:true,force:true});}
@@ -267,6 +274,7 @@ describe('Mobile complete offline clients', () => {
     try {
       await h.append(1);h.reconcile.mockResolvedValueOnce({status:'update_required'} as never);
       expect(await h.scheduler.trigger('event_append')).toMatchObject({status:'update_required'});
+      expect(h.scheduler.canSendNow()).toBe(false);
       await h.scheduler.trigger('manual');expect(h.ingest).not.toHaveBeenCalled();
       expect(await h.rows()).toHaveLength(1);
     } finally {await h.close();}
@@ -577,7 +585,7 @@ describe('Mobile FIFO scheduler and legacy migration', () => {
       const retryAt = timer.onlyDeadline();
       now += Math.floor((retryAt - now) / 2);
 
-      await expect(scheduler.trigger('network_hint')).resolves.toEqual({
+      await expect(scheduler.trigger('event_append')).resolves.toEqual({
         status: 'retry_wait',
         queueCount: 1,
       });
@@ -1488,13 +1496,14 @@ async function archiveHarness(filename?: string, status: 'synchronized' | 'revie
     return {status:'reported' as const, ...command, idempotentRetry:false};
   });
   const timer = new ControlledSchedulerTimer(() => now);
+  const readReviewState = vi.fn<OfflineLifecycleApiPort['readReviewState']>(async () => ({status:'unavailable'}));
   const scheduler = new OfflineSyncScheduler(database, { ingest, reconcile, ...recovery,
     ...(reportSkips ? {skip} : {}),
-    async readReviewState() { return { status: 'unavailable' }; } },
+    readReviewState },
     { async ingest() { return { status: 'unavailable' }; } }, { async rejectOfflineCapture() {} },
     () => now, () => 0.5, timer);
   scheduler.start();
-  return { database, scheduler, connection, records, reconcile, ingest, skip, timer,
+  return { database, scheduler, connection, records, reconcile, ingest, skip, timer, readReviewState,
     setNow(value:number) {now=value;},
     async append(sequence: number) {
       expect(await database.appendEvent(eventDraft(sequence))).toMatchObject({ status: 'ready' });
@@ -1802,6 +1811,7 @@ it('T055d keeps a reported skip byte-for-byte and continues with later evidence 
     await h.append(2);
     h.ingest.mockResolvedValueOnce(evidenceConflict);
     await h.scheduler.trigger('event_append');
+    h.setNow(21_000); await h.scheduler.trigger('event_append');
     const quarantine = () => h.connection.getAllAsync('SELECT * FROM offline_protected_quarantine');
     const reports = () => h.connection.getAllAsync('SELECT * FROM offline_quarantine_reports');
     const original = await quarantine(), report = await reports();
@@ -1836,6 +1846,7 @@ it('T055d sends a pending original through normal ingestion and quarantine after
       .toEqual({evidence_json: original!.command_json});
     expect(await h.database.readQuarantineReport()).toMatchObject({workEventId: eventId(1)});
     await h.append(2);
+    await h.scheduler.trigger('event_append'); h.setNow(21_000);
     expect(await h.scheduler.trigger('event_append')).toMatchObject({status: 'server_decision', workEventId: eventId(2)});
     expect(h.skip).toHaveBeenCalledOnce();
   } finally { await h.close(); }
@@ -1911,6 +1922,7 @@ it('T055d returns quarantined evidence with only an event receipt to the skip re
     await h.scheduler.reconcileArchives(true);
     expect(await h.database.readQuarantineReport()).toEqual(report);
     await h.append(2);
+    await h.scheduler.trigger('event_append'); h.setNow(21_000);
     expect(await h.scheduler.trigger('event_append')).toMatchObject({status: 'server_decision', workEventId: eventId(2)});
     expect(h.skip).toHaveBeenCalledExactlyOnceWith(report);
   } finally { await h.close(); }
@@ -2002,4 +2014,284 @@ it('T156 ignores a pending local receipt result after the archive session has st
     await poll;
     expect(completed).not.toHaveBeenCalled();
   } finally { unsubscribe(); await h.close(); }
+});
+
+describe('T-172 reconnect and server deadlines', () => {
+  it.each(['network_hint','foreground'] as const)('sends within a second on %s after ten minutes offline', async trigger => {
+    const h = await archiveHarness();
+    try {
+      await h.append(1);
+      const ingest = h.ingest.getMockImplementation()!;
+      h.ingest.mockResolvedValue({status:'unavailable'});
+      const start = 20_000;
+      for (const elapsed of [0, 1000, 3000, 7000, 15000, 31000, 63000, 127000, 255000, 405000, 555000]) {
+        h.setNow(start + elapsed);
+        await h.scheduler.trigger('event_append');
+      }
+      const online = start + 600_000;
+      h.setNow(online);
+      expect(await h.database.readNextRetryAt()).toBeGreaterThan(online + 1000);
+      h.ingest.mockImplementation(ingest);
+      h.reconcile.mockClear();
+      await h.scheduler.trigger(trigger);
+      expect(h.reconcile).toHaveBeenCalledWith([eventId(1)]);
+      expect(await h.database.queueCount()).toBe(0);
+    } finally { await h.close(); }
+  });
+
+  it('limits automatic resets across both signals and immediately polls outstanding archives', async () => {
+    const h=await archiveHarness();
+    try {
+      await h.append(1);
+      await h.scheduler.trigger('event_append');
+      const reset=vi.spyOn(h.database,'resetRetryDeadlines');
+      h.reconcile.mockClear();
+      await h.scheduler.trigger('network_hint');
+      await h.scheduler.whenIdle();
+      expect(h.reconcile).toHaveBeenCalledWith([eventId(1)]);
+      h.setNow(29_999);
+      await h.scheduler.trigger('foreground');
+      expect(reset).toHaveBeenCalledOnce();
+      h.setNow(30_000);
+      await h.scheduler.trigger('foreground');
+      await h.scheduler.whenIdle();
+      expect(reset).toHaveBeenCalledTimes(2);
+      expect(h.reconcile).toHaveBeenCalledTimes(2);
+    } finally { await h.close(); }
+  });
+
+  it.each(['skip','review'] as const)('T-172 respects HTTP 429 on %s through the authenticated client',async phase => {
+    const h = await archiveHarness(undefined,phase === 'review' ? 'review_pending' : 'synchronized',true);
+    try {
+      const fetch = vi.fn(async () => new Response(null,{status:429,headers:{'Retry-After':'90'}}));
+      const client = new OfflineLifecycleClient(new URL('https://api.example/'),new AuthenticatedHttpRequestExecutor(
+        {executeAuthenticatedRequest:async attempt=>attempt(()=>'synthetic')},fetch));
+      await h.append(1);
+      if (phase === 'skip') {
+        await h.append(2);
+        h.ingest.mockResolvedValueOnce({status:'conflict',reason:'event_content_conflict'})
+          .mockResolvedValueOnce({status:'pending',reason:'sequence_gap'});
+        h.skip.mockImplementationOnce(command=>client.skip(command));
+      } else {
+        h.readReviewState.mockImplementationOnce(request=>client.readReviewState(request));
+        await h.scheduler.trigger('event_append');
+      }
+      await h.scheduler.trigger('manual');
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(h.scheduler.canSendNow()).toBe(false);
+      h.reconcile.mockClear();
+      h.setNow(109_999);
+      await h.scheduler.trigger('manual'); await h.scheduler.trigger('foreground');
+      await h.scheduler.reconcileArchives(true);
+      expect(h.reconcile).not.toHaveBeenCalled();
+      expect(h.readReviewState).toHaveBeenCalledTimes(phase === 'review' ? 1 : 0);
+      h.setNow(110_000);
+      await h.scheduler.trigger('manual');
+      if (phase === 'skip') expect(h.records.has(eventId(2))).toBe(true);
+      else expect(h.readReviewState).toHaveBeenCalledTimes(2);
+    } finally { await h.close(); }
+  });
+
+  it('T-172 does not report a predecessor after stop while its evidence is being read', async () => {
+    const h = await archiveHarness(undefined,'synchronized',true);
+    try {
+      await h.append(1); await h.append(2);
+      h.ingest.mockResolvedValueOnce({status:'conflict',reason:'event_content_conflict'})
+        .mockResolvedValueOnce({status:'pending',reason:'sequence_gap'});
+      const read = h.database.readQuarantineReport.bind(h.database);
+      vi.spyOn(h.database,'readQuarantineReport').mockImplementationOnce(async () => {
+        const report = await read();
+        h.scheduler.stop();
+        return report;
+      });
+      await h.scheduler.trigger('event_append');
+      expect(h.skip).not.toHaveBeenCalled();
+      expect(await h.database.queueCount()).toBe(1);
+    } finally { await h.close(); }
+  });
+
+  it('T-172 waits before the quarantine report and resumes the exact successor after sequence_gap', async () => {
+    const h = await archiveHarness(undefined,'synchronized',true);
+    try {
+      await h.append(1); await h.append(2);
+      h.ingest.mockResolvedValueOnce({status:'conflict',reason:'event_content_conflict'});
+      await h.scheduler.trigger('event_append');
+      h.setNow(20_999);
+      await h.scheduler.trigger('manual');
+      expect(h.skip).not.toHaveBeenCalled();
+      expect(h.ingest).toHaveBeenCalledTimes(2);
+      h.setNow(21_000); h.timer.fireDue(); await h.scheduler.whenIdle();
+      expect(h.skip).toHaveBeenCalledOnce();
+      expect(h.records.has(eventId(2))).toBe(true);
+      expect(await h.database.queueCount()).toBe(0);
+    } finally { await h.close(); }
+  });
+
+  it('one manual attempt starts exactly one reconciliation and submission after a local delay', async () => {
+    const h = await archiveHarness();
+    try {
+      await h.append(1);
+      h.ingest.mockResolvedValueOnce({status:'unavailable'});
+      await h.scheduler.trigger('event_append');
+      h.reconcile.mockClear(); h.ingest.mockClear();
+      expect(h.scheduler.canSendNow()).toBe(true);
+      const attempt = h.scheduler.trigger('manual');
+      expect(h.scheduler.canSendNow()).toBe(false);
+      await attempt;
+      expect(h.reconcile).toHaveBeenCalledExactlyOnceWith([eventId(1)]);
+      expect(h.ingest).toHaveBeenCalledOnce();
+      expect(await h.database.queueCount()).toBe(0);
+    } finally { await h.close(); }
+  });
+
+  it('does not lose reconnect during a failing flight or reset twice for paired signals', async () => {
+    const h = await archiveHarness();
+    try {
+      const gate = Promise.withResolvers<void>();
+      const started = Promise.withResolvers<void>();
+      await h.append(1);
+      h.ingest.mockImplementationOnce(async () => {
+        started.resolve(); await gate.promise;
+        return {status:'unavailable'};
+      });
+      const attempt = h.scheduler.trigger('event_append');
+      await started.promise;
+      const reset = vi.spyOn(h.database,'resetRetryDeadlines');
+      void h.scheduler.trigger('network_hint');
+      void h.scheduler.trigger('foreground');
+      gate.resolve();
+      await attempt; await h.scheduler.whenIdle();
+      expect(reset).toHaveBeenCalledOnce();
+      expect(h.ingest).toHaveBeenCalledTimes(2);
+      expect(await h.database.queueCount()).toBe(0);
+    } finally { await h.close(); }
+  });
+
+  it('resets the discovery backoff too and serializes repeated requests', async () => {
+    const discovery = vi.fn().mockResolvedValueOnce({status:'unavailable'})
+      .mockResolvedValue({contractVersion:1,operation:null});
+    const h = await archiveHarness(undefined,'synchronized',false,{discoverRecovery:discovery,offerEvidence:vi.fn()});
+    try {
+      await h.append(1);
+      await h.scheduler.trigger('event_append');
+      expect(h.ingest).not.toHaveBeenCalled();
+      const request = h.scheduler.trigger('network_hint');
+      expect(h.scheduler.canSendNow()).toBe(false);
+      expect(h.scheduler.trigger('manual')).toBe(request);
+      await request;
+      await h.scheduler.whenIdle();
+      expect(h.ingest).toHaveBeenCalledOnce();
+      expect(h.scheduler.canSendNow()).toBe(true);
+      h.scheduler.stop();
+      expect(h.scheduler.canSendNow()).toBe(false);
+    } finally { await h.close(); }
+  });
+
+  it('does not start preflight if Retry-After arrived during claim', async () => {
+    const h = await archiveHarness();
+    try {
+      await h.append(1);
+      await h.scheduler.trigger('event_append');
+      await h.append(2);
+      const gate = Promise.withResolvers<void>();
+      const started = Promise.withResolvers<void>();
+      const claim = h.database.claimHead.bind(h.database);
+      vi.spyOn(h.database,'claimHead').mockImplementationOnce(async now => {
+        const head = await claim(now);
+        started.resolve(); await gate.promise;
+        return head;
+      });
+      const attempt = h.scheduler.trigger('manual');
+      await started.promise;
+      h.reconcile.mockClear().mockResolvedValueOnce({status:'unavailable',retryAfterSeconds:90});
+      await h.scheduler.reconcileArchives(true);
+      gate.resolve();
+      await attempt;
+      expect(h.reconcile).toHaveBeenCalledExactlyOnceWith([eventId(1)]);
+      expect(await h.database.queueCount()).toBe(1);
+    } finally { await h.close(); }
+  });
+
+  it('rechecks the server deadline after reading the archive page', async () => {
+    const h = await archiveHarness();
+    try {
+      await h.append(1);
+      await h.scheduler.trigger('event_append');
+      await h.append(2);
+      const gate = Promise.withResolvers<void>();
+      const started = Promise.withResolvers<void>();
+      const read = h.database.readAwaitingArchive.bind(h.database);
+      vi.spyOn(h.database,'readAwaitingArchive').mockImplementationOnce(async (after,limit) => {
+        const rows = await read(after,limit);
+        started.resolve(); await gate.promise;
+        return rows;
+      });
+      const archive = h.scheduler.reconcileArchives(true);
+      await started.promise;
+      expect(h.scheduler.canSendNow()).toBe(false);
+      h.reconcile.mockClear().mockResolvedValueOnce({status:'unavailable',retryAfterSeconds:90});
+      await h.scheduler.trigger('event_append');
+      gate.resolve();
+      await archive;
+      expect(h.reconcile).toHaveBeenCalledExactlyOnceWith([eventId(2)]);
+    } finally { await h.close(); }
+  });
+
+  it('defers ingestion when the archive receives Retry-After during reconciliation', async () => {
+    const h = await archiveHarness();
+    try {
+      await h.append(1);
+      await h.scheduler.trigger('event_append');
+      await h.append(2);
+      const gate = Promise.withResolvers<void>();
+      const started = Promise.withResolvers<void>();
+      h.reconcile.mockImplementationOnce(async () => {
+        started.resolve(); await gate.promise;
+        return {status:'ready',records:[]};
+      }).mockResolvedValueOnce({status:'unavailable',retryAfterSeconds:90});
+      const upload = h.scheduler.trigger('manual');
+      await started.promise;
+      await h.scheduler.reconcileArchives(true);
+      gate.resolve();
+      await upload;
+      expect(h.ingest).toHaveBeenCalledOnce();
+      expect(await h.database.queueCount()).toBe(1);
+      h.setNow(110_000);
+      await h.scheduler.trigger('manual');
+      expect(h.ingest).toHaveBeenCalledTimes(2);
+    } finally { await h.close(); }
+  });
+
+  it.each(['discovery','reconcile','ingest','archive'])('honours Retry-After from %s even for a forced retry', async phase => {
+    const discovery=vi.fn().mockResolvedValue({contractVersion:1,operation:null});
+    const h=await archiveHarness(undefined,'synchronized',false,phase==='discovery'
+      ? {discoverRecovery:discovery,offerEvidence:vi.fn()} : {});
+    try {
+      await h.append(1);
+      const delay={status:'unavailable' as const,retryAfterSeconds:90};
+      if(phase==='archive') await h.scheduler.trigger('event_append');
+      if(phase==='ingest') h.ingest.mockResolvedValueOnce(delay);
+      else if(phase==='discovery') discovery.mockResolvedValueOnce(delay);
+      else h.reconcile.mockResolvedValueOnce(delay);
+      if(phase==='archive') await h.scheduler.reconcileArchives(true);
+      else await h.scheduler.trigger('event_append');
+      h.ingest.mockClear(); h.reconcile.mockClear(); discovery.mockClear();
+      const reset = vi.spyOn(h.database,'resetRetryDeadlines');
+      h.setNow(109_999);
+      expect(h.scheduler.canSendNow()).toBe(false);
+      for(const trigger of ['manual','network_hint','foreground','runtime_start'] as const) await h.scheduler.trigger(trigger);
+      const blocked = h.scheduler.reconcileArchives(true);
+      expect(h.scheduler.isBusy()).toBe(false);
+      await blocked;
+      expect(h.reconcile).not.toHaveBeenCalled();
+      expect(h.ingest).not.toHaveBeenCalled();
+      expect(discovery).not.toHaveBeenCalled();
+      expect(reset).not.toHaveBeenCalled();
+      h.setNow(110_000);
+      expect(h.scheduler.canSendNow()).toBe(true);
+      if(phase==='archive') await h.scheduler.reconcileArchives(true);
+      else await h.scheduler.trigger('manual');
+      expect(h.reconcile).toHaveBeenCalledWith([eventId(1)]);
+    } finally {await h.close();}
+  });
 });

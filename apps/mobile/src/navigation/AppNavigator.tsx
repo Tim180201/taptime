@@ -1,3 +1,4 @@
+import { CaptureConfirmation, useCaptureSnapshot } from '../screens/CaptureConfirmation';
 import { brandLogoAspectRatio } from '@taptime/core';
 import { MobileBrandThemeProvider } from '../design/MobileBrandThemeProvider';
 import type { MobileBrandingCapability } from '../branding/MobileBranding';
@@ -40,7 +41,7 @@ import {
 } from './offlineCaptureShell';
 import { LineIcon } from '../design/LineIcon';
 import { TabLabel } from '../design/TabLabel';
-import { destinationLabels, productDestinations, syncIndicator, type ProductDestination } from './presentation';
+import { destinationLabels, productDestinations, indicatorTone, syncIndicator, type ProductDestination } from './presentation';
 import { useMobileTheme, useThemedStyles } from '../design/useMobileTheme';
 import type { MobileTokens } from '../design/tokens';
 import { ActionButton, AppText as Text, TouchTarget, EmbeddedScreenContext, Screen, TextField } from '../design/primitives';
@@ -204,7 +205,8 @@ function ProductShell({ identityLabel, role, nfcSetupAvailable = false, manageme
     () => scan.getState(), () => scan.getState());
   const [quotaCustomer,setQuotaCustomer]=useState<{customerId:string;month:string}|undefined>();
   const previousCount = useRef<number | null>(null);
-  const status = syncIndicator(scanState, previousCount.current);
+  const snapshot = useCaptureSnapshot(scan);
+  const status = syncIndicator(scanState, previousCount.current, snapshot);
   useEffect(() => {
     if ('queueCount' in scanState) previousCount.current = scanState.queueCount;
     else if (scanState.status === 'ready' && scanState.outcome === null) previousCount.current = 0;
@@ -228,7 +230,7 @@ function ProductShell({ identityLabel, role, nfcSetupAvailable = false, manageme
       const action=[...backActions.current].reverse().sort((a,b)=>b[1]-a[1])[0]?.[0];
       if(action){action();return true;}
       if (showSync) { navigate(syncReturn.current); return true; }
-      if (scanState.status==='scanning' || scanState.status==='submitting') { if(scanState.status==='scanning')void scan.cancel();return true; }
+      if (scanState.status==='scanning') { void scan.cancel();return true; }
       if (destination !== 'capture') { navigate('capture'); return true; }
       return false;
     });
@@ -253,7 +255,8 @@ function ProductShell({ identityLabel, role, nfcSetupAvailable = false, manageme
       </View>
       <TouchTarget accessibilityRole="button" accessibilityLabel={status.label}
         onPress={openSync} style={styles.iconAction}>
-        {status.kind === 'confirmed' ? <View style={styles.confirmedDot} />
+        {indicatorTone(status) !== 'notice'
+          ? <View style={[styles.confirmedDot, {backgroundColor:mobileTokens.color[indicatorTone(status)]}]} />
           : <View style={styles.pendingBadge}><Text style={styles.badgeText}>
             {status.count !== null && status.count > 0 ? status.count
               : status.kind === 'checking' ? '…' : '!'}
@@ -272,6 +275,9 @@ function ProductShell({ identityLabel, role, nfcSetupAvailable = false, manageme
             offline={role==='offline' || !!scanState.transmissionPaused || !!(workState?.status==='ready' && workState.capturePending && !workState.submitting)} />
         </View>
         {showSync || destination==='manual' ? <View style={{paddingHorizontal:20,paddingBottom:8}}><SubviewBack label={destinationLabels[showSync?syncReturn.current:'capture']} onBack={()=>navigate(showSync?syncReturn.current:'capture')}/></View>:null}
+        {!showSync && destination === 'manual' && snapshot ? <View style={styles.manualConfirmation}>
+          <CaptureConfirmation snapshot={snapshot} size={64} resting={{title:'Manuell erfassen',message:'',tone:'neutral'}}/>
+        </View> : null}
         {showSync ? <SynchronizationScreen lockScreen={lockScreen} scan={scan} indicator={status} signOut={() => session.signOut()} />
           : destination === 'capture' ? null
           : destination === 'manual' ? role === 'offline' || scanState.transmissionPaused || workState?.status === 'ready' && workState.capturePending && !workState.submitting
@@ -329,6 +335,7 @@ const createStyles = (mobileTokens: MobileTokens) => StyleSheet.create({
   title: { color: mobileTokens.color.text, fontSize: 22, lineHeight: 28, fontWeight: '800' },
   subtitle: { color: mobileTokens.color.textMuted, fontSize: 13, fontWeight: '600' },
   iconAction: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
+  manualConfirmation: {flexDirection:'row', alignItems:'center', justifyContent:'center', gap:12, paddingHorizontal:20},
   confirmedDot: { width: 10, height: 10, borderRadius: 999, backgroundColor: mobileTokens.color.success },
   pendingBadge: { minWidth: 24, height: 24, paddingHorizontal: 4, borderRadius: 999,
     backgroundColor: mobileTokens.color.notice, alignItems: 'center', justifyContent: 'center' },

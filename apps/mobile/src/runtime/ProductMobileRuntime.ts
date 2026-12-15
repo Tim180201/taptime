@@ -10,7 +10,7 @@ import * as Network from 'expo-network';
 import { TimeEditingCoordinator } from '../timeEditing/TimeEditingCoordinator';
 import { EmployeesCoordinator } from '../employees/EmployeesCoordinator';
 import { TapTimeEmployeesApiClient } from '../employees/TapTimeEmployeesApiClient';
-import { AppState, Linking, Platform } from 'react-native';
+import { AccessibilityInfo, AppState, Linking, Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { CardOpening } from '../nfc/CardOpening';
 import { SunLinkReceiver, type CardStore } from '../nfc/SunLink';
@@ -178,7 +178,6 @@ export function createProductMobileRuntime(): ProductMobileRuntimeCreation {
     activity,
     branding,
     () => offlineLifecycle.readRestoreReviews(),
-    hasNetwork,
   );
   const cardStorage: CardStore = {
     read: key => SecureStore.getItemAsync(key),
@@ -234,6 +233,7 @@ export function createProductMobileRuntime(): ProductMobileRuntimeCreation {
   const scanFeedback = new ScanFeedbackCoordinator(
     scanOrchestrator,
     new NativeAndroidFeedback(),
+    text => AccessibilityInfo.announceForAccessibility(text),
   );
   return {
     status: 'ready',

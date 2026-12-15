@@ -25,13 +25,13 @@ describe('scan feedback', () => {
     }
   });
 
-  it('separates pending from work-stopped by pulse count and pulse lengths', () => {
+  it('uses one distinct vibration for each confirmation', () => {
     const pendingPulses = pulseDurations(scanFeedbackProfiles.pending_confirmation);
     const stoppedPulses = pulseDurations(scanFeedbackProfiles.work_stopped);
-    expect(pendingPulses).toEqual([32, 32, 20]);
-    expect(stoppedPulses).toEqual([80, 80]);
-    expect(pendingPulses).toHaveLength(3);
-    expect(stoppedPulses).toHaveLength(2);
+    expect(pendingPulses).toEqual([32]);
+    expect(stoppedPulses).toEqual([80]);
+    expect(pendingPulses).toHaveLength(1);
+    expect(stoppedPulses).toHaveLength(1);
   });
 
   it('makes start rising, stop descending, pause softer, and failure long and low', () => {
@@ -42,8 +42,8 @@ describe('scan feedback', () => {
     const failure = scanFeedbackProfiles.failed;
     expect(start.toneFrequenciesHz[0]).toBeLessThan(start.toneFrequenciesHz[1]!);
     expect(stop.toneFrequenciesHz[0]).toBeGreaterThan(stop.toneFrequenciesHz[1]!);
-    expect(stop.vibrationAmplitudes.filter((value) => value > 0)).toHaveLength(2);
-    expect(pulseDurations(pending)).toHaveLength(3);
+    expect(stop.vibrationAmplitudes.filter((value) => value > 0)).toHaveLength(1);
+    expect(pulseDurations(pending)).toHaveLength(1);
     expect(pulseDurations(pending)).not.toEqual(pulseDurations(stop));
     expect(pause.vibrationAmplitudes[1]).toBeLessThan(start.vibrationAmplitudes[1]!);
     expect(pause.toneVolume).toBeLessThan(start.toneVolume);
@@ -88,8 +88,6 @@ describe('scan feedback', () => {
     expect(feedbackKindForState({ status: 'server_decision', queueCount: 0,
       outcome: { status: 'duplicate_scan_ignored' } })).toBeNull();
     expect(feedbackKindForState({ status: 'saved_locally', queueCount: 1 }))
-      .toBe('pending_confirmation');
-    expect(feedbackKindForState({ status: 'retry_pending' }))
       .toBe('pending_confirmation');
     expect(feedbackKindForState({ status: 'server_review_pending', queueCount: 0 }))
       .toBe('pending_confirmation');
