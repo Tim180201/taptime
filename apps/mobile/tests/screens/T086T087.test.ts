@@ -252,3 +252,9 @@ it('keeps the same calm card message through writing and booking and only announ
   expect(result.title).toBe('Karte eingerichtet');
   expect(JSON.stringify([writing,retry,result])).not.toMatch(/APDU|SUN|Schlüssel|private|UID|ISO.?7816/i);
 });
+
+it('confirms an active SUN card on the same target without asking for another tap', () => {
+  expect(presentAdminSetupState({status:'ready',projection:empty,
+    outcome:{status:'tag_provisioned',validationFingerprint:'private',alreadyConfigured:true}}))
+    .toEqual({title:'Karte ist bereits eingerichtet.',message:'Die bisherige Zuordnung bleibt erhalten.'});
+});

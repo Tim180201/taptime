@@ -366,3 +366,9 @@ it('waits for fresh iOS contact on every interruption within the same reader win
   expect(action).toHaveBeenCalledTimes(3);
   expect(manager.requestTechnology).toHaveBeenCalledOnce();
 });
+
+it('closes the native sheet successfully for an already configured card', async () => {
+  await adapter().scanWithTagAction!(async () => ({status:'succeeded',message:'Karte ist bereits eingerichtet.'}));
+  expect(manager.setAlertMessageIOS).toHaveBeenLastCalledWith('Karte ist bereits eingerichtet.');
+  expect(manager.invalidateSessionWithErrorIOS).not.toHaveBeenCalled();
+});

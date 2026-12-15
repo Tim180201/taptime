@@ -1,6 +1,6 @@
 import {readSearch} from '../search/readSearch';
 import type {SearchKind,SearchRequests} from '@taptime/mobile-work-contract';
-import {isInspectTagResultV2,type InspectTagRequest,type InspectTagResultV2,isRemoveNfcTagRequest,isRemoveNfcTagResult,type RemoveNfcTagRequest,type RemoveNfcTagResult} from '@taptime/mobile-work-contract';
+import {isInspectTagResultV3,type InspectTagResultV3,isInspectTagResultV2,type InspectTagRequest,type InspectTagResultV2,isRemoveNfcTagRequest,isRemoveNfcTagResult,type RemoveNfcTagRequest,type RemoveNfcTagResult} from '@taptime/mobile-work-contract';
 import {isManageCustomerRequest,isManageCustomerResult,type ManageCustomerRequest,type ManageCustomerResult} from '@taptime/mobile-work-contract';
 import type { AuthenticatedJsonPostPort } from '../transport/AuthenticatedHttpRequestExecutor';
 import { hasExactKeys, isJsonContentType, isObject, isUuid, parseJsonObject } from '../transport/strictJson';
@@ -10,6 +10,7 @@ const fingerprintPattern = /^[A-F0-9]{12}$/;
 const cursorPattern = /^v1:[ct]:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 export class TapTimeAdministrationApiClient implements AdminSetupApiPort {
+  private readonly setupInspectionEndpoint: URL;
   private readonly inspectEndpoint: URL;
   private readonly createCustomerEndpoint: URL;
   private readonly locationsEndpoint: URL;
@@ -19,6 +20,7 @@ export class TapTimeAdministrationApiClient implements AdminSetupApiPort {
 
   constructor(baseUrl: string, private readonly request: AuthenticatedJsonPostPort) {
     const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+    this.setupInspectionEndpoint = new URL('v3/administration/nfc-tags/inspect', base);
     this.inspectEndpoint = new URL('v2/administration/nfc-tags/inspect',base);
     this.createCustomerEndpoint = new URL('v1/administration/customers', base);
     this.locationsEndpoint = new URL('v1/administration/locations/query', base);
@@ -31,6 +33,14 @@ export class TapTimeAdministrationApiClient implements AdminSetupApiPort {
     const route = 'round' in command ? 'sun/step' : 'sun/start';
     return this.request.post(new URL(route, this.provisionEndpoint), JSON.stringify(command));
   };
+
+  async inspectSetupTag(command: InspectTagRequest): Promise<InspectTagResultV3> {
+    const response = await this.request.post(this.setupInspectionEndpoint, JSON.stringify(command));
+    if (response.status !== 'response') return {status: response.status === 'authority_rejected' ? 'forbidden' : 'unavailable'};
+    if (response.statusCode === 401 || response.statusCode === 403) return {status: 'forbidden'};
+    const body = isJsonContentType(response.contentType) ? parseJsonObject(response.body) : null;
+    return response.statusCode === 200 && isInspectTagResultV3(body) ? body : {status: 'unavailable'};
+  }
 
   async inspectTag(command:InspectTagRequest):Promise<InspectTagResultV2>{
     const response=await this.request.post(this.inspectEndpoint,JSON.stringify(command));
@@ -166,7 +176,7 @@ export class TapTimeAdministrationApiClient implements AdminSetupApiPort {
       || code === 'command_id_conflict') return { status: code };
     return { status: 'unavailable' };
   }
-  private async reuseTag(command:Parameters<NonNullable<AdminSetupApiPort['provisionBreakTag']>>[0]):Promise<ProvisionAdminTagResult>{
+  async reuseTag(command: Parameters<NonNullable<AdminSetupApiPort['reuseTag']>>[0]): Promise<ProvisionAdminTagResult> {
       const reused=await this.request.post(new URL('reuse',this.provisionEndpoint),JSON.stringify(command));
       if(reused.status!=='response')return reused;
       if(reused.statusCode===401||reused.statusCode===403)return {status:'authority_rejected'};

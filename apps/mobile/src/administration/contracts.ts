@@ -42,7 +42,7 @@ export type AdminSetupOutcome =
 
   | { readonly status: 'tag_interrupted' }
   | { readonly status: 'tag_write_failed'; readonly reason: TagWriteFailureReason }
-  | { readonly status: 'tag_provisioned'; readonly validationFingerprint: string }
+  | { readonly status: 'tag_provisioned'; readonly validationFingerprint: string; readonly alreadyConfigured?: true }
   | { readonly status: 'unreadable' | 'timed_out' | 'cancelled' | 'nfc_unavailable' }
   | { readonly status: 'invalid_input' | 'tag_already_registered' | 'customer_unavailable' }
   | { readonly status: 'setup_offline' | 'session_rejected' | 'request_failed' };
@@ -97,6 +97,8 @@ export interface AdminSetupApiPort {
   querySearch?<K extends SearchKind>(kind:K,request:SearchRequests[K]):Promise<PageResult<SearchResponses[K]>>;
   readCustomerCreationProjection?(expectedMembershipId:string,cursor:string|null,displayName:string):Promise<AdminProjectionResult>;
   removeTag?(command:import('@taptime/mobile-work-contract').RemoveNfcTagRequest):Promise<import('@taptime/mobile-work-contract').RemoveNfcTagResult>;
+  inspectSetupTag?(command: import('@taptime/mobile-work-contract').InspectTagRequest): Promise<import('@taptime/mobile-work-contract').InspectTagResultV3>;
+  reuseTag?(command: Parameters<NonNullable<AdminSetupApiPort['provisionBreakTag']>>[0] & { readonly customerId?: string }): Promise<ProvisionAdminTagResult>;
   inspectTag?(command:import('@taptime/mobile-work-contract').InspectTagRequest):Promise<import('@taptime/mobile-work-contract').InspectTagResultV2>;
   manageCustomer?(request:import('@taptime/mobile-work-contract').ManageCustomerRequest):Promise<import('@taptime/mobile-work-contract').ManageCustomerResult>;
   createCustomer?(command: { readonly expectedMembershipId: string; readonly commandId: string;

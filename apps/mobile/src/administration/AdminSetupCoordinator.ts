@@ -6,7 +6,7 @@ import type { CapturedTagAction, ConnectedTagSession, TagActionResult } from '..
 import type { ScanFeedbackPort } from '../feedback/NativeAndroidFeedback';
 import type { ScopedNfcCapturePort } from '../nfc/ExclusiveNfcCaptureArbiter';
 import { recordNfcDiagnostic } from '../nfc/IosNfcDiagnostics';
-import { cardUid, existingAssignment, holdAgain, relayCardSetup, type CardChannel } from './SunCardSetup';
+import { alreadyConfiguredMessage, cardUid, existingAssignment, holdAgain, relayCardSetup, type CardChannel } from './SunCardSetup';
 import { TAG_URI } from '../nfc/tagAddress';
 import type { NfcTagWriter, TagWriteResult } from './NfcTagWriter';
 import type { AdminSessionContextReader, AdminSetupApiPort, AdminSetupCapability, AdminSetupOutcome, AdminSetupState, CustomerCreationOptions, CreateAdminCustomerResult, ProvisionAdminTagResult, AdminSetupProjection, AdminSessionSnapshot } from './contracts';
@@ -21,7 +21,7 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
   private active = false;
   private pendingCustomer: { key: string; commandId: string } | null = null;
 
-  private pendingTag: { authorityKey: string; commandId: string; membershipId: string; customerId: string | null; displayName: string; canonicalPayload: string; needsCard: boolean } | null = null;
+  private pendingTag: { authorityKey: string; commandId: string; membershipId: string; customerId: string | null; displayName: string; canonicalPayload: string; needsCard: boolean; reuse: boolean } | null = null;
   private tagOperation: { snapshot: AdminSessionSnapshot; projection: AdminSetupProjection; sent: boolean; cancelled: boolean } | null = null;
   private tagReceipt: { authorityKey: string; projection: AdminSetupProjection; outcome: AdminSetupOutcome } | null = null;
 
@@ -320,6 +320,13 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
       this.setState({ status: 'capturing', retap: true, projection: current.projection });
       return { status: 'failed', message: holdAgain, waitForCard: true };
     };
+    const success = (validationFingerprint: string, connected?: ConnectedTagSession, alreadyConfigured = false): TagActionResult => {
+      outcome = { status: 'tag_provisioned', validationFingerprint,
+        ...(alreadyConfigured && { alreadyConfigured: true as const }) };
+      this.tagReceipt = { authorityKey: tagAuthorityKey(snapshot), projection: current.projection, outcome };
+      signal('tag_assigned', connected);
+      return alreadyConfigured ? { status: 'succeeded', message: alreadyConfiguredMessage } : { status: 'succeeded' };
+    };
     const complete = async (payload: string, receipt: { nfcTagId?: string; assignmentId?: string; validationFingerprint: string },
       connected?: ConnectedTagSession, channel?: CardChannel): Promise<TagActionResult> => {
       const expectedMembershipId = snapshot.session.membershipId;
@@ -329,7 +336,13 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
         if ((!nfcTagId || !assignmentId) && present(connected)) {
           const assigned = await existingAssignment(this.api, snapshot, payload, customerId,
             () => present(connected)).catch(() => null);
-          if (assigned && typeof assigned === 'object') ({ nfcTagId, assignmentId } = assigned);
+          if (this.tagOperation !== operation) return { status: 'cancelled' };
+          if (!assigned || typeof assigned !== 'object') {
+            outcome = { status: 'request_failed' };
+            return { status: 'failed', message: 'Zuordnung konnte nicht bestätigt werden.' };
+          }
+          ({ nfcTagId, assignmentId } = assigned);
+          if (assigned.cardKind === 'sun') return success(receipt.validationFingerprint, connected);
         }
         const result = nfcTagId && assignmentId
           ? await relayCardSetup({ expectedMembershipId, nfcTagId, uid: cardUid(payload) },
@@ -348,10 +361,7 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
             : result === 'session_rejected' ? 'Bitte melde dich erneut an.' : holdAgain };
         }
       }
-      outcome = { status: 'tag_provisioned', validationFingerprint: receipt.validationFingerprint };
-      this.tagReceipt = { authorityKey: tagAuthorityKey(snapshot), projection: current.projection, outcome };
-      signal('tag_assigned', connected);
-      return { status: 'succeeded' };
+      return success(receipt.validationFingerprint, connected);
     };
     const submit = async (connected?: ConnectedTagSession, channel?: CardChannel): Promise<TagActionResult> => {
       const command = this.pendingTag!;
@@ -362,9 +372,14 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
       try {
         const input = { expectedMembershipId: command.membershipId, commandId: command.commandId,
           displayName: command.displayName, canonicalPayload: command.canonicalPayload };
-        result = command.customerId === null
-          ? await this.api.provisionBreakTag?.(input) ?? { status: 'unavailable' }
-          : await this.api.provisionTag({ ...input, customerId: command.customerId });
+        if (command.reuse) {
+          const target = command.customerId === null ? input : { ...input, customerId: command.customerId };
+          result = await this.api.reuseTag?.(target) ?? { status: 'unavailable' };
+        } else {
+          result = command.customerId === null
+            ? await this.api.provisionBreakTag?.(input) ?? { status: 'unavailable' }
+            : await this.api.provisionTag({ ...input, customerId: command.customerId });
+        }
       } catch { result = { status: 'unavailable' }; }
       connected?.diagnose('registration_finished');
       // Missing context is not a different account. Keep its answer private until
@@ -417,16 +432,30 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
           outcome = { status: 'tag_interrupted' };
           return { status: 'failed', message: holdAgain };
         }
+        const register = (reuse: boolean, setupChannel?: CardChannel) => {
+          this.pendingTag = { authorityKey: tagAuthorityKey(snapshot), commandId: this.createCommandId(),
+            membershipId: snapshot.session.membershipId, customerId, displayName,
+            canonicalPayload: capture.payload, needsCard: !!setupChannel, reuse };
+          return submit(connected, setupChannel);
+        };
+        let reuseUid = false;
         if (channel) {
           const assigned = await existingAssignment(this.api, snapshot, capture.payload, customerId,
             () => present(connected)).catch(() => 'interrupted' as const);
           if (!present(connected)) return { status: 'cancelled' };
-          if (assigned === 'conflict' || assigned === 'interrupted'
-            || (retryAssignment && (assigned === 'new' || assigned.assignmentId !== retryAssignment))) {
+          if (assigned === 'interrupted') {
+            outcome = { status: 'request_failed' };
+            return { status: 'failed', message: 'Karte konnte nicht geprüft werden.' };
+          }
+          if (assigned === 'conflict' || (retryAssignment && (typeof assigned === 'string' || assigned.assignmentId !== retryAssignment))) {
             outcome = { status: assigned === 'conflict' ? 'tag_already_registered' : 'tag_interrupted' };
             return { status: 'failed', message: assigned === 'conflict' ? 'Karte bereits registriert.' : holdAgain };
           }
-          if (assigned !== 'new') {
+          // Personalised cards are write-protected. Reuse changes only the assignment.
+          if (assigned === 'reuse_sun') return register(true);
+          reuseUid = assigned === 'reuse_uid';
+          if (typeof assigned === 'object') {
+            if (assigned.cardKind === 'sun') return success(assigned.validationFingerprint, connected, true);
             operation.sent = true;
             connected?.registrationStarted();
             this.setState({ status: 'submitting', projection: current.projection });
@@ -447,9 +476,7 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
           signal('failed', connected);
           return { status: 'failed', message: tagWriteErrorMessage(written.reason) };
         }
-        this.pendingTag = { authorityKey: tagAuthorityKey(snapshot), commandId: this.createCommandId(), membershipId: snapshot.session.membershipId,
-          customerId, displayName, canonicalPayload: capture.payload, needsCard: !!channel };
-        return submit(connected, channel);
+        return register(reuseUid, channel);
       };
       const reader = card ?? this.nfc;
       const capture = reader.scanWithTagAction ? await reader.scanWithTagAction(action) : await reader.scan();

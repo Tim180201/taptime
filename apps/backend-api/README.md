@@ -23,6 +23,8 @@ POST /v1/administration/customers
   { expectedMembershipId, commandId, displayName }
 POST /v1/administration/nfc-tags/provision
   { expectedMembershipId, commandId, customerId, displayName, canonicalPayload }
+POST /v3/administration/nfc-tags/inspect
+  { expectedMembershipId, canonicalPayload }
 POST /v1/administration/nfc-tags/sun/start
   { expectedMembershipId, nfcTagId, uid }
 POST /v1/administration/nfc-tags/sun/step
@@ -46,6 +48,12 @@ The expected Membership in the body is only a narrowing value: the server derive
 current User, Organization, Membership and Administrator role. The lifecycle
 `X-TapTime-Expected-Membership-Id` header is rejected on every administration route, so the body is
 the single narrowing source.
+
+For setup only, administrator inspection v3 returns `status`, `cardKind`, `nfcTagId` and
+`activeAssignmentId`. Unknown and other organizations’ cards have all three data fields null.
+An unassigned card retains its kind and ID. Reuse an unassigned SUN card without writing or
+starting another setup session. An active SUN card at the same target is already set up.
+The ordinary v1 and v2 inspection contracts are unchanged.
 
 For SUN setup an administrator presents a registered UID tag and its 14 uppercase hexadecimal
 UID digits. Both routes authenticate each round, check the tag in the current organization and

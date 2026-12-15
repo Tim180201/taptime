@@ -43,13 +43,13 @@ einmal `taptime-sun-keys` aus. Der Befehl sichert die bisherige Konfiguration f�
 Nach den beiden Meldungen „angelegt“ die geschützte Kopie der Server-`.env` im Passwortmanager
 erneuern. Ist die Fassung schon vorhanden, die vorhandenen Schlüssel beibehalten.
 
-Migration 080 und der Serverteil der Karteneinrichtung benötigen keinen weiteren Konsolenschritt.
+Die Migrationen 080 und 081 für die Karteneinrichtung benötigen keinen weiteren Konsolenschritt.
 Im Betreiber-Web zeigt „Betriebszustand“ unter „SUN-Schlüssel“, ob beide Werte der Fassung 1 gültig
 konfiguriert sind. Das Einrichten mit der App erfordert keinen neuen Konsolenschritt.
 
-### Geräteprüfung durch den Product Owner vor T-172
+### Geräteprüfung durch den Product Owner nach T-073d
 
-Nur mit dem Test-Build für den Product Owner, einem Testbetrieb und zwei neuen NTAG-424-DNA-Testkarten
+Nur mit dem gemeinsamen Test-Build nach T-073d, einem Testbetrieb und zwei neuen NTAG-424-DNA-Testkarten
 prüfen. Der Server muss die Karteneinrichtung inklusive CC-Nachtrag enthalten. Die SUN-Schlüssel müssen
 als vorhanden angezeigt werden. Die Karten werden dauerhaft an diesen Betrieb gebunden.
 
@@ -60,9 +60,11 @@ als vorhanden angezeigt werden. Die Karten werden dauerhaft an diesen Betrieb ge
    Einrichtung unterbrechen. Nach „Halte die Karte noch einmal kurz an dein Handy.“ dieselbe Karte
    erneut anhalten. Falls das Lesefenster schon geschlossen ist, mit demselben Ziel und derselben
    Bezeichnung erneut starten. Prüfen, dass nur eine Zuordnung besteht.
-3. Beide Karten wegnehmen und für eine normale Erfassung erneut anhalten. Bis T-073c schickt die
-   App den Nachweis noch nicht mit. „Nachweis fehlt“ kann deshalb als Prüffall erscheinen. Diesen
-   Test getrennt von der Bestätigung der Einrichtung beurteilen.
+3. Beide Karten wegnehmen und für eine normale Erfassung erneut anhalten. Prüfen, dass die App
+   die Erfassung bestätigt und der Server den jeweiligen Echtheitsnachweis annimmt.
+4. Eine eingerichtete Karte entfernen und im selben Betrieb wieder einrichten. „Karte eingerichtet“
+   muss erscheinen. Die Zuordnung prüfen und dieselbe Karte mit demselben Ziel erneut einrichten.
+   Die App meldet „Karte ist bereits eingerichtet.“ Danach die normale Erfassung erneut prüfen.
 
 ## Monatliche Nutzung nach Migration 076 (T-156)
 

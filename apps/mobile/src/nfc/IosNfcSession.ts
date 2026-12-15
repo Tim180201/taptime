@@ -12,7 +12,7 @@ export interface ConnectedTagSession {
   afterClosed(action: () => void): void;
   diagnose(phase: NfcDiagnosticPhase): void;
 }
-export type TagActionResult = { status: 'succeeded' } | { status: 'failed'; message: string; waitForCard?: boolean } | { status: 'cancelled' };
+export type TagActionResult = { status: 'succeeded'; message?: string } | { status: 'failed'; message: string; waitForCard?: boolean } | { status: 'cancelled' };
 export type CapturedTagAction = (capture: Extract<NfcScanCaptureResult, { status: 'captured' }>, session?: ConnectedTagSession, card?: CardChannel) => Promise<TagActionResult | void>;
 
 export function isIosTagReaderSupported(): Promise<boolean> {
@@ -188,7 +188,7 @@ export class IosNfcSession {
       void (async () => {
         try {
           if (completion.status === 'succeeded') {
-            await NfcManager.setAlertMessageIOS('Karte eingerichtet');
+            await NfcManager.setAlertMessageIOS(completion.message ?? 'Karte eingerichtet');
             if (!closed) await NfcManager.cancelTechnologyRequest({ throwOnError: true });
           } else {
             // Core NFC offers success/error invalidation, no neutral success-free API.

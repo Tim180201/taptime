@@ -14,6 +14,7 @@ interface Step { sessionId: string; round: number; responses: string[] }
 export type SetupRequest = Binding | (Binding & Step);
 export type Round = (request: SetupRequest) => Promise<AuthenticatedHttpResult>;
 
+export const alreadyConfiguredMessage = 'Karte ist bereits eingerichtet.';
 export const holdAgain = 'Halte die Karte noch einmal kurz an dein Handy.';
 
 // Never reinterpret a card status word here. Only the server knows the protocol.
@@ -79,10 +80,10 @@ export function cardUid(payload: string) {
 export async function existingAssignment(api: AdminSetupApiPort, snapshot: AdminSessionSnapshot,
   canonicalPayload: string, customerId: string | null, current: () => boolean) {
   const { membershipId, organizationId } = snapshot.session;
-  const found = await api.inspectTag!({ expectedMembershipId: membershipId, canonicalPayload });
+  const found = await api.inspectSetupTag!({ expectedMembershipId: membershipId, canonicalPayload });
   if (found.status !== 'succeeded') return 'interrupted';
   if (!found.nfcTagId) return 'new';
-  if (!found.activeAssignmentId) return 'interrupted';
+  if (!found.activeAssignmentId) return found.cardKind === 'sun' ? 'reuse_sun' : 'reuse_uid';
   let cursor: string | null = null;
   const seen = new Set<string>();
   do {
@@ -93,7 +94,7 @@ export async function existingAssignment(api: AdminSetupApiPort, snapshot: Admin
     if (tag) {
       // reuse_nfc_tag_v1 creates a new assignment but preserves the old display name.
       if (tag.activeAssignmentId !== found.activeAssignmentId || tag.targetCustomerId !== customerId) return 'conflict';
-      return { nfcTagId: tag.id, assignmentId: found.activeAssignmentId, validationFingerprint: tag.validationFingerprint };
+      return { cardKind: found.cardKind, nfcTagId: tag.id, assignmentId: found.activeAssignmentId, validationFingerprint: tag.validationFingerprint };
     }
     cursor = page.nextCursor;
     if (cursor === null || seen.has(cursor)) return 'interrupted';

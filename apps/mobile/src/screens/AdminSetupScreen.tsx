@@ -1,4 +1,4 @@
-import { holdAgain } from '../administration/SunCardSetup';
+import { alreadyConfiguredMessage, holdAgain } from '../administration/SunCardSetup';
 import {DestructiveDialog} from '../design/DestructiveDialog';
 import {useSearchPages} from '../search/useSearchPages';
 import {SearchField,SearchStatus} from '../search/SearchControls';
@@ -86,6 +86,7 @@ export function AdminSetupScreen({ administration }: { readonly administration: 
     if (!form.validate()) return;
 
     if(!pauseTag&&!pending&&(customers.state.busy||customers.state.failed))return;
+    setRemovalMessage(null);
     if (pauseTag) void administration.provisionBreak(tagName);
     else void administration.provision(customerId, tagName);
   };
@@ -93,7 +94,7 @@ export function AdminSetupScreen({ administration }: { readonly administration: 
     {assigning ? <>
       <SubviewBack label="Karten" disabled={locked} onBack={goBack}/>
       <Text accessibilityRole="header" style={styles.title}>NFC-Karte einrichten</Text>
-      <Text style={styles.muted}>Wähle ein Arbeitsziel und gib der Karte einen Namen. Tippe dann auf den Kreis und halte dein Handy an die Karte, bis sie zugeordnet ist. Dabei wird die Karte beschrieben und ihr bisheriger Inhalt ersetzt.</Text>
+      <Text style={styles.muted}>Wähle ein Arbeitsziel und gib der Karte einen Namen. Tippe dann auf den Kreis und halte dein Handy an die Karte, bis sie zugeordnet ist. Beim Beschreiben wird der bisherige Inhalt ersetzt. Karten mit eingerichtetem Echtheitsnachweis behalten ihren Inhalt.</Text>
       <RequiredField form={form} error={!pauseTag && !customerId ? "Bitte einen Kunden oder Pause wählen." : null}><Text style={styles.label}>Arbeitsziel</Text>
       <SearchField value={customers.input} onChange={customers.setSearch} disabled={busy||pending}/><SearchStatus state={customers.state} onRetry={customers.pager.retry} onClear={()=>customers.setSearch('')}/><View accessibilityRole="list">{customers.state.items.filter((customer) => customer.active).map((customer) => <ActionButton
         key={customer.id} title={customer.displayName} tone={!pauseTag && customerId === customer.id ? 'primary' : 'secondary'}
@@ -176,7 +177,9 @@ export function presentAdminSetupState(state: AdminSetupState, platform = 'andro
     case 'customer_forbidden': return { title: 'Kunde nicht angelegt', message: 'Du darfst an diesem Standort keinen Kunden anlegen. Aktualisiere die Standortauswahl. Deine Eingaben bleiben erhalten.' };
     case 'customer_request_failed': return { title: 'Noch keine Bestätigung', message: 'Prüfe deine Verbindung und versuche es mit denselben Eingaben erneut. Der Kunde wird dabei nicht doppelt angelegt.' };
     case 'tag_interrupted': return { title: 'Einrichtung fortsetzen', message: holdAgain };
-    case 'tag_provisioned': return { title: 'Karte eingerichtet', message: 'Die Karte und ihre Zuordnung sind gespeichert.' };
+    case 'tag_provisioned': return state.outcome.alreadyConfigured
+      ? { title: alreadyConfiguredMessage, message: 'Die bisherige Zuordnung bleibt erhalten.' }
+      : { title: 'Karte eingerichtet', message: 'Die Karte und ihre Zuordnung sind gespeichert.' };
     case 'tag_already_registered': return { title: 'Karte bereits registriert', message: 'Die bisherige Zuordnung bleibt erhalten.' };
     case 'tag_write_failed': return { title: 'Karte konnte nicht beschrieben werden, nichts wurde registriert', message: {
       ndef_not_supported: 'Die Karte wurde nicht eingerichtet. Verwende eine andere beschreibbare Karte.',

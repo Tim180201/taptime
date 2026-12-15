@@ -43,3 +43,19 @@ export function isInspectTagResultV2(value:unknown):value is InspectTagResultV2 
     ?nfcTagId===null&&activeAssignmentId===null&&r.locationName===null
     :isCanonicalUuid(nfcTagId)&&isCanonicalUuid(activeAssignmentId));
 }
+
+// Setup-only inspection. A card from another organization looks exactly like a new card.
+export type InspectTagResultV3 =
+  | { readonly status: 'succeeded'; readonly cardKind: null; readonly nfcTagId: null; readonly activeAssignmentId: null }
+  | { readonly status: 'succeeded'; readonly cardKind: 'uid' | 'sun'; readonly nfcTagId: string; readonly activeAssignmentId: string | null }
+  | Exclude<InspectTagResult, {status:'succeeded'}>;
+
+export function isInspectTagResultV3(value: unknown): value is InspectTagResultV3 {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const r = value as Record<string, unknown>;
+  if (r.status !== 'succeeded') return typeof r.status === 'string' && isInspectTagResult(value);
+  if (Object.keys(r).length !== 4) return false;
+  if (r.cardKind === null) return r.nfcTagId === null && r.activeAssignmentId === null;
+  return (r.cardKind === 'uid' || r.cardKind === 'sun') && isCanonicalUuid(r.nfcTagId)
+    && (r.activeAssignmentId === null || isCanonicalUuid(r.activeAssignmentId));
+}

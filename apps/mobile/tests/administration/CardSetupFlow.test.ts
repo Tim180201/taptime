@@ -13,9 +13,9 @@ const sessionId = '70000000-0000-4000-8000-000000000001';
 const packet = {status:'commands', commands:['9060000000','90AF000000'], round:1, sessionId};
 const tag = {id:'50000000-0000-4000-8000-000000000001', displayName:'Eingang', validationFingerprint:'ABCDEF012345',
   assignmentState:'assigned' as const, assignmentType:'work' as const, activeAssignmentId:'assignment', targetCustomerId:'target'};
-const unassigned = {status:'succeeded' as const, assignment:'unassigned' as const, customerName:null,
-  locationName:null, nfcTagId:null, activeAssignmentId:null};
-const assigned = {...unassigned, assignment:'customer' as const, nfcTagId:tag.id, activeAssignmentId:tag.activeAssignmentId};
+const unassigned = {status:'succeeded' as const, cardKind:null, nfcTagId:null, activeAssignmentId:null};
+const assigned = {...unassigned, cardKind:'uid' as const, nfcTagId:tag.id, activeAssignmentId:tag.activeAssignmentId};
+const reused = {status:'succeeded' as const, validationFingerprint:tag.validationFingerprint};
 const projection = {status:'succeeded' as const, organization:{id:'org',name:'Test'},
   customers:[{id:'target',displayName:'Test',active:true}], nfcTags:[tag], nextCursor:null};
 const json = (body:unknown,statusCode=200):AuthenticatedHttpResult =>
@@ -30,7 +30,8 @@ async function setup(role: 'administrator' | 'standortleitung' = 'administrator'
   const session = {capture:()=>snapshot, isCurrent:(s:AdminSessionSnapshot) => s===snapshot,
     subscribe:(listener:()=>void)=>{changed=listener;return ()=>{};}};
   const api = {
-    inspectTag:vi.fn<NonNullable<AdminSetupApiPort['inspectTag']>>().mockResolvedValue(unassigned),
+    reuseTag:vi.fn<NonNullable<AdminSetupApiPort['reuseTag']>>().mockResolvedValue(reused),
+    inspectSetupTag:vi.fn<NonNullable<AdminSetupApiPort['inspectSetupTag']>>().mockResolvedValue(unassigned),
     readProjection:vi.fn<AdminSetupApiPort['readProjection']>().mockResolvedValue(projection),
     provisionTag:vi.fn<AdminSetupApiPort['provisionTag']>().mockResolvedValue(provisioned),
     provisionBreakTag:vi.fn<NonNullable<AdminSetupApiPort['provisionBreakTag']>>().mockResolvedValue(provisioned),
@@ -82,7 +83,7 @@ it.each(['short','no transport','standortleitung'])('keeps ordinary UID setup un
   if(reason==='no transport') h.nfc.scanWithTagAction.mockImplementation(async action=>{await action(h.capture);return h.capture;});
   await h.run();
   expect(h.api.sunRound).not.toHaveBeenCalled();
-  expect(h.api.inspectTag).not.toHaveBeenCalled();
+  expect(h.api.inspectSetupTag).not.toHaveBeenCalled();
   expect(h.api.provisionTag).toHaveBeenCalledOnce();
   expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_provisioned'}});
 });
@@ -98,7 +99,7 @@ it('cancels the notice before opening the reader or changing a card',async()=>{
 it('resolves a reused UID by inspection before the first command',async()=>{
   const h=await setup();
   h.api.provisionTag.mockResolvedValue({status:'succeeded',validationFingerprint:tag.validationFingerprint});
-  h.api.inspectTag.mockResolvedValueOnce(unassigned).mockResolvedValue(assigned);
+  h.api.inspectSetupTag.mockResolvedValueOnce(unassigned).mockResolvedValue(assigned);
   await h.run();
   expect(h.api.sunRound.mock.calls[0]).toEqual([{expectedMembershipId:'member',uid,nfcTagId:tag.id}]);
 });
@@ -107,12 +108,12 @@ it('does not continue if a reused UID cannot be resolved',async()=>{
   h.api.provisionTag.mockResolvedValue({status:'succeeded',validationFingerprint:tag.validationFingerprint});
   await h.run();
   expect(h.api.sunRound).not.toHaveBeenCalled();
-  expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_interrupted'}});
+  expect(h.coordinator.getState()).toMatchObject({outcome:{status:'request_failed'}});
 });
 
 it.each(['same','different','no link'])('restarts from the server on a new discovery only (%s)', async which => {
   const h=await setup();
-  h.api.inspectTag.mockResolvedValueOnce(unassigned).mockResolvedValue(assigned);
+  h.api.inspectSetupTag.mockResolvedValueOnce(unassigned).mockResolvedValue(assigned);
   h.card.transceive.mockRejectedValueOnce(new Error('disconnected'));
   h.nfc.scanWithTagAction.mockImplementation(async action=>{
     const first = await action(h.capture,undefined,h.card);
@@ -133,7 +134,7 @@ it.each(['same','different','no link'])('restarts from the server on a new disco
 
 it('resumes an already assigned card after restart without a legacy write, including later pages', async () => {
   const h=await setup();
-  h.api.inspectTag.mockResolvedValue(assigned);
+  h.api.inspectSetupTag.mockResolvedValue(assigned);
   h.api.readProjection.mockResolvedValueOnce({...projection,nfcTags:[],nextCursor:'next'});
   await h.run();
   expect(h.api.readProjection).toHaveBeenCalledWith('member','next');
@@ -142,13 +143,12 @@ it('resumes an already assigned card after restart without a legacy write, inclu
   expect(h.card.transceive).toHaveBeenCalledTimes(2);
 });
 
-it.each(['assignment','target','missing assignment','organization','repeated cursor','empty','unavailable','inspection'])('does not change an unconfirmed assignment (%s)',async fault=>{
+it.each(['assignment','target','organization','repeated cursor','empty','unavailable','inspection'])('does not change an unconfirmed assignment (%s)',async fault=>{
   const h=await setup();
-  h.api.inspectTag.mockResolvedValue(fault==='inspection'?{status:'unavailable'}:assigned);
+  h.api.inspectSetupTag.mockResolvedValue(fault==='inspection'?{status:'unavailable'}:assigned);
   const row = {...tag};
   if(fault==='assignment')row.activeAssignmentId='different';
   if(fault==='target')row.targetCustomerId='other';
-  if(fault==='missing assignment') h.api.inspectTag.mockResolvedValue({...assigned,activeAssignmentId:null});
   h.api.readProjection.mockResolvedValue(fault==='unavailable'?{status:'unavailable'}:{...projection,
     organization:{...projection.organization,id:fault==='organization'?'other':'org'},
     nfcTags:['empty','repeated cursor'].includes(fault)?[]:[row],nextCursor:fault==='repeated cursor'?'next':null});
@@ -157,7 +157,7 @@ it.each(['assignment','target','missing assignment','organization','repeated cur
     h.api.readProjection.mockReset().mockResolvedValueOnce(page).mockResolvedValueOnce(page).mockResolvedValue(projection);
   }
   await h.run();
-  if (fault==='empty' || fault==='missing assignment') expect(h.api.readProjection).toHaveBeenCalledOnce();
+  if (fault==='empty') expect(h.api.readProjection).toHaveBeenCalledOnce();
   expect(h.writer.write).not.toHaveBeenCalled();
   expect(h.api.sunRound).not.toHaveBeenCalled();
   expect(h.feedback.perform).not.toHaveBeenCalled();
@@ -204,8 +204,9 @@ it('does not expose card or exception data to diagnostics, feedback, console or 
   }
 });
 
-it('never re-registers a removed assignment during rediscovery', async () => {
+it.each(['sun','uid'] as const)('never re-registers a removed %s assignment during rediscovery', async cardKind => {
   const h=await setup();
+  h.api.inspectSetupTag.mockResolvedValueOnce(unassigned).mockResolvedValue({...assigned,cardKind,activeAssignmentId:null});
   h.card.transceive.mockRejectedValueOnce(new Error());
   h.nfc.scanWithTagAction.mockImplementation(async action=>{
     await action(h.capture,undefined,h.card);
@@ -213,6 +214,7 @@ it('never re-registers a removed assignment during rediscovery', async () => {
     return h.capture;
   });
   await h.run();
+  expect(h.api.reuseTag).not.toHaveBeenCalled();
   expect(h.api.provisionTag).toHaveBeenCalledOnce();
   expect(h.writer.write).toHaveBeenCalledOnce();
   expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_interrupted'}});
@@ -220,7 +222,7 @@ it('never re-registers a removed assignment during rediscovery', async () => {
 
 it('stops during inspection when authority changes, before a projection or a write',async()=>{
   const h=await setup();
-  h.api.inspectTag.mockImplementationOnce(async()=>{h.switchAccount();return assigned;});
+  h.api.inspectSetupTag.mockImplementationOnce(async()=>{h.switchAccount();return assigned;});
   await h.run();
   expect(h.api.readProjection.mock.calls.filter(([id])=>id==='member')).toHaveLength(1);
   expect(h.writer.write).not.toHaveBeenCalled();
@@ -252,7 +254,7 @@ it.each(['same','replaced'])('resumes a reused UID by assignment even when the s
   h.api.provisionTag.mockResolvedValue({status:'succeeded',validationFingerprint:tag.validationFingerprint});
   const oldName = {...tag,displayName:'Früherer Eingang'};
   const activeAssignmentId = which==='same'?tag.activeAssignmentId:'replacement';
-  h.api.inspectTag.mockResolvedValueOnce(unassigned).mockResolvedValueOnce(assigned)
+  h.api.inspectSetupTag.mockResolvedValueOnce(unassigned).mockResolvedValueOnce(assigned)
     .mockResolvedValue({...assigned,activeAssignmentId});
   h.api.readProjection.mockResolvedValueOnce({...projection,nfcTags:[oldName]})
     .mockResolvedValue({...projection,nfcTags:[{...oldName,activeAssignmentId}]});
@@ -275,4 +277,110 @@ it('does not send registration after a lost connection during the initial write'
   await h.run();
   expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_interrupted'}});
   expect(h.api.provisionTag).not.toHaveBeenCalled();
+});
+
+it.each(['work','break'])('writes a removed UID, reuses it and starts setup with its new %s assignment in one tap', async kind => {
+  const h = await setup();
+  const activeAssignmentId = 'new-assignment';
+  const target = kind === 'work' ? {} : {assignmentType:'break' as const,targetCustomerId:null};
+  h.api.inspectSetupTag.mockResolvedValueOnce({...assigned,activeAssignmentId:null})
+    .mockResolvedValue({...assigned,activeAssignmentId});
+  h.api.readProjection.mockResolvedValue({...projection,nfcTags:[{...tag,...target,activeAssignmentId}]});
+  await (kind === 'work' ? h.run() : h.coordinator.provisionBreak('Eingang'));
+  expect(h.nfc.scanWithTagAction).toHaveBeenCalledOnce();
+  expect(h.writer.write).toHaveBeenCalledOnce();
+  expect(h.writer.write).toHaveBeenCalledBefore(h.api.reuseTag);
+  expect(h.api.reuseTag).toHaveBeenCalledExactlyOnceWith({expectedMembershipId:'member',commandId:'command',
+    displayName:'Eingang',canonicalPayload:h.capture.payload,...(kind === 'work' ? {customerId:'target'} : {})});
+  expect(h.api.provisionTag).not.toHaveBeenCalled();
+  expect(h.api.provisionBreakTag).not.toHaveBeenCalled();
+  expect(h.api.inspectSetupTag).toHaveBeenCalledTimes(2);
+  expect(h.api.reuseTag).toHaveBeenCalledBefore(h.api.sunRound);
+  expect(h.api.sunRound.mock.calls[0]).toEqual([{expectedMembershipId:'member',uid,nfcTagId:tag.id}]);
+  expect(h.card.transceive).toHaveBeenCalledTimes(packet.commands.length);
+  expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_provisioned'}});
+});
+
+it.each(['work','break'])('reuses a removed read-only SUN card for %s without writing or starting a round', async kind => {
+  const h = await setup();
+  h.api.inspectSetupTag.mockResolvedValue({...assigned,cardKind:'sun',activeAssignmentId:null});
+  await (kind === 'work' ? h.run() : h.coordinator.provisionBreak('Eingang'));
+  expect(h.nfc.scanWithTagAction).toHaveBeenCalledOnce();
+  expect(h.api.reuseTag).toHaveBeenCalledExactlyOnceWith({expectedMembershipId:'member',commandId:'command',
+    displayName:'Eingang',canonicalPayload:h.capture.payload,...(kind === 'work' ? {customerId:'target'} : {})});
+  expect(h.api.provisionTag).not.toHaveBeenCalled();
+  expect(h.api.provisionBreakTag).not.toHaveBeenCalled();
+  expect(h.writer.write).not.toHaveBeenCalled();
+  expect(h.api.sunRound).not.toHaveBeenCalled();
+  expect(h.card.transceive).not.toHaveBeenCalled();
+  expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_provisioned'}});
+  const state = h.coordinator.getState();
+  expect(state.status === 'ready' && state.outcome).not.toHaveProperty('alreadyConfigured');
+  expect(h.feedback.perform).toHaveBeenCalledExactlyOnceWith('tag_assigned');
+});
+
+it.each(['work','break','other'])('checks an active SUN target and calmly confirms only the same assignment (%s)', async kind => {
+  const h = await setup();
+  h.api.inspectSetupTag.mockResolvedValue({...assigned,cardKind:'sun'});
+  if (kind === 'break') h.api.readProjection.mockResolvedValue({...projection,
+    nfcTags:[{...tag,assignmentType:'break',targetCustomerId:null}]});
+  let completion:unknown;
+  h.nfc.scanWithTagAction.mockImplementation(async action => {
+    completion = await action(h.capture,undefined,h.card);
+    return h.capture;
+  });
+  await (kind === 'work' ? h.run() : h.coordinator.provisionBreak('Eingang'));
+  expect(h.writer.write).not.toHaveBeenCalled();
+  expect(h.api.reuseTag).not.toHaveBeenCalled();
+  expect(h.api.provisionTag).not.toHaveBeenCalled();
+  expect(h.api.provisionBreakTag).not.toHaveBeenCalled();
+  expect(h.api.sunRound).not.toHaveBeenCalled();
+  expect(h.card.transceive).not.toHaveBeenCalled();
+  if (kind === 'other') {
+    expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_already_registered'}});
+    expect(completion).toMatchObject({status:'failed'});
+  } else {
+    expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_provisioned',alreadyConfigured:true}});
+    expect(completion).toEqual({status:'succeeded',message:'Karte ist bereits eingerichtet.'});
+    expect(h.feedback.perform).not.toHaveBeenCalledWith('failed');
+  }
+});
+
+it('retries uncertain SUN reuse with the same command without another tap', async () => {
+  const h = await setup();
+  h.api.inspectSetupTag.mockResolvedValue({...assigned,cardKind:'sun',activeAssignmentId:null});
+  h.api.reuseTag.mockResolvedValueOnce({status:'transient_failure'});
+  await h.run();
+  expect(h.coordinator.getState()).toMatchObject({outcome:{status:'request_failed'}});
+  await h.run();
+  expect(h.api.reuseTag.mock.calls[1]).toEqual(h.api.reuseTag.mock.calls[0]);
+  expect(h.nfc.scanWithTagAction).toHaveBeenCalledOnce();
+  expect(h.writer.write).not.toHaveBeenCalled();
+  expect(h.api.sunRound).not.toHaveBeenCalled();
+  expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_provisioned'}});
+});
+
+it('skips setup when inspection after reuse confirms a personalised card', async () => {
+  const h = await setup();
+  h.api.inspectSetupTag.mockResolvedValueOnce({...assigned,activeAssignmentId:null}).mockResolvedValue({...assigned,cardKind:'sun'});
+  await h.run();
+  expect(h.api.reuseTag).toHaveBeenCalledOnce();
+  expect(h.api.sunRound).not.toHaveBeenCalled();
+  expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_provisioned'}});
+});
+
+it('cancels the original operation when the account changes during inspection after reuse', async () => {
+  const h = await setup();
+  h.api.inspectSetupTag.mockResolvedValueOnce({...assigned,activeAssignmentId:null})
+    .mockImplementationOnce(async () => { h.switchAccount(); return assigned; });
+  let completion:unknown;
+  h.nfc.scanWithTagAction.mockImplementation(async action => {
+    completion = await action(h.capture,undefined,h.card);
+    return h.capture;
+  });
+  await h.run();
+  expect(h.api.reuseTag).toHaveBeenCalledOnce();
+  expect(completion).toEqual({status:'cancelled'});
+  expect(h.api.sunRound).not.toHaveBeenCalled();
+  expect(h.feedback.perform).not.toHaveBeenCalled();
 });
