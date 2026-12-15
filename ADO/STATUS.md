@@ -15,21 +15,22 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 - **Sicherung:** Aufräumen täglich `ok` (06.12.: 55 Basen, 4 Marker); WAL wächst gewollt bis zur ältesten
   aufbewahrten Basis. Die Wochenprobe ist grün. T-144 wirkt (6 s statt 59 s, kein Alarm seit dem Deploy). Der erste
   Durchlauf mit Upload nach einer neuen Basis ist noch nicht gemessen (BEKANNTE).
-- **Apps:** in Benutzung iPhone aus `62266b4` (Build 14) und Android aus `5ba70b8`, Geräteprüfung PO 10.11.
-  bestanden. Prüf-Builds aus `2ffcd34`: iPhone-Build 16 liegt in TestFlight (06.12.), das Ergebnis für Android ist offen
-  (lokales Schema 11: keine ältere App darüber installieren). Neue Builds aus `9113fa5` (10.12.): Android 22 mit
-  der Kennung `de.taptura.app.productionvalidation` beim PO installiert, die alte Prüf-App entfernt; iPhone 17 an
-  TestFlight übergeben. Mindest-Builds unverändert, sie kommen mit T-073 (D-200).
-- **Aufgabe:** T-073 vor dem Pilot (D-200, D-201, D-202, ADR-0026). T-073a ist ausgeliefert (#29), T-173 und T-073b Teil
-  1 gemergt (#30, #31); der gemeinsame Deploy folgt. Bei Development: T-073b Teil 2 (App) und T-172 (ruhige Erfassung,
-  Brief in TASK); danach T-073c und T-073d, dann ein gemeinsamer Test-Build für den PO. Daraus werden die Builds für App
-  Store und Play Store (D-U-N-S liegt vor); die Angaben für die Stores bereitet der TL vor. Die Geräteprüfung zu T-165
-  macht der PO nebenbei. T-166 wartet auf C-015 und C-016 im Agenten-System. T-150 bis T-152 und T-123b warten auf
-  frogs.
-- **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #31. Ein CI-Lauf
-  verbraucht 49 Minuten Kontingent und läuft fest auf `ubuntu-24.04`, wie der Server (Ubuntu 26.04: T-153). Der TL
-  prüft nach Risiko und baut die CI nur vor einem Deploy ganz nach (D-171); vor einem App-Build blockiert auch ein
-  sichtbarer P2 in der App (D-199). Schutz von `main`: T-155.
+- **Apps:** in Benutzung iPhone aus `62266b4` (Build 14) und Android aus `5ba70b8`, Geräteprüfung PO 10.11. bestanden.
+  Prüf-Builds aus `2ffcd34`: iPhone-Build 16 liegt in TestFlight (06.12.), das Ergebnis für Android ist offen (lokales
+  Schema 11: keine ältere App darüber installieren). Neue Builds aus `9113fa5` (10.12.): Android 22 mit der Kennung
+  `de.taptura.app.productionvalidation` beim PO installiert, die alte Prüf-App entfernt; iPhone 17 an TestFlight
+  übergeben. Mindest-Builds unverändert, sie kommen mit T-073 (D-200). Store: App Store Connect ist bis auf Build und
+  Bildschirmfotos ausgefüllt (15.12., D-207); Google Play wartet auf die Klärung des Kontos.
+- **Aufgabe:** T-073 vor dem Pilot (D-200, D-201, D-202, ADR-0026). T-073a ist ausgeliefert (#29), T-173 und T-073b
+  gemergt (#30 bis #32); der gemeinsame Deploy folgt (Migrationen 079 bis 081). Bei Development: T-172 (ruhige
+  Erfassung) und T-073c (Brief in TASK, D-206), danach T-073d, dann ein gemeinsamer Test-Build für den PO. Daraus werden
+  die Builds für App Store und Play Store (D-U-N-S liegt vor); die Angaben für die Stores bereitet der TL vor. Die
+  Geräteprüfung zu T-165 macht der PO nebenbei. T-166 wartet auf C-015 und C-016 im Agenten-System. T-150 bis T-152 und
+  T-123b warten auf frogs.
+- **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #32. Ein CI-Lauf verbraucht
+  49 Minuten Kontingent und läuft fest auf `ubuntu-24.04`, wie der Server (Ubuntu 26.04: T-153). Der TL prüft nach
+  Risiko und baut die CI nur vor einem Deploy ganz nach (D-171); vor einem App-Build blockiert auch ein sichtbarer P2 in
+  der App (D-199). Schutz von `main`: T-155.
 - **frogs:** Der Pilot ist zugesagt (CEO, Ende November). Wünsche: nur zugeordnete Schüler, Gruppenstunden, online und
   vor Ort getrennt, White Label, später ein Identity Provider. Der Folgetermin klärt die Fragen im PLAN. Ein Entwurf
   für das White Label ging am 30.11. an den CEO (`Claude outputs/`). Preis nach Nutzung (D-170), Betrag offen.
