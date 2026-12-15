@@ -8,8 +8,11 @@ als diese Liste. Einordnung in die Analyse-Pakete mit B16. Stand bis 31.10.: aus
   (etwa über den Bootstrap), zeigt „noch nicht angemeldet“ und den Knopf; der Versand meldet dann „klären“. Sichere
   Richtung. In `infrastructure/DEPLOY.md` ist eine Zeile im SUN-Abschnitt länger als 120 Zeichen.
 - **T-073a, TL-Review (P3):** Die Portaltexte der fünf SUN-Gründe nennen weder Person noch Zeit (T-073c).
-  `verifySunProof` kennt nur Fassung 1; eine Fassung 2 braucht Code. Ohne Schlüssel auf dem Server wird jede
-  SUN-Erfassung still zum Prüffall; die Erfassung ohne Netz hält keine Sperre auf der Karte (beides T-073b).
+  `verifySunProof` kennt nur Fassung 1; eine Fassung 2 braucht Code.
+- **T-073b Teil 1, Zweitreview (P2):** Der Capability Container zeigt ab Werk freies Schreiben der NDEF-Datei an,
+  obwohl der Chip dafür Schlüssel 0 verlangt. Behebung in Teil 2 (Schreibrecht im CC auf `FFh`).
+- **T-073b Teil 1, Development (P2, lokaler Ablauf):** T-099 überschritt lokal zeitweise die Grenze für
+  Blockzugriffe, auch auf unverändertem `main`; in der CI grün. Bei Wiederholung zuerst die Messung ansehen.
 - **T-157g, TL 10.12. (P3):** Der Testname zu DS-4 steht in `acceptance.yml` und in `runtimeConfiguration.test.ts` noch mit dem alten Produktnamen. Beim nächsten Abgleich von `acceptance.yml` (PO) beide zusammen auf „Taptura“ ändern und die Ausnahme im Wächter `scripts/productName.test.mjs` streichen. Ebenso kosmetisch: Das Hetzner-Projekt heißt noch „Taptime“; benennt der PO es um, `infrastructure/DEPLOY.md` und `infrastructure/RESTORE.md` anpassen.
 - **T-165, TL 10.12. (P3):** Der Server behält die Einladung per Geheimnis (`/v1/administration/employee-invitations`, `/v1/employee-enrollment/redeem` samt Funktionen und Grenzen), weil ältere Apps den Knopf noch zeigen. Nach den Mindest-Builds abbauen, mit den Dokumenten der Workspaces. Ebenso offen: Beim erneuten Senden zeigt das Portal bei der Grenze je Minute (HTTP 429 `rate_limited`) „derzeit nicht erreichbar“ statt eines Hinweises zum Warten.
 - **T-165, TL-Review (P3):** Beim erneuten Senden in der App führen die benannten 503-Fehler (`invitation_needs_attention` und andere) zu „derzeit nicht erreichbar“; das Portal nennt sie einzeln. Der Portaltest mit 100 Prüffällen lief einmal unter paralleler Last über fünf Sekunden (Zweitprüfer); bei Wiederholung die Frist erhöhen.

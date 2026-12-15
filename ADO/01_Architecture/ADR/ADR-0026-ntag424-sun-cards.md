@@ -58,11 +58,28 @@ iPhone geprüft (Mitteilung, Universal Link).
 
 ### 3. Einrichten
 
-Die App ist Durchreiche: Der Server erzeugt jeden Befehl an die Karte (Authentisierung mit dem Werkschlüssel,
-Schlüssel setzen, Datensätze schreiben, SUN einschalten, Schreiben sperren, Probelesen mit Prüfung), die App
-reicht Befehle und Antworten durch. Kein Schlüssel und kein Hauptgeheimnis wird im Klartext übertragen. Ein
-abgebrochener Ablauf wird beim nächsten Versuch fortgesetzt. Ohne Netz kein Einrichten. Grenze beim ersten Einrichten:
-siehe „Grenzen“ und D-204.
+Ein Administrator startet mit einer im Betrieb registrierten UID-Karte. Der Server erzeugt die APDUs, die App
+überträgt sie in der vorgegebenen Reihenfolge und gibt die Antworten zurück. Der Ablauf braucht eine Netzverbindung.
+Für die Vertraulichkeit der Ersteinrichtung gilt D-204 im Abschnitt „Grenzen“.
+
+1. NDEF-Anwendung wählen. Mit GetVersion Chiptyp und UID prüfen. Einstellungen der NDEF-Datei und die fünf
+   Schlüsselversionen lesen. Vor dem ersten Schreibbefehl jeden Schlüssel mit AuthenticateEV2First prüfen.
+   Fassung 00 verwendet den Werkswert. Für Fassung 01 gilt die Ableitung aus Abschnitt 2 mit dem Betrieb der
+   angemeldeten Mitgliedschaft. Schlüssel 2 verwendet den META-Schlüssel der Fassung.
+2. Fehlende Schlüssel 1 bis 4 mittels verschlüsseltem ChangeKey setzen. Den statischen NDEF-Inhalt in der
+   authentisierten Sitzung vergleichen und nur abweichende Abschnitte schreiben. Die Lese- und Schreibbefehle
+   verwenden Abschnitte von höchstens 32 Nutzdatenbytes. Die SDM-Einstellungen einmal mit ChangeFileSettings setzen.
+   Schlüssel 3 erhält das Recht zum Ändern der Einstellungen, Schlüssel 0 die Schreibrechte. Das direkte
+   Auslesen des SDM-Zählers ist gesperrt.
+3. Schlüssel 0 zuletzt ändern und mit dem neuen Wert erneut authentisieren. Nach einem Abbruch den Kartenzustand
+   erneut lesen. Bereits abgeschlossene Schreibschritte entfallen. Bei einer vollständig eingerichteten Karte
+   folgen auf die Kontrolle unmittelbar das Probelesen und die Buchung.
+4. Über die Hauptdatei die authentisierte Anwendung verlassen, die NDEF-Anwendung erneut wählen und die Datei
+   frei lesen. Der Server prüft beide Datensätze, den SUN-Nachweis und dessen UID. Die Datenbank speichert in
+   einer Transaktion Kartenart, Schlüsselfassung, Zeitpunkt und Zähler des Probelesens sowie das Audit-Ereignis.
+   Jede spätere Erfassung muss einen höheren Zähler als dieses Probelesen tragen. Einrichtung und Erfassung
+   verwenden den Betrieb ihres jeweils angemeldeten Akteurs. Nach dem Buchen ist ein neuer Einrichtungsstart
+   für denselben Datenbankeintrag gesperrt.
 
 ### 4. Erfassen und Prüfen
 
