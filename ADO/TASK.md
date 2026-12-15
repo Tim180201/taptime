@@ -1,108 +1,99 @@
 # Aktuelle Aufgabe
 
-> **Stand 15.12.2026:** T-073b Teil 2 (App) ist bei Development; sein Brief steht in der vorigen Fassung dieser Datei
-> (`git log -p -- ADO/TASK.md`). Diese Datei enthält T-172 (D-203). Danach folgen T-073c und T-073d, dann ein
-> gemeinsamer Test-Build für den PO, aus dem die Builds für die Stores werden.
+> **Stand 15.12.2026:** T-073b Teil 2 ist gemergt (#32), T-172 ist bei Development; die Briefe stehen in den vorigen
+> Fassungen dieser Datei (`git log -p -- ADO/TASK.md`). Diese Datei enthält T-073c. Format, Schlüssel und Regeln:
+> ADR-0026, D-201, D-202, D-205, D-206. Danach folgt T-073d, dann der gemeinsame Test-Build für den PO.
 
-## T-172 · Ruhige Erfassung in der App
+## T-073c · Stempeln mit Nachweis, iPhone über die Mitteilung
 
-**Für:** Development (Astra, Extra High) · **Risiko:** mittel. Sichtbar auf beiden Plattformen; berührt den Zeitplan
-der Übertragung, nicht Belege, Warteschlange, lokales Schema oder Server · **Zeitbox:** zwei Sitzungen. Kein
-Gerätetest durch Development; der PO prüft im gemeinsamen Test-Build.
+**Für:** Development (Astra, Extra High) · **Risiko:** hoch. Erfassungsweg auf beiden Plattformen, Nachweis im
+Beleg, neue Server-Route, Universal Link · **Zeitbox:** zwei bis drei Sitzungen. Kein Gerätetest durch Development;
+der PO prüft im gemeinsamen Test-Build. Beginn von `main`, sobald T-172 gemergt ist. Wer früher beginnt, baut zuerst
+Server-Route und Plattform-Anbindung und schließt die Anzeige erst nach dem Merge von T-172 an.
 
-**Ziel:** Nach jeder Erfassung sieht die Person nur den Erfolg und den neuen Zustand, online und ohne Netz gleich
-(D-203). Gelb erscheint nur bei einem echten Problem. Die Anzeige oben rechts bleibt beim normalen Scannen ruhig. Nach
-der Rückkehr des Netzes wird sofort übertragen.
+**Ziel:** Jede Erfassung mit einer SUN-Karte schickt den Nachweis (`k`, `e`, `c`) mit. Android: Karte ans Handy, auch
+bei geschlossener App, und nur Taptura meldet sich. iPhone: Karte ans entsperrte iPhone, Tipp auf die Mitteilung,
+Taptura stempelt direkt. Gewöhnliche UID-Karten funktionieren unverändert.
 
 ### Umfang
 
-1. **Ein Bestätigungsmoment je Erfassung.** Gilt für den Scan, die Knöpfe der laufenden Zeit („Zeit beenden“, „Pause
-   starten“, „Pause beenden“) und „Manuell erfassen“. Online wartet die App höchstens 1,5 Sekunden auf die
-   Entscheidung des Servers; der Text bleibt stehen, nur der Ring zeigt, dass die Karte erkannt ist. Kommt in dieser
-   Zeit keine Entscheidung oder ist das Handy ohne Netz, folgt die Bestätigung, sobald die Erfassung sicher auf dem
-   Handy liegt. Für dieselbe Erfassung danach kein zweiter Moment, keine zweite Vibration und kein neuer Text, auch
-   wenn der Server später bestätigt; Uhr und Karte der laufenden Zeit aktualisieren sich still.
-2. **Inhalt der Bestätigung.** Eine kurze Erfolgsanimation (grüner Ring, Haken, ein Puls; bei „Bewegung reduzieren“
-   ohne Bewegung), eine Vibration, dann der neue Zustand: „Zeit läuft“ mit Arbeitsziel, „Pause läuft“, „Zeit beendet“
-   mit Dauer, wenn der Server sie kennt, sonst mit Beginn und Ende. Ohne Entscheidung des Servers kommt der Zustand aus
-   der vorläufigen Anzeige (D-159); ohne bestätigten Ausgangsstand lautet die Bestätigung „Erfasst“, ebenfalls grün.
-   Die Bestätigung ist ein eigenes Bauteil, das T-073c (Tipp auf die Mitteilung) und T-073d (Knopf „Stempeln“) nutzen.
-3. **Keine Übertragungstexte beim Erfassen.** In Scan-Ansicht, laufender Zeit und „Manuell erfassen“ entfallen unter
-   anderem „GESPEICHERT“, „Sicher gespeichert, wird nachgereicht“, „Bereit für den nächsten Tap“, „Wird übertragen …“,
-   „offline gespeichert“, „Sicher lokal gespeichert“, „Synchronisierung läuft“, „Scan wird sicher verarbeitet“ und die
-   Zählung wartender Erfassungen bei „Offline bereit“. Knöpfe der laufenden Zeit, die wegen einer wartenden Erfassung
-   gesperrt sind, bleiben an ihrem Platz; der Grund erscheint erst beim Antippen kurz als Hinweis. Der Knopf
-   „Unveränderte Daten erneut senden“ und die Scan-Zustände `retry_pending` und `submitting` entfallen (heute nirgends
-   erzeugt). Erklärende Texte in „Meine Zeiten“ und „Übertragung“ bleiben.
-4. **Gelb nur bei echten Problemen.** Warn- und Fehlerfarbe nur für: Ablehnung durch den Server, Prüffall, Scan
-   gescheitert (Karte nicht lesbar, NFC nicht verfügbar, Zuordnung nicht erreichbar, Speicher voll), Karte nicht
-   zugeordnet, Sitzung ungültig, Aktualisierung nötig sowie angehaltene, geschützte oder nicht übertragene
-   Erfassungen. Neutral ohne Gelb: Scan abgebrochen, keine Karte erkannt, doppelter Scan („Schon erfasst. Es hat sich
-   nichts geändert.“). Weicht eine spätere Entscheidung des Servers von der Bestätigung ab, zeigt die Ansicht still den
-   richtigen Zustand, und oben rechts wird sofort gelb.
-5. **Ruhige Darstellung.** Keine springenden Texte oder Größen: Ring und Bereiche behalten Größe und Lage vor, während
-   und nach der Bestätigung; Wechsel blenden weich über. Bildschirmleser hören je Erfassung genau eine Ansage.
-6. **Anzeige oben rechts.** Grün, wenn alles angenommen ist. Neutral ohne Gelb, solange der Stand beim Start noch
-   unbekannt ist oder eine Erfassung seit weniger als zehn Sekunden wartet. Gelb, wenn (a) die Warteschlange seit zehn
-   Sekunden ununterbrochen nicht leer ist, gemessen ab dem Moment, in dem sie nicht mehr leer war, ab App-Start oder
-   ab der Rückkehr in den Vordergrund; (b) ein Prüffall vorliegt; (c) eine Erfassung angehalten, geschützt oder nicht
-   übertragen ist oder die App aktualisiert werden muss; (d) eine angenommene Erfassung seit 15 Minuten auf die
-   externe Sicherung wartet, gemessen ab der ersten Beobachtung in diesem App-Lauf, ohne Änderung am lokalen Schema.
-   Ein Zeitgeber wertet die Grenzen aus, auch wenn sich sonst nichts ändert.
-7. **„Übertragung“.** Dort stehen die Einzelheiten in ruhigen Sätzen, etwa „1 Erfassung wartet. Sie bleibt sicher
-   auf dem Handy und wird automatisch gesendet.“ und für (d) „Deine Zeiten sind beim Server. Die zusätzliche Sicherung
-   dauert länger als üblich; deine Belege bleiben so lange auf dem Handy.“ Ein einziger Knopf „Jetzt senden“, nur wenn
-   er sofort eine Anfrage startet: Erfassungen warten, keine Übertragung läuft, keine Wartezeit des Servers
-   (`Retry-After`) ist offen, keine Aktualisierung nötig, kein Halt ohne Wiederholung, Netz laut Gerät vorhanden. Sonst
-   ein Satz wie „Wird automatisch gesendet, sobald wieder Netz da ist.“ Nach dem Antippen verschwindet der Knopf bis
-   zum Ende des Versuchs. Im Fall (d) kein Knopf.
-8. **Sofort senden nach Netzrückkehr (Befund TL).** Nach dem ersten Auslöser eines App-Laufs setzen heute nur `manual`
-   und `runtime_start` die eigenen Wartezeiten des Rückzugs zurück (`prepareDrain`); nach längerer Zeit ohne Netz kann
-   der nächste Versuch bis zu fünf Minuten entfernt liegen (`OFFLINE_RETRY_CAP_MILLISECONDS`). Das ist die
-   wahrscheinliche Ursache der langsamen Übertragung im Praxistest vom 11.12. Künftig setzen auch `network_hint` und
-   `foreground` diese Wartezeiten zurück, höchstens einmal je zehn Sekunden; der Abgleich der externen Sicherung startet
-   dann ebenfalls sofort. Eine Wartezeit des Servers bleibt in allen Fällen bestehen, auch bei „Jetzt senden“ (im
-   Speicher genügt; nach einem Neustart gilt das heutige Verhalten). Development bestätigt im Bericht mit einem Test,
-   dass dies die Beobachtung erklärt, oder nennt den anderen Befund.
-9. **Sperrbildschirm** (iOS Live-Aktivität, Android-Mitteilung): Die Hinweise „wird gesichert“, „offline
-   gespeichert“, „Wird übertragen …“ und „Wird gesendet …“ entfallen; es bleibt der Zustand. „Nicht gesendet · kein
-   Netz“, „Noch nicht bestätigt“, „Bitte App öffnen“ und „Bitte App aktualisieren“ bleiben. Befehle und Logik bleiben
-   unverändert.
-10. **Unterlagen:** CHANGELOG ein Eintrag; in `infrastructure/DEPLOY.md` die Geräteprüfung des PO (unten).
+1. **Nachweis lesen und mitschicken, auf allen Wegen.** Die geöffnete App liest auf Android und iPhone in derselben
+   Berührung die Seriennummer und den zweiten Datensatz (bei 424-Karten über den Weg aus T-073b Teil 2). Der Nachweis
+   wird streng geprüft wie auf dem Server (`k` Zahl, `e` 32 und `c` 16 Hex in Großbuchstaben); nur ein gültig
+   geformter geht mit. Online über `SUN_LIFECYCLE_PATH` (`/v2/lifecycle-events`), ohne Netz mit der Erfassung
+   gespeichert und über `SUN_OFFLINE_LIFECYCLE_PATH` (`/v6/lifecycle-events/offline`) gesendet. Der Nachweis gehört
+   zum Beleg: Wiederholungen, Neustart und Wiederherstellung schicken ihn unverändert. Ändert sich das lokale Schema,
+   dann mit Migration und Tests wie bei Schema 11. Karten ohne Nachweis verhalten sich wie heute.
+2. **Android bei geschlossener App.** Neuer Filter `NDEF_DISCOVERED` für `vnd.android.nfc://ext/taptura.de:t` in
+   `withNfcTagDispatch` (mit dessen strenger Prüfung); `TapTimeNfcIngress` übernimmt aus dem Intent Seriennummer
+   und Nachweis aus dem zweiten Datensatz und entfernt die Extras wie heute. Die Filter für `https://…/tag` bleiben
+   für die alten Karten. Kein AAR.
+3. **iPhone über die Mitteilung, mit Netz.** `associatedDomains` mit `applinks:taptura.de`; die Datei
+   `https://taptura.de/.well-known/apple-app-site-association` (JSON, ohne Weiterleitung, `application/json`,
+   öffentlich vor dem Passwort der Startseite) erlaubt nur den Pfad `/tag` für `<Team-ID>.com.tim180201.mobile`. Die
+   Team-ID ist nicht geheim und kommt vom PO. Öffnet die Adresse Taptura, erkennt der Server die Karte aus dem Nachweis
+   (Punkt 5); danach läuft eine gewöhnliche Erfassung mit Nachweis und der Bestätigung aus T-172. Ist niemand
+   angemeldet, zeigt die App die Anmeldung, verwirft die Adresse und sagt ruhig „Melde dich an und halte die Karte
+   dann noch einmal an dein iPhone.“ Jede Adresse wird genau einmal verarbeitet (Merkliste auf dem Gerät, etwa die
+   letzten 100 für 24 Stunden); ein zweites Öffnen zeigt neutral „Schon erfasst. Es hat sich nichts geändert.“, ohne
+   Anfrage. Erfassungszeit ist der Moment der Verarbeitung (Grenze in ADR-0026). Das Öffnen über die Adresse startet
+   nie zusätzlich den Leser.
+4. **iPhone ohne Netz (D-206).** Scheitert das Erkennen der Karte am Netz oder bleibt die Antwort länger als drei
+   Sekunden aus, zeigt die App „Kein Netz. Halte die Karte noch einmal kurz an dein iPhone.“ und startet den Leser
+   genau einmal. Diese zweite Berührung ist eine gewöhnliche Erfassung mit Seriennummer und Nachweis, auch ohne Netz.
+   Der Nachweis aus der Adresse wird nicht gespeichert. Ein Serverfehler führt zum selben Weg; eine Antwort wie
+   „Karte nicht zugeordnet“ zeigt das Problem. Kein Lese-Schlüssel auf dem Gerät.
+5. **Server: Karte aus dem Nachweis erkennen.** Neue Route `POST /v3/scan-context/resolve` mit `organizationId` und
+   `sunProof`: `e` mit dem META-Schlüssel der Fassung entschlüsseln, UID wie bei `/v2/scan-context/resolve` im
+   Betrieb des angemeldeten Akteurs auflösen, gleiche Antworten wie v2. Nur lesen: kein Zähler, keine Entscheidung
+   über die Signatur (das bleibt bei der Erfassung). Eine UID aus einem anderen Betrieb ergibt dieselbe Antwort wie
+   eine unbekannte. Fehlende Schlüssel, unbekannte Fassung und falsche Form mit klaren Codes nach dem Muster der
+   Nachbarrouten; Begrenzung der Anfragen wie bei v2. Den Nachweis nie protokollieren. README der API ergänzen.
+6. **„Beim Öffnen direkt scannen“ (D-202).** Einstellung je Person auf dem Gerät, bei den übrigen Einstellungen der
+   App; Vorgabe an für Mitarbeiter, aus für Standortleitung und Administrator. iPhone: Kommt die Erfassen-Ansicht in
+   den Vordergrund (Start oder Rückkehr) und wird keine Adresse verarbeitet, startet der Leser einmal von selbst;
+   nach Abbrechen erst beim nächsten Öffnen wieder. Android: Die Erfassen-Ansicht liest Karten, solange sie sichtbar
+   ist, ohne Tipp auf den Kreis. Nie in „Karten“ (Einrichten).
+7. **Portal:** Die fünf SUN-Gründe unter „Zeiten prüfen“ nennen Person und Zeitpunkt der Erfassung und in einfachen
+   Worten, was zu prüfen ist, ohne den Nachweis selbst (BEKANNTE, T-073a).
+8. **Datenschutz:** Kein Nachweis, keine Adresse und keine UID in Logs, Absturzberichten, Diagnosen oder Anzeigen.
+9. **Unterlagen:** README der API; `infrastructure/DEPLOY.md` mit der Geräteprüfung (unten) und dem Hinweis, dass EAS
+   beim ersten Build mit `associatedDomains` die Fähigkeit im Apple-Konto abgleicht (der PO bestätigt im Terminal).
+   Ändert sich das Inventar der Betriebsdateien, nennt DEPLOY.md den Konsolenschritt für den Deploy-Controller;
+   Development sagt im Bericht ausdrücklich, ob er nötig ist. CHANGELOG: ein Eintrag.
 
 ### Belege
 
-- Zustandstabelle im PR: jeder Zustand von Scan und Übertragung mit Farbe, Text und Ort; dieselbe Tabelle als Test.
-- Tests mit gefälschter Uhr: ein Moment und eine Vibration je Erfassung (online schnell, online langsamer als
-  1,5 Sekunden, ohne Netz, spätere Bestätigung, spätere Ablehnung); oben rechts bei 9,9 Sekunden neutral und bei zehn
-  Sekunden gelb, nach der Rückkehr in den Vordergrund wieder zehn Sekunden Ruhe; Sicherung bei 14:59 Minuten neutral
-  und bei 15:00 gelb; Prüffall sofort gelb.
-- „Jetzt senden“: sichtbar genau in den genannten Fällen; ein Druck startet genau eine Anfrage; bei offener Wartezeit
-  des Servers, laufender Übertragung oder fehlendem Netz nicht sichtbar.
-- Netzrückkehr nach zehn Minuten ohne Netz mit mehreren Fehlversuchen: erste Anfrage innerhalb einer Sekunde;
-  `Retry-After` des Servers bleibt eingehalten; höchstens ein Zurücksetzen je zehn Sekunden.
-- Texte: keiner der entfallenen Übertragungstexte in Scan-Ansicht, laufender Zeit, „Manuell erfassen“ und
-  Sperrbildschirm (Test der Texte, für Swift und Kotlin, soweit dort Tests bestehen).
-- Ring und Bereiche: gleiche Größe vor, während und nach der Bestätigung (Layout-Test).
-- Schwächungsproben, je einzeln → Tests rot: zweiter Moment bei später Bestätigung; Gelb vor zehn Sekunden; Gelb
-  für die Sicherung vor 15 Minuten; Knopf trotz offener Wartezeit des Servers; kein Zurücksetzen bei Netzrückkehr;
-  `Retry-After` beim Zurücksetzen übergangen.
-- Unverändert grün: die Tests zu Warteschlange, Belegen, Wiederherstellung und Abmelden. Keine Änderung an
-  Datenbankschema, Belegen oder Server.
+- Nachweis: Form gültig und ungültig (Länge, Kleinbuchstaben, fehlend, `k` keine Zahl); unverändert bei
+  Wiederholung, Neustart, Warteschlange und Wiederherstellung; UID-Karten unverändert.
+- Android: Manifest-Test (Filter für den eigenen Typ vorhanden, `https`-Filter bleiben, kein AAR); Ingress-Test mit
+  NDEF-Nachricht (Nachweis übernommen, Extras entfernt).
+- iPhone: Konfigurationstest für `associatedDomains` (wie bei T-104c); Test der AASA-Auslieferung (Inhalt, Typ, keine
+  Weiterleitung, ohne Passwort erreichbar). Adresse: online genau eine Erfassung; zweites Öffnen ohne Anfrage;
+  nicht angemeldet; ohne Netz und bei Serverfehler startet der Leser genau einmal; „Karte nicht zugeordnet“.
+- Server-Route mit echtem PostgreSQL: eigener Betrieb, fremder Betrieb mit derselben UID, falsche Form, unbekannte
+  Fassung, fehlende Schlüssel; kein Zähler verbraucht (dieselbe Adresse danach als Erfassung angenommen); Rechte
+  wie v2; kein Nachweis im Log. Ende zu Ende im Testaufbau: Erfassung mit Nachweis über v2 und v6 angenommen, Zähler
+  gespeichert; dieselbe Adresse erneut → Prüffall.
+- Einstellung: Vorgaben je Rolle; Leser startet am iPhone einmal je Öffnen und nie beim Öffnen über eine Adresse;
+  Android liest nur in der Erfassen-Ansicht.
+- Portaltexte der fünf Gründe (Test).
+- Schwächungsproben, je einzeln → Tests rot: Merkliste aus; Leser startet beim Öffnen über eine Adresse; Nachweis
+  fehlt bei der Wiederholung; Auflösung über den Betrieb hinweg; Auflösung verbraucht den Zähler.
 - Vor dem App-Build blockiert auch ein sichtbarer P2 (D-199). Unabhängiges Review durch den Zweitprüfer vor dem
   Bericht; CI grün.
 
-**Geräteprüfung des PO** (in DEPLOY.md, mit dem gemeinsamen Test-Build nach T-073d): auf Android und iPhone je online
-und im Flugmodus Zeit starten, Pause starten und beenden, Zeit beenden. Dabei nur Bestätigung und Zustand, oben
-rechts kein Gelb in den ersten zehn Sekunden. Flugmodus aus: die Erfassungen sind nach wenigen Sekunden angenommen,
-oben rechts wieder grün.
+**Geräteprüfung des PO** (in DEPLOY.md, mit dem gemeinsamen Test-Build und den zwei Testkarten aus T-073b Teil 2):
+Android 15, wenn möglich 16 oder 17: App geschlossen, Karte ans Handy → nur Taptura, Zeit gestempelt; App offen →
+gestempelt. iPhone auf dem Home-Bildschirm: Karte ans iPhone → Mitteilung → Tipp → gestempelt mit Bestätigung.
+iPhone ohne Netz (WLAN und Mobilfunk aus, nicht Flugmodus): Hinweis und zweite Berührung, danach gestempelt. Eine alte
+UID-Karte funktioniert weiter. „Zeiten prüfen“ zeigt bei normalen Erfassungen keinen Prüffall.
 
 ### Nicht-Ziele und Git
 
-Kein Erfassen mit Nachweis und kein Universal Link (T-073c), kein Knopf „Stempeln“ (T-073d), keine Zeiteingabe
-(T-174). Keine Änderung an Belegen, Warteschlange, Reihenfolge, lokalem Schema oder Server. Keine neue Abhängigkeit,
-nichts installieren, keine Image-Pulls, kein manueller Workflow-Start, kein Deploy, kein EAS-Build.
-`/opt/taptime/.env` nie lesen. `acceptance.yml`, `.dossier/` und `Claude outputs/` nicht anfassen. Eigener Branch
-`task/t172` von `main`, PR gegen `main`, nicht mergen. Überschneidet sich etwas mit dem offenen PR zu T-073b Teil 2,
-erst nach dessen Merge angleichen. Bericht: Head-SHA, PR-Nummer, CI-Lauf, Testzahlen je Workspace vorher und
-nachher, Belege, Zustandstabelle, Ergebnis des Zweitprüfers.
+Kein Knopf „Stempeln“ (T-073d), keine Zeiteingabe (T-174), kein Zurücksetzen von Karten, keine fertig eingerichteten
+Karten (T-175), kein META-Schlüssel auf dem Gerät (D-206). Keine neue Abhängigkeit, nichts installieren, keine
+Image-Pulls, kein manueller Workflow-Start, kein Deploy, kein EAS-Build, keine Aktionen im Apple-Konto.
+`/opt/taptime/.env` nie lesen. `acceptance.yml`, `.dossier/` und `Claude outputs/` nicht anfassen. Eigener Worktree
+und Branch `task/t073c`, PR gegen `main`, nicht mergen. Bericht: Head-SHA, PR-Nummer, CI-Lauf, Testzahlen je
+Workspace vorher und nachher, Belege, Ergebnis des Zweitprüfers, ob ein Konsolenschritt für den Deploy nötig ist.

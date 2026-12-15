@@ -5,7 +5,7 @@
 `D-088`, `D-119`, `D-189`, `D-190`
 **Löst ab:** `D-111` (Zeitpunkt) · **Ergänzt:** `D-119` (Kartenformat)
 **Umsetzung:** `T-073a` (Server-Prüfung), `T-073b` (Einrichten), `T-073c` (Erfassen, iPhone) · **Nachtrag:** `D-204`
-(13.12.2026, erstes Einrichten)
+(13.12.2026, erstes Einrichten), `D-206` (15.12.2026, iPhone ohne Netz)
 
 ## Ziel
 
@@ -89,14 +89,16 @@ Für die Vertraulichkeit der Ersteinrichtung gilt D-204 im Abschnitt „Grenzen�
   aus Karte und Zähler genau einmal an.
 - Ein Zähler unter dem bisher höchsten gilt nur für eine Erfassung ohne Netz, deren Erfassungszeit vor der Annahme
   jedes höheren Zählers liegt (also vor der frühesten dieser Annahmen).
-- **Ohne Netz:** Der Nachweis wird mit der Erfassung gespeichert und beim Abgleich geprüft.
+- **Ohne Netz:** Der Nachweis wird mit der Erfassung gespeichert und beim Abgleich geprüft. Über die Mitteilung am
+  iPhone kennt die App ohne Netz die Karte nicht; dann hält die Person die Karte ein zweites Mal an (D-206).
 - **Ungültig, wiederholt oder fehlend bei einer SUN-Karte:** Prüffall statt Ablehnung.
 - **Alte Karten** (Seriennummer allein) bleiben gültig, bis sie getauscht oder neu eingerichtet sind.
 
 ### 5. iPhone
 
 `https://taptura.de/.well-known/apple-app-site-association` für die App-ID mit dem Pfad `/tag`; in der App
-„Associated Domains“ mit `applinks:taptura.de`.
+„Associated Domains“ mit `applinks:taptura.de`. Öffnet die Adresse die App, erkennt der Server die Karte aus dem
+Nachweis (`/v3/scan-context/resolve`, nur lesen, ohne Zähler); danach folgt eine gewöhnliche Erfassung mit Nachweis.
 
 ## Grenzen
 

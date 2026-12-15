@@ -2558,3 +2558,23 @@ T-073a; zulässig, weil in Produktion noch keine Karte eingerichtet ist.
 Administrator eines zweiten Betriebs mit einer nachgemachten Werkskarte gleicher UID den Signaturschlüssel einer
 Karte des ersten Betriebs erhalten können. Die Frage von Development nach einer dauerhaften Bindung der UID an einen
 Betrieb beantwortet diese Ableitung ohne zusätzliche Tabelle.
+
+## D-206 · iPhone ohne Netz: ein zweiter Handgriff · 15.12.2026 · Tim (PO), Claude (TL)
+Ergänzt D-202 und ADR-0026 Abschnitt 4. Beim Lesen im Hintergrund gibt das iPhone Taptura nur die Adresse der Karte,
+nicht die Seriennummer. Mit Netz erkennt der Server die Karte aus dem Nachweis, ohne Netz kann die App das nicht.
+Ohne Netz öffnet der Tipp auf die Mitteilung Taptura deshalb mit aktivem Leser, und die Person hält die Karte noch
+einmal kurz an das iPhone; diese Berührung erfasst wie heute mit Seriennummer und Nachweis. Mit Netz bleibt es bei
+einem Handgriff. Der Lese-Schlüssel (META) bleibt auf dem Server. Umsetzung in T-073c.
+**Warum:** Empfehlung des TL beim Brief zu T-073c, vom PO gewählt: einfach und ohne Schlüssel auf den Geräten; ein
+iPhone ohne Netz ist beim Stempeln selten. Die Alternative (META-Schlüssel in der App, kann Karten erkennen, aber
+nicht fälschen) bleibt möglich, falls der Pilot anderes zeigt.
+
+## D-207 · iPhone: Apple prüft vorab die heutige App · 15.12.2026 · Tim (PO)
+Ergänzt D-199. Der erste Eintrag im App Store geht vorab mit einem Store-Build der heutigen App in die Prüfung,
+Veröffentlichung manuell; dieser Build wird nie veröffentlicht. Nach T-073d ersetzt ihn der gemeinsame Build. Weil der
+Vorab-Build an keine Nutzer geht, gilt D-199 für ihn nicht. Am 15.12. eingetragen: Eintrag, Datenschutzangaben,
+Altersfreigabe, Preis (kostenlos, nur Deutschland) und Prüfhinweise mit einem Demo-Betrieb nur mit erfundenen Namen.
+Google Play folgt, sobald das Konto geklärt ist: Es ist privat angelegt; Testpflicht prüfen, sonst in ein
+Organisationskonto umwandeln (D-U-N-S). Dafür braucht der PO das Android-Gerät.
+**Warum:** Rückfragen von Apple (Demo-Konto, Datenschutzangaben, Löschweg für Konten) zeigen sich so zwei bis drei
+Wochen früher. Empfehlung des TL, vom PO gewählt.
