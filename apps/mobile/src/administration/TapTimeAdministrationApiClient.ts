@@ -127,7 +127,7 @@ export class TapTimeAdministrationApiClient implements AdminSetupApiPort {
       && fingerprintPattern.test(String(body.nfcTag.validationFingerprint))
       && body.nfcTag.assignmentState === 'assigned' && body.nfcTag.assignmentType === 'work'
       && isUuid(body.nfcTag.targetCustomerId)) {
-      return { status: 'succeeded', nfcTagId: body.nfcTag.id, validationFingerprint: String(body.nfcTag.validationFingerprint) };
+      return { status: 'succeeded', nfcTagId: body.nfcTag.id, assignmentId: body.assignmentId, validationFingerprint: String(body.nfcTag.validationFingerprint) };
     }
     const code = parseErrorCode(body);
     if(code==='tag_payload_already_registered')return this.reuseTag(command);
@@ -157,7 +157,7 @@ export class TapTimeAdministrationApiClient implements AdminSetupApiPort {
       && isUuid(body.nfcTag.id) && body.nfcTag.assignmentState === 'assigned'
       && body.nfcTag.assignmentType === 'break' && body.nfcTag.targetCustomerId === null
       && fingerprintPattern.test(String(body.nfcTag.validationFingerprint))) {
-      return { status: 'succeeded', nfcTagId: body.nfcTag.id,
+      return { status: 'succeeded', nfcTagId: body.nfcTag.id, assignmentId: body.assignmentId,
         validationFingerprint: String(body.nfcTag.validationFingerprint) };
     }
     const code = parseErrorCode(body);

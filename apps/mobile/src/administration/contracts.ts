@@ -88,7 +88,7 @@ export type AdminProjectionResult =
   | AdminTransportFailure;
 
 export type ProvisionAdminTagResult =
-  | { readonly status: 'succeeded'; readonly nfcTagId?: string; readonly validationFingerprint: string }
+  | { readonly status: 'succeeded'; readonly nfcTagId?: string; readonly assignmentId?: string; readonly validationFingerprint: string }
   | { readonly status: 'invalid_request' | 'assignment_target_unavailable' | 'tag_payload_already_registered' | 'command_id_conflict' }
   | AdminTransportFailure;
 

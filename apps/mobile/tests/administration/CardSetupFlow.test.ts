@@ -20,7 +20,7 @@ const projection = {status:'succeeded' as const, organization:{id:'org',name:'Te
   customers:[{id:'target',displayName:'Test',active:true}], nfcTags:[tag], nextCursor:null};
 const json = (body:unknown,statusCode=200):AuthenticatedHttpResult =>
   ({status:'response',statusCode,contentType:'application/json',body:JSON.stringify(body)});
-const provisioned = {status:'succeeded' as const, nfcTagId:tag.id, validationFingerprint:tag.validationFingerprint};
+const provisioned = {status:'succeeded' as const, nfcTagId:tag.id, assignmentId:tag.activeAssignmentId, validationFingerprint:tag.validationFingerprint};
 beforeEach(() => diagnostic.mockClear());
 afterEach(() => vi.restoreAllMocks());
 
@@ -142,13 +142,13 @@ it('resumes an already assigned card after restart without a legacy write, inclu
   expect(h.card.transceive).toHaveBeenCalledTimes(2);
 });
 
-it.each(['assignment','target','name','organization','repeated cursor','empty','unavailable','inspection'])('does not change an unconfirmed assignment (%s)',async fault=>{
+it.each(['assignment','target','missing assignment','organization','repeated cursor','empty','unavailable','inspection'])('does not change an unconfirmed assignment (%s)',async fault=>{
   const h=await setup();
   h.api.inspectTag.mockResolvedValue(fault==='inspection'?{status:'unavailable'}:assigned);
   const row = {...tag};
   if(fault==='assignment')row.activeAssignmentId='different';
   if(fault==='target')row.targetCustomerId='other';
-  if(fault==='name')row.displayName='other';
+  if(fault==='missing assignment') h.api.inspectTag.mockResolvedValue({...assigned,activeAssignmentId:null});
   h.api.readProjection.mockResolvedValue(fault==='unavailable'?{status:'unavailable'}:{...projection,
     organization:{...projection.organization,id:fault==='organization'?'other':'org'},
     nfcTags:['empty','repeated cursor'].includes(fault)?[]:[row],nextCursor:fault==='repeated cursor'?'next':null});
@@ -157,7 +157,7 @@ it.each(['assignment','target','name','organization','repeated cursor','empty','
     h.api.readProjection.mockReset().mockResolvedValueOnce(page).mockResolvedValueOnce(page).mockResolvedValue(projection);
   }
   await h.run();
-  if (fault==='empty') expect(h.api.readProjection).toHaveBeenCalledOnce();
+  if (fault==='empty' || fault==='missing assignment') expect(h.api.readProjection).toHaveBeenCalledOnce();
   expect(h.writer.write).not.toHaveBeenCalled();
   expect(h.api.sunRound).not.toHaveBeenCalled();
   expect(h.feedback.perform).not.toHaveBeenCalled();
@@ -225,6 +225,48 @@ it('stops during inspection when authority changes, before a projection or a wri
   expect(h.api.readProjection.mock.calls.filter(([id])=>id==='member')).toHaveLength(1);
   expect(h.writer.write).not.toHaveBeenCalled();
   expect(h.api.sunRound).not.toHaveBeenCalled();
+});
+
+it.each(['same','different','no link'])('waits for the original card after an interrupted initial write (%s)',async which=>{
+  const h=await setup();
+  h.writer.write.mockRejectedValueOnce(new Error());
+  let completion:unknown, waiting:unknown;
+  h.nfc.scanWithTagAction.mockImplementation(async action=>{
+    completion = await action(h.capture,undefined,h.card);
+    waiting = h.coordinator.getState();
+    await action(which==='different'?{...h.capture,payload:createCanonicalNfcUidPayload('04BBCCDD112233')}:h.capture,
+      undefined,which==='no link'?undefined:h.card);
+    return h.capture;
+  });
+  await h.run();
+  expect(completion).toEqual({status:'failed',message:'Halte die Karte noch einmal kurz an dein Handy.',waitForCard:true});
+  expect(waiting).toMatchObject({status:'capturing',retap:true});
+  expect(h.writer.write).toHaveBeenCalledTimes(which==='same'?2:1);
+  expect(h.api.provisionTag).toHaveBeenCalledTimes(which==='same'?1:0);
+  expect(h.api.sunRound).toHaveBeenCalledTimes(which==='same'?2:0);
+  expect(h.coordinator.getState()).toMatchObject({outcome:{status:which==='same'?'tag_provisioned':'tag_interrupted'}});
+});
+
+it.each(['same','replaced'])('resumes a reused UID by assignment even when the stored name is old (%s)',async which=>{
+  const h=await setup();
+  h.api.provisionTag.mockResolvedValue({status:'succeeded',validationFingerprint:tag.validationFingerprint});
+  const oldName = {...tag,displayName:'Früherer Eingang'};
+  const activeAssignmentId = which==='same'?tag.activeAssignmentId:'replacement';
+  h.api.inspectTag.mockResolvedValueOnce(unassigned).mockResolvedValueOnce(assigned)
+    .mockResolvedValue({...assigned,activeAssignmentId});
+  h.api.readProjection.mockResolvedValueOnce({...projection,nfcTags:[oldName]})
+    .mockResolvedValue({...projection,nfcTags:[{...oldName,activeAssignmentId}]});
+  h.card.transceive.mockRejectedValueOnce(new Error());
+  h.nfc.scanWithTagAction.mockImplementation(async action=>{
+    await action(h.capture,undefined,h.card);
+    await action(h.capture,undefined,h.card);
+    return h.capture;
+  });
+  await h.run();
+  expect(h.api.provisionTag).toHaveBeenCalledOnce();
+  expect(h.writer.write).toHaveBeenCalledOnce();
+  expect(h.api.sunRound).toHaveBeenCalledTimes(which==='same'?3:1);
+  expect(h.coordinator.getState()).toMatchObject({outcome:{status:which==='same'?'tag_provisioned':'tag_interrupted'}});
 });
 
 it('does not send registration after a lost connection during the initial write',async()=>{

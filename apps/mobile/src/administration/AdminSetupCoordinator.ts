@@ -314,18 +314,26 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
       && this.isTagAuthorityCurrent(snapshot) && connected?.isOpen() !== false
       && this.session.capture()?.session.role === snapshot.session.role;
     let retryPayload: string | null = null;
-    const complete = async (payload: string, receipt: { nfcTagId?: string; validationFingerprint: string },
+    let retryAssignment: string | undefined;
+    const waitForCard = (payload: string): TagActionResult => {
+      retryPayload = payload;
+      this.setState({ status: 'capturing', retap: true, projection: current.projection });
+      return { status: 'failed', message: holdAgain, waitForCard: true };
+    };
+    const complete = async (payload: string, receipt: { nfcTagId?: string; assignmentId?: string; validationFingerprint: string },
       connected?: ConnectedTagSession, channel?: CardChannel): Promise<TagActionResult> => {
       const expectedMembershipId = snapshot.session.membershipId;
       if (channel) {
-        let nfcTagId = receipt.nfcTagId;
-        // The existing reuse route returns only a fingerprint. Resolve the ID by UID, never by fingerprint.
-        if (!nfcTagId && present(connected)) {
-          const inspected = await this.api.inspectTag!({ expectedMembershipId, canonicalPayload: payload }).catch(() => null);
-          if (inspected?.status === 'succeeded') nfcTagId = inspected.nfcTagId ?? undefined;
+        // Reuse returns a fingerprint only. Resolve its actual assignment before starting.
+        let { nfcTagId, assignmentId } = receipt;
+        if ((!nfcTagId || !assignmentId) && present(connected)) {
+          const assigned = await existingAssignment(this.api, snapshot, payload, customerId,
+            () => present(connected)).catch(() => null);
+          if (assigned && typeof assigned === 'object') ({ nfcTagId, assignmentId } = assigned);
         }
-        const result = nfcTagId ? await relayCardSetup({ expectedMembershipId, nfcTagId, uid: cardUid(payload) },
-          channel, this.api.sunRound!, () => present(connected), () => recordNfcDiagnostic('sun_not_configured', 0, -1))
+        const result = nfcTagId && assignmentId
+          ? await relayCardSetup({ expectedMembershipId, nfcTagId, uid: cardUid(payload) },
+            channel, this.api.sunRound!, () => present(connected), () => recordNfcDiagnostic('sun_not_configured', 0, -1))
           : 'interrupted';
         if (this.tagOperation !== operation) return { status: 'cancelled' };
         if (result !== 'done') {
@@ -333,9 +341,8 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
             : result === 'session_rejected' ? { status: 'session_rejected' } : { status: 'tag_interrupted' };
           this.tagReceipt = { authorityKey: tagAuthorityKey(snapshot), projection: current.projection, outcome };
           if (result === 'removed' && present(connected)) {
-            retryPayload = payload;
-            this.setState({ status: 'capturing', retap: true, projection: current.projection });
-            return { status: 'failed', message: holdAgain, waitForCard: true };
+            retryAssignment = assignmentId;
+            return waitForCard(payload);
           }
           return { status: 'failed', message: result === 'forbidden' ? 'Karte bereits registriert.'
             : result === 'session_rejected' ? 'Bitte melde dich erneut an.' : holdAgain };
@@ -411,10 +418,11 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
           return { status: 'failed', message: holdAgain };
         }
         if (channel) {
-          const assigned = await existingAssignment(this.api, snapshot, capture.payload, customerId, displayName,
+          const assigned = await existingAssignment(this.api, snapshot, capture.payload, customerId,
             () => present(connected)).catch(() => 'interrupted' as const);
           if (!present(connected)) return { status: 'cancelled' };
-          if (assigned === 'conflict' || assigned === 'interrupted' || (retryPayload && assigned === 'new')) {
+          if (assigned === 'conflict' || assigned === 'interrupted'
+            || (retryAssignment && (assigned === 'new' || assigned.assignmentId !== retryAssignment))) {
             outcome = { status: assigned === 'conflict' ? 'tag_already_registered' : 'tag_interrupted' };
             return { status: 'failed', message: assigned === 'conflict' ? 'Karte bereits registriert.' : holdAgain };
           }
@@ -434,7 +442,7 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
           if (written.reason === 'cancelled') return { status: 'cancelled' };
           if (channel && written.reason === 'write_failed') {
             outcome = { status: 'tag_interrupted' };
-            return { status: 'failed', message: holdAgain };
+            return waitForCard(capture.payload);
           }
           signal('failed', connected);
           return { status: 'failed', message: tagWriteErrorMessage(written.reason) };

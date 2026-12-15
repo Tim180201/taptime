@@ -60,6 +60,7 @@
         }
       ],
       "./plugins/withTapturaMiFare",
+      "./plugins/withPrivateNfcManager",
       "./plugins/withOfflineStorageBackupBoundary",
       [
         "expo-sqlite",

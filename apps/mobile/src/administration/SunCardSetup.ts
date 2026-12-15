@@ -77,11 +77,12 @@ export function cardUid(payload: string) {
 // A previous attempt can already have made the NDEF file read-only. Identify its
 // actual assignment before any legacy URI write, including after an app restart.
 export async function existingAssignment(api: AdminSetupApiPort, snapshot: AdminSessionSnapshot,
-  canonicalPayload: string, customerId: string | null, displayName: string, current: () => boolean) {
+  canonicalPayload: string, customerId: string | null, current: () => boolean) {
   const { membershipId, organizationId } = snapshot.session;
   const found = await api.inspectTag!({ expectedMembershipId: membershipId, canonicalPayload });
   if (found.status !== 'succeeded') return 'interrupted';
   if (!found.nfcTagId) return 'new';
+  if (!found.activeAssignmentId) return 'interrupted';
   let cursor: string | null = null;
   const seen = new Set<string>();
   do {
@@ -90,9 +91,9 @@ export async function existingAssignment(api: AdminSetupApiPort, snapshot: Admin
     if (page.status !== 'succeeded' || page.organization.id !== organizationId) return 'interrupted';
     const tag = page.nfcTags.find(item => item.id === found.nfcTagId);
     if (tag) {
-      if (tag.activeAssignmentId !== found.activeAssignmentId || tag.targetCustomerId !== customerId
-        || tag.displayName !== displayName) return 'conflict';
-      return { nfcTagId: tag.id, validationFingerprint: tag.validationFingerprint };
+      // reuse_nfc_tag_v1 creates a new assignment but preserves the old display name.
+      if (tag.activeAssignmentId !== found.activeAssignmentId || tag.targetCustomerId !== customerId) return 'conflict';
+      return { nfcTagId: tag.id, assignmentId: found.activeAssignmentId, validationFingerprint: tag.validationFingerprint };
     }
     cursor = page.nextCursor;
     if (cursor === null || seen.has(cursor)) return 'interrupted';

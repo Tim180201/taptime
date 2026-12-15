@@ -278,7 +278,7 @@ export class IosNfcSession {
         }
         let completion = await action(capture, control, channel);
         // Only a new discovery can start another server session. Never replay a command.
-        if (completion?.status === 'failed' && completion.waitForCard && control.isOpen()) {
+        while (completion?.status === 'failed' && completion.waitForCard && control.isOpen()) {
           await NfcManager.setAlertMessageIOS(completion.message);
           if (!control.isOpen()) return;
           await NfcManager.restartTechnologyRequestIOS();
@@ -289,7 +289,7 @@ export class IosNfcSession {
             await NfcManager.setAlertMessageIOS('Karte wird eingerichtet … nicht wegnehmen.');
             const fresh = await iosChannel(next);
             if (control.isOpen()) completion = await action(rediscovered, control, fresh);
-          }
+          } else break;
         }
         diagnose('action_finished');
         outcome = sent ? capture : outcome ?? capture;

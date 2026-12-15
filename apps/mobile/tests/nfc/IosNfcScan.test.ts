@@ -350,3 +350,19 @@ it.each([true,false])('waits for new iOS discovery and only resumes on the origi
   expect(manager.requestTechnology).toHaveBeenCalledOnce();
   expect(manager.cancelTechnologyRequest).toHaveBeenCalledTimes(same ? 1 : 0);
 });
+
+it('waits for fresh iOS contact on every interruption within the same reader window',async()=>{
+  manager.getTag.mockResolvedValue({...tag,tech:'IsoDep'});
+  const next = deferred<string>();
+  manager.restartTechnologyRequestIOS.mockResolvedValueOnce('IsoDep').mockReturnValueOnce(next.promise);
+  const lost = {status:'failed' as const,message:'Noch einmal anhalten',waitForCard:true};
+  const action = vi.fn<import('../../src/nfc/IosNfcSession').CapturedTagAction>()
+    .mockResolvedValueOnce(lost).mockResolvedValueOnce(lost).mockResolvedValue({status:'succeeded'});
+  const pending = adapter().scanWithTagAction!(action);
+  await vi.waitFor(() => expect(manager.restartTechnologyRequestIOS).toHaveBeenCalledTimes(2));
+  expect(action).toHaveBeenCalledTimes(2);
+  next.resolve('IsoDep');
+  await pending;
+  expect(action).toHaveBeenCalledTimes(3);
+  expect(manager.requestTechnology).toHaveBeenCalledOnce();
+});
