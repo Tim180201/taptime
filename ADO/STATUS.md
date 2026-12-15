@@ -1,6 +1,6 @@
 # Taptura — Status
 
-**Stand 13.12.2026.** Höchstens eine Seite, überschreiben statt anhängen (AGENTS 6). Frühere Fassung mit allen
+**Stand 15.12.2026.** Höchstens eine Seite, überschreiben statt anhängen (AGENTS 6). Frühere Fassung mit allen
 Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Jetzt
@@ -21,9 +21,11 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
   der Kennung `de.taptura.app.productionvalidation` beim PO installiert, die alte Prüf-App entfernt; iPhone 17 an
   TestFlight übergeben. Mindest-Builds unverändert, sie kommen mit T-073 (D-200).
 - **Aufgabe:** T-073 vor dem Pilot (D-200, D-201, D-202, ADR-0026). T-073a ist ausgeliefert (#29), T-173 und T-073b Teil
-  1 gemergt (#30, #31); der gemeinsame Deploy folgt. Als Nächstes T-073b Teil 2 (App, Brief in TASK) mit Test-Build für
-  den PO, dann T-172, T-073c und T-073d. Die Geräteprüfung zu T-165 macht der PO nebenbei. T-166 wartet auf C-015 und
-  C-016 im Agenten-System. T-150 bis T-152 und T-123b warten auf frogs.
+  1 gemergt (#30, #31); der gemeinsame Deploy folgt. Bei Development: T-073b Teil 2 (App) und T-172 (ruhige Erfassung,
+  Brief in TASK); danach T-073c und T-073d, dann ein gemeinsamer Test-Build für den PO. Daraus werden die Builds für App
+  Store und Play Store (D-U-N-S liegt vor); die Angaben für die Stores bereitet der TL vor. Die Geräteprüfung zu T-165
+  macht der PO nebenbei. T-166 wartet auf C-015 und C-016 im Agenten-System. T-150 bis T-152 und T-123b warten auf
+  frogs.
 - **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #31. Ein CI-Lauf
   verbraucht 49 Minuten Kontingent und läuft fest auf `ubuntu-24.04`, wie der Server (Ubuntu 26.04: T-153). Der TL
   prüft nach Risiko und baut die CI nur vor einem Deploy ganz nach (D-171); vor einem App-Build blockiert auch ein
