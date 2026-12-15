@@ -80,7 +80,13 @@ it('serializes simultaneous openings and remembers only fingerprints across rest
   expect(h.session.readAgain).not.toHaveBeenCalled();
   expect(h.notice.mock.calls).toEqual([['duplicate'],['duplicate']]);
   for (const value of h.values.values()) for (const data of [link,proof.e,proof.c]) expect(value).not.toContain(data);
-  vi.advanceTimersByTime(86_400_000);
+  vi.advanceTimersByTime(23 * 60 * 60 * 1000);
+  h.notice.mockClear();
+  await h.start().open(link,h.session,h.notice);
+  expect(h.notice).toHaveBeenCalledExactlyOnceWith('duplicate');
+  expect(h.post).toHaveBeenCalledOnce();
+  expect(h.session.capture).toHaveBeenCalledOnce();
+  vi.advanceTimersByTime(60 * 60 * 1000);
   await h.open();
   expect(h.session.capture).toHaveBeenCalledTimes(2);
 });

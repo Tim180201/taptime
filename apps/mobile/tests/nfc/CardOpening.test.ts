@@ -24,7 +24,7 @@ function fixture(platform = 'ios', initial: string | null = null, role: ProductM
   let end = () => {};
   const capture = {
     cardOwner: () => owner, linkSession: () => owner && session,
-    waitForCaptureGrant: async () => {}, canReadCard: () => !!owner,
+    waitForCaptureGrant: async () => {}, canReadCard: () => !!owner, getState: () => ({status:'ready'}),
     subscribe(listener: () => void) { changed = listener; return () => {}; },
     scan:vi.fn(async () => {}), listenForCards:vi.fn((_visible:() => boolean) => new Promise<void>(resolve => { end = resolve; })),
     stopListening:vi.fn(async () => end()),
@@ -42,9 +42,9 @@ function fixture(platform = 'ios', initial: string | null = null, role: ProductM
     await service.restored();
     await vi.advanceTimersByTimeAsync(500);
   };
-  return {start,cards,capture,session,post,stop:() => service.stop(),
+  return {start,cards,capture,session,post,stored,stop:() => service.stop(),
     change:(userId:string | null) => { owner = userId ? {...person,userId} : null; changed?.(); },
-    app:(state:AppStateStatus) => appState(state),link:() => url({url:link})};
+    app:(state:AppStateStatus) => appState(state),link:(address = link) => url({url:address})};
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -164,10 +164,148 @@ it('never lends a warm tap awaiting foreground to a new session',async () => {
   h.stop();
 });
 
-it('suppresses automatic starts for malformed card addresses too',async () => {
-  const h = fixture('ios',link.slice(0,-1));
+const withoutProof = [
+  ['UID', link.split('?')[0]],
+  ['damaged SUN', link.slice(0,-1)],
+] as const;
+
+it.each(withoutProof)('opens the normal reader once for a cold %s notification', async (_,address) => {
+  const h = fixture('ios',address);
   await h.start();
+  expect(h.capture.scan).toHaveBeenCalledOnce();
+  expect(h.cards.getState()).toMatchObject({opening:1,notice:null,processing:false});
+  h.app('inactive');
+  h.app('active');
+  h.cards.setVisible(true);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(h.capture.scan).toHaveBeenCalledOnce();
+  expect(h.session.readAgain).not.toHaveBeenCalled();
+  expect(h.session.capture).not.toHaveBeenCalled();
   expect(h.post).not.toHaveBeenCalled();
+  expect(h.stored.size).toBe(0);
+  h.stop();
+});
+
+it.each(withoutProof)('returns to capture for a warm %s notification even with automatic scanning off', async (_,address) => {
+  const h = fixture();
+  await h.start(false);
+  await h.cards.setEnabled(false);
+  const before = new Map(h.stored);
+  h.app('background');
+  h.link(address);
+  h.app('active');
+  await vi.advanceTimersByTimeAsync(500);
+  expect(h.cards.getState()).toMatchObject({opening:1,notice:null,enabled:false});
+  expect(h.capture.scan).not.toHaveBeenCalled();
+  h.cards.setVisible(true);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(h.capture.scan).toHaveBeenCalledOnce();
+  expect(h.session.readAgain).not.toHaveBeenCalled();
+  expect(h.session.capture).not.toHaveBeenCalled();
+  expect(h.post).not.toHaveBeenCalled();
+  expect(h.stored).toEqual(before);
+  h.stop();
+});
+
+it.each(withoutProof)('discards a signed-out %s notification with the sign-in notice', async (_,address) => {
+  const h = fixture('ios',address);
+  h.change(null);
+  await h.start(false);
+  expect(h.cards.getState().notice).toBe('sign_in');
+  h.change('one');
+  h.cards.setVisible(true);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(h.capture.scan).not.toHaveBeenCalled();
+  expect(h.post).not.toHaveBeenCalled();
+  expect(h.stored.size).toBe(0);
+  h.stop();
+});
+
+it('drops a requested UID read when the account changes before capture becomes visible', async () => {
+  const h = fixture('ios',withoutProof[0][1]);
+  await h.start(false);
+  expect(h.cards.getState().opening).toBe(1);
+  h.session.current = () => false;
+  h.change('two');
+  h.cards.setVisible(true);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(h.capture.scan).not.toHaveBeenCalled();
+  h.stop();
+});
+
+it('waits for the local grant with auto-start off and consumes the request before scanning', async () => {
+  const h = fixture('ios',withoutProof[0][1],'administrator');
+  let ready = false;
+  h.capture.canReadCard = () => ready;
+  await h.start();
+  expect(h.capture.scan).not.toHaveBeenCalled();
+  ready = true;
+  h.capture.scan.mockImplementationOnce(async () => h.cards.setVisible(true));
+  h.cards.setVisible(true);
+  expect(h.capture.scan).toHaveBeenCalledOnce();
+  h.stop();
+});
+
+it('does not open a second reader when the UID notification arrives during a scan', async () => {
+  const h = fixture();
+  await h.start();
+  h.capture.getState = () => ({status:'scanning'});
+  h.capture.canReadCard = () => false;
+  h.link(withoutProof[0][1]);
+  h.capture.getState = () => ({status:'ready'});
+  h.capture.canReadCard = () => true;
+  h.cards.setVisible(true);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(h.capture.scan).toHaveBeenCalledOnce();
+  h.stop();
+});
+
+it.each(['inactive','background','other tab'] as const)(
+  'only starts a pending UID read in the current foreground capture view (%s)', async transition => {
+    const h = fixture('ios',withoutProof[0][1],'administrator');
+    h.capture.canReadCard = () => false;
+    await h.start();
+    if (transition === 'other tab') h.cards.setVisible(false);
+    else h.app(transition);
+    h.capture.canReadCard = () => true;
+    h.change('one');
+    expect(h.capture.scan).not.toHaveBeenCalled();
+    h.app('active');
+    h.cards.setVisible(true);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(h.capture.scan).toHaveBeenCalledTimes(transition === 'inactive' ? 1 : 0);
+    h.stop();
+  });
+
+it('discards a warm UID notification received while signed out even if login finishes before resume', async () => {
+  const h = fixture();
+  h.change(null);
+  await h.start(false);
+  h.app('background');
+  h.link(withoutProof[0][1]);
+  h.change('one');
+  h.app('active');
+  h.cards.setVisible(true);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(h.cards.getState().notice).toBe('sign_in');
+  expect(h.capture.scan).not.toHaveBeenCalled();
+  expect(h.post).not.toHaveBeenCalled();
+  expect(h.stored.size).toBe(0);
+  h.stop();
+});
+
+it.each(['SUN link','restart'])('forgets a pending physical read after a new %s', async next => {
+  const h = fixture('ios',null,'administrator');
+  await h.start(false);
+  h.link(withoutProof[0][1]);
+  expect(h.cards.getState().opening).toBe(1);
+  if (next === 'restart') {
+    h.stop();
+    await h.start(false);
+  } else h.link();
+  h.cards.setVisible(true);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(h.session.capture).toHaveBeenCalledTimes(next === 'restart' ? 0 : 1);
   expect(h.capture.scan).not.toHaveBeenCalled();
   h.stop();
 });

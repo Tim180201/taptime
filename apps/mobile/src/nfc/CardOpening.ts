@@ -9,6 +9,7 @@ interface Capture {
   linkSession(): LinkSession | null;
   waitForCaptureGrant(): Promise<void>;
   canReadCard(): boolean;
+  getState(): { readonly status: string };
   subscribe(listener: () => void): () => void;
   scan(): Promise<void>;
   listenForCards(visible: () => boolean): Promise<void>;
@@ -48,7 +49,8 @@ export class CardOpening {
   private visible = false;
   private opened = false;
   private processing = 0;
-  private pending: { url: string; session?: LinkSession | null }[] = [];
+  private pending: { url: string | null; session?: LinkSession | null }[] = [];
+  private requestedRead: LinkSession | null = null;
   private preferenceKey: string | null = null;
   private listening = false;
   private startTimer?: ReturnType<typeof setTimeout>;
@@ -67,7 +69,10 @@ export class CardOpening {
     getState: () => this.state,
     subscribe: (listener: () => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener); },
     setVisible: (visible: boolean) => {
-      if (this.visible && !visible && !this.processing && !this.pending.length) this.opened = false;
+      if (this.visible && !visible) {
+        this.requestedRead = null;
+        if (!this.processing && !this.pending.length) this.opened = false;
+      }
       this.visible = visible;
       this.update();
     },
@@ -86,6 +91,7 @@ export class CardOpening {
     this.active = this.app.currentState === 'active';
     const app = this.app.addEventListener('change', state => {
       if (state === 'background') {
+        this.requestedRead = null;
         this.opened = this.pending.length > 0 || this.processing > 0;
         this.active = false;
       } else this.active = state === 'active';
@@ -98,11 +104,12 @@ export class CardOpening {
       this.opened = true;
       clearTimeout(this.startTimer);
       this.startTimer = undefined;
-      if (!proofFromLink(url)) { this.notice('unavailable'); return; }
-      if (!this.pending.some(item => item.url === url)) {
+      // Plain UID links and damaged proofs can only request a physical read.
+      const address = proofFromLink(url) ? url : null;
+      if (!this.pending.some(item => item.url === address)) {
         // Cold starts bind after account restoration. Never reassign a warm tap
         // to an account that signs in while the app is resuming.
-        this.pending.push({ url, session: this.ready ? this.capture.linkSession() : undefined });
+        this.pending.push({ url: address, session: this.ready ? this.capture.linkSession() : undefined });
       }
       this.update();
     };
@@ -129,6 +136,7 @@ export class CardOpening {
     this.startTimer = undefined;
     this.ready = this.initialRead = this.active = this.opened = this.visible = false;
     this.pending = [];
+    this.requestedRead = null;
     this.processing = 0;
     this.preferenceKey = null;
     this.state = initial;
@@ -166,6 +174,13 @@ export class CardOpening {
       for (const {url, session: original} of this.pending.splice(0)) {
         const session = original === undefined ? this.capture.linkSession() : original;
         if (session && !session.current()) continue;
+        this.requestedRead = null;
+        if (url === null) {
+          if (!session) { this.notice('sign_in'); continue; }
+          this.requestedRead = session;
+          this.publish({opening:this.state.opening + 1,notice:null});
+          continue;
+        }
         this.processing++;
         this.publish({opening:this.state.opening + 1,notice:null,processing:true});
         void this.receiver.open(url, session && {
@@ -176,6 +191,16 @@ export class CardOpening {
           if (this.processing > 0) return;
           this.publish({processing:false, ...(this.state.notice === 'second_tap' ? {notice:null} : {})});
         });
+      }
+    }
+    // Wait for navigation and the local grant. An already open reader handles
+    // a late notification itself. Consume the request before scan publishes state.
+    if (this.requestedRead) {
+      if (!this.requestedRead.current() || this.capture.getState().status === 'scanning') {
+        this.requestedRead = null;
+      } else if (this.active && this.visible && this.capture.canReadCard()) {
+        this.requestedRead = null;
+        void this.capture.scan().catch(() => this.notice('unavailable'));
       }
     }
     const eligible = () => this.lifetime === lifetime && this.active && this.visible

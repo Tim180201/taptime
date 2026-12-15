@@ -81,8 +81,18 @@ als vorhanden angezeigt werden. Die Karten werden dauerhaft an diesen Betrieb ge
 7. WLAN und Mobilfunk am iPhone ausschalten, den Flugmodus ausgeschaltet lassen. Die Mitteilung einer
    neuen Berührung öffnen. Nach dem Hinweis die Karte ein zweites Mal kurz anhalten. Die Erfassung
    muss lokal gespeichert und nach der Rückkehr ins Netz genau einmal übertragen werden.
-8. Eine alte UID-Karte erneut benutzen. Im Portal unter „Zeiten prüfen“ kontrollieren, dass die
-   normalen Erfassungen mit beiden Kartentypen keinen Prüffall ausgelöst haben.
+8. Am iPhone das Netz wieder einschalten. Unter „Übertragung“ die Einstellung „Beim Öffnen direkt
+   scannen“ ausschalten. Eine alte UID-Karte an das entsperrte iPhone halten und die Mitteilung
+   öffnen. Taptura muss zu „Erfassen“ wechseln und den Leser einmal mit „Halte dein iPhone an die
+   Karte.“ öffnen. Die Karte erneut anhalten und genau eine Erfassung prüfen.
+9. Abmelden und die Mitteilung einer neuen Berührung öffnen. Die Anmeldung zeigt „Melde dich an und
+   halte die Karte dann noch einmal an dein iPhone.“ Der Leser bleibt geschlossen. Auch nach dem
+   Anmelden darf aus dieser Mitteilung keine Erfassung entstehen.
+10. „Beim Öffnen direkt scannen“ einschalten. Beim Öffnen von „Erfassen“ startet der Leser einmal.
+    Abbrechen und prüfen, dass er erst beim nächsten Öffnen wieder startet. Eine SUN-Karte bei
+    bestehender Verbindung über die Mitteilung öffnen. Es darf sich kein zusätzlicher Leser öffnen.
+11. Im Portal unter „Zeiten prüfen“ kontrollieren, dass die normalen Erfassungen mit beiden
+    Kartentypen keinen Prüffall ausgelöst haben.
 
 ## Monatliche Nutzung nach Migration 076 (T-156)
 
