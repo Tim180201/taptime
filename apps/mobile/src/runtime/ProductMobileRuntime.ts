@@ -144,10 +144,6 @@ export function createProductMobileRuntime(): ProductMobileRuntimeCreation {
   const nfcArbiter = new ExclusiveNfcCaptureArbiter(nfcAdapter, Platform.OS === 'android' ? nativeNfcIngress : null);
   const lifecycleNfc = nfcArbiter.scope('lifecycle');
   const administrationNfc = nfcArbiter.scope('administration');
-  const hasNetwork = async () => {
-    const state = await Network.getNetworkStateAsync();
-    return state.isConnected === true && state.isInternetReachable !== false;
-  };
   const offlineLifecycle = new OfflineLifecycleClient(
     new URL(configuration.configuration.tapTimeApiBaseUrl),
     authenticatedRequests,
@@ -226,7 +222,7 @@ export function createProductMobileRuntime(): ProductMobileRuntimeCreation {
     serverTransport.administration,
     randomUUID,
     new RnNfcTagWriter(Constants.expoConfig?.android?.package, Platform.OS),
-    hasNetwork,
+    async () => { const state = await Network.getNetworkStateAsync(); return state.isConnected === true && state.isInternetReachable !== false; },
     new NativeAndroidFeedback(),
     confirmCardSetup,
   );

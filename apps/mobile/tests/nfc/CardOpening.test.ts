@@ -84,6 +84,23 @@ it('starts once per iPhone opening, including after cancellation and inactive tr
   h.stop();
 });
 
+it('starts on returning to capture from settings but stays closed in other views',async () => {
+  const h = fixture();
+  await h.start();
+  h.cards.setVisible(false);
+  h.app('background');
+  h.app('active');
+  await vi.advanceTimersByTimeAsync(500);
+  expect(h.capture.scan).toHaveBeenCalledOnce();
+  h.cards.setVisible(true);
+  await vi.advanceTimersByTimeAsync(500);
+  h.cards.setVisible(false);
+  h.cards.setVisible(true);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(h.capture.scan).toHaveBeenCalledTimes(3);
+  h.stop();
+});
+
 it('never starts the automatic reader for a cold or warm Universal Link',async () => {
   const h = fixture('ios',link);
   await h.start();
@@ -97,6 +114,27 @@ it('never starts the automatic reader for a cold or warm Universal Link',async (
   expect(h.post).toHaveBeenCalledOnce();
   expect(h.session.capture).toHaveBeenCalledOnce();
   expect(JSON.stringify(h.cards.getState())).not.toContain(proof.e);
+  h.stop();
+});
+
+it('keeps the reader closed across a background round trip during link resolution',async () => {
+  const h = fixture('ios',link);
+  const answer = h.post.getMockImplementation()!;
+  h.post.mockImplementationOnce(async () => {
+    await new Promise(resolve => setTimeout(resolve,1500));
+    return answer();
+  });
+  await h.start();
+  h.app('background');
+  h.app('active');
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(h.capture.scan).not.toHaveBeenCalled();
+  expect(h.session.capture).toHaveBeenCalledOnce();
+  expect(h.post).toHaveBeenCalledOnce();
+  h.app('background');
+  h.app('active');
+  await vi.advanceTimersByTimeAsync(500);
+  expect(h.capture.scan).toHaveBeenCalledOnce();
   h.stop();
 });
 

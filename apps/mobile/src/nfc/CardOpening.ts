@@ -16,8 +16,10 @@ interface Capture {
 }
 export interface CardOpeningState {
   readonly enabled: boolean | null;
+  readonly preferenceError?: boolean;
   readonly notice: LinkNotice | null;
   readonly opening: number;
+  readonly processing: boolean;
 }
 export interface CardOpeningCapability {
   getState(): CardOpeningState;
@@ -30,8 +32,8 @@ interface Links {
   addEventListener(type: 'url', receive: (event: {url: string}) => void): {remove(): void};
 }
 
-const initial: CardOpeningState = { enabled: null, notice: null, opening: 0 };
-const preference = (owner: Owner) => 'taptura.scan.v1.' + owner.organizationId + '.' + owner.userId;
+const initial: CardOpeningState = { enabled: null, notice: null, opening: 0, processing: false };
+const preference = (owner: Owner) => 'nfc.scan.v1.' + owner.organizationId + '.' + owner.userId;
 
 // Own the initial URL, subsequent deliveries and auto-start in one place. React receives
 // only the preference, fixed notice codes and a signal to return to the capture tab.
@@ -45,6 +47,7 @@ export class CardOpening {
   private initialRead = false;
   private visible = false;
   private opened = false;
+  private processing = 0;
   private pending: { url: string; session?: LinkSession | null }[] = [];
   private preferenceKey: string | null = null;
   private listening = false;
@@ -63,14 +66,18 @@ export class CardOpening {
   readonly capability: CardOpeningCapability = Object.freeze({
     getState: () => this.state,
     subscribe: (listener: () => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener); },
-    setVisible: (visible: boolean) => { this.visible = visible; this.update(); },
+    setVisible: (visible: boolean) => {
+      if (this.visible && !visible && !this.processing && !this.pending.length) this.opened = false;
+      this.visible = visible;
+      this.update();
+    },
     setEnabled: async (enabled: boolean) => {
       const key = this.preferenceKey;
       if (!key) return;
       try {
         await this.store.write(key, enabled ? '1' : '0');
-        if (key === this.preferenceKey) { this.publish({enabled}); this.update(); }
-      } catch { this.notice('unavailable'); }
+        if (key === this.preferenceKey) { this.publish({enabled,preferenceError:false}); this.update(); }
+      } catch { if (key === this.preferenceKey) this.publish({preferenceError:true}); }
     },
   });
 
@@ -79,7 +86,7 @@ export class CardOpening {
     this.active = this.app.currentState === 'active';
     const app = this.app.addEventListener('change', state => {
       if (state === 'background') {
-        this.opened = this.pending.length > 0;
+        this.opened = this.pending.length > 0 || this.processing > 0;
         this.active = false;
       } else this.active = state === 'active';
       this.update();
@@ -122,6 +129,7 @@ export class CardOpening {
     this.startTimer = undefined;
     this.ready = this.initialRead = this.active = this.opened = this.visible = false;
     this.pending = [];
+    this.processing = 0;
     this.preferenceKey = null;
     this.state = initial;
     if (this.listening) void this.capture.stopListening();
@@ -144,7 +152,7 @@ export class CardOpening {
     const key = owner && preference(owner);
     if (this.preferenceKey !== key) {
       this.preferenceKey = key;
-      this.publish({enabled:null,notice:null});
+      this.publish({enabled:null,notice:null,preferenceError:false});
       if (owner && key) {
         void this.store.read(key).then(value => {
           if (key !== this.preferenceKey) return;
@@ -158,10 +166,16 @@ export class CardOpening {
       for (const {url, session: original} of this.pending.splice(0)) {
         const session = original === undefined ? this.capture.linkSession() : original;
         if (session && !session.current()) continue;
-        this.publish({opening:this.state.opening + 1,notice:null});
+        this.processing++;
+        this.publish({opening:this.state.opening + 1,notice:null,processing:true});
         void this.receiver.open(url, session && {
           ...session, current: () => this.lifetime === lifetime && session.current(),
-        }, notice => { if (this.lifetime === lifetime) this.notice(notice); });
+        }, notice => { if (this.lifetime === lifetime) this.notice(notice); }).finally(() => {
+          if (this.lifetime !== lifetime) return;
+          this.processing--;
+          if (this.processing > 0) return;
+          this.publish({processing:false, ...(this.state.notice === 'second_tap' ? {notice:null} : {})});
+        });
       }
     }
     const eligible = () => this.lifetime === lifetime && this.active && this.visible

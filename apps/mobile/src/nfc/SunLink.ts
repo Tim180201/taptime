@@ -15,6 +15,7 @@ export interface ResolvedCard {
   readonly customerId: string | null;
 }
 
+export const SECOND_TAP_MESSAGE = 'Kein Netz. Halte die Karte noch einmal kurz an dein iPhone.';
 export type LinkNotice = 'sign_in' | 'duplicate' | 'second_tap' | 'unassigned' | 'unavailable';
 type Lookup = ResolvedCard | 'second_tap' | 'unassigned' | 'sign_in' | 'unavailable';
 
@@ -43,7 +44,7 @@ function decodeContext(body: string): ResolvedCard | null {
 async function claim(store: CardStore, link: string, now: number): Promise<boolean> {
   const digest = mobileSha256Hex(new TextEncoder().encode(link));
   const pages = await Promise.all(Array.from({ length: 5 }, async (_, i) => {
-    const key = 'taptura.card-links.v1.' + i;
+    const key = 'nfc.card-links.v1.' + i;
     const entries: [string, number][] = JSON.parse(await store.read(key) ?? '[]');
     return { key, entries: entries.filter(([, at]) => at > now - 86_400_000) };
   }));

@@ -53,6 +53,14 @@ describe('iOS explicit tag reader', () => {
     expect(manager.cancelTechnologyRequest).toHaveBeenCalledOnce();
     expect(JSON.stringify(diagnostic.mock.calls)).not.toContain(proof.e);
   });
+  it('puts the second-tap instruction on the system sheet above the app',async () => {
+    const arbiter = new ExclusiveNfcCaptureArbiter(adapter());
+    expect(arbiter.scope('administration').readAgain).toBeUndefined();
+    expect((await arbiter.scope('lifecycle').readAgain!()).status).toBe('captured');
+    expect(manager.requestTechnology).toHaveBeenCalledExactlyOnceWith(['IsoDep','mifare'],{
+      alertMessage:'Kein Netz. Halte die Karte noch einmal kurz an dein iPhone.',
+    });
+  });
   it('checks TagReader support without opening a session or asking Android isEnabled', async () => {
     await expect(adapter().checkCapability()).resolves.toBe('ready');
     expect(manager.isSupported).toHaveBeenCalledWith('mifare');

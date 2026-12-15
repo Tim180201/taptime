@@ -16,6 +16,7 @@ export type NfcCapabilityState = 'ready' | 'not_supported' | 'disabled';
 export type Discovery = (result: NfcScanCaptureResult) => Promise<void>;
 export interface NfcCaptureLifecyclePort {
   readonly listen?: (deliver: Discovery) => Promise<void>;
+  readonly readAgain?: () => Promise<NfcScanCaptureResult>;
   /** Hold the connected tag and reader ownership throughout setup. */
   readonly scanWithTagAction?: (action: CapturedTagAction) => Promise<NfcScanCaptureResult>;
   checkCapability(): Promise<NfcCapabilityState>;
@@ -60,6 +61,7 @@ export function normalizeTag(tag: TagEvent, capturedAt: Timestamp): NfcScanCaptu
  */
 export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
   readonly scanWithTagAction?: (action: CapturedTagAction) => Promise<NfcScanCaptureResult>;
+  readonly readAgain?: () => Promise<NfcScanCaptureResult>;
   private readonly iosSession: IosNfcSession | null;
   private readonly platform: string;
   private readonly timeoutMilliseconds: number;
@@ -84,8 +86,10 @@ export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
     this.iosSession = this.platform === 'ios'
       ? new IosNfcSession(() => this.ensureStarted(), (tag) => normalizeTag(tag, this.captureTimestamp()), this.timeoutMilliseconds)
       : null;
-    if (this.iosSession !== null) this.scanWithTagAction = (action) => this.iosSession!.scan(action);
-    else if (this.platform === 'android') this.scanWithTagAction = (action) => this.scanAndroid(action);
+    if (this.iosSession !== null) {
+      this.scanWithTagAction = (action) => this.iosSession!.scan(action);
+      this.readAgain = () => this.iosSession!.scan(undefined, true);
+    } else if (this.platform === 'android') this.scanWithTagAction = (action) => this.scanAndroid(action);
   }
 
   async checkCapability(): Promise<NfcCapabilityState> {

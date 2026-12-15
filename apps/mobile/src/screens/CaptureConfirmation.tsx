@@ -8,6 +8,10 @@ import type { ProductScanCapability } from '../scan/contracts';
 import type { ScanScreenPresentation } from '../scan/presentOutcome';
 import type { CaptureSnapshot } from './tapMoment';
 
+export function useCardOpening(scan: ProductScanCapability) {
+  return useSyncExternalStore(scan.cards?.subscribe ?? empty, scan.cards?.getState ?? unknown, unknown);
+}
+
 export function useCaptureSnapshot(scan: ProductScanCapability) {
   const view = scan.presentation;
   return useSyncExternalStore(view?.subscribe ?? empty, view?.getState ?? unknown, unknown);

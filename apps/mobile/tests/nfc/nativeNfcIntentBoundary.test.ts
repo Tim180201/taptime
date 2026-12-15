@@ -372,6 +372,21 @@ describe('native NFC intent boundary', () => {
     } finally { await h.close(); }
   });
 
+  it('uses the offline route for a fresh proof after losing connectivity while still signed in', async () => {
+    const h = ingressHarness();
+    try {
+      await h.runtime.start();
+      await h.ready();
+      h.capture.observeNetwork(false);
+      h.readerScan.mockResolvedValueOnce({status:'captured',payload:createCanonicalNfcUidPayload('04AABBCC'),
+        capturedAt:createTimestamp('2026-10-14T10:00:02.000Z'),sunProof:proof});
+      await h.capture.scan();
+      await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+      expect(h.onlineSends).toEqual([false]);
+      expect(h.sent[0]).toMatchObject({sunProof:proof});
+    } finally { await h.close(); }
+  });
+
   it('queues only the second physical read when an iPhone opens a link without a connection', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'sun-second-tap-'));
     const filename = join(folder,'capture.db');

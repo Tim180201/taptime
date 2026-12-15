@@ -28,7 +28,9 @@ vi.mock('react-native', () => {
       'data-lines': numberOfLines, 'data-shrink': adjustsFontSizeToFit, 'data-horizontal': horizontal,
     }, children);
   };
-  return { Animated: {View:element, Value:class {setValue() {}}}, View: element, Text: element, Pressable: element, ScrollView: element, TextInput: element,
+  const Switch = ({accessibilityLabel,value,onValueChange}:{accessibilityLabel:string;value:boolean;onValueChange:(value:boolean)=>void}) =>
+    createElement('button',{'aria-label':accessibilityLabel,role:'switch','aria-checked':value,onClick:()=>onValueChange(!value)});
+  return { Switch, Animated: {View:element, Value:class {setValue() {}}}, View: element, Text: element, Pressable: element, ScrollView: element, TextInput: element,
     AccessibilityInfo: { announceForAccessibility: vi.fn(), isReduceMotionEnabled: async () => true, addEventListener: () => ({ remove() {} }) },
     Keyboard: { dismiss: vi.fn() }, StyleSheet: { create: (value: unknown) => value, flatten }, Platform: { OS: 'android' },
     Linking: { getInitialURL: async () => null, addEventListener: () => ({ remove() {} }) },
@@ -84,13 +86,49 @@ function harness(role: 'employee' | 'administrator' | 'standortleitung' | 'offli
   const offlineManual: OfflineManualCaptureCapability = { readOfflineManualTargets: async () => ({ status: 'ready', targets: [target] }),
     captureManual: vi.fn(async value => { expect(value).toEqual(target); calls.push('work'); return { status: 'saved' as const, workEventId: `event-${calls.length}` }; }),
     captureBreak: vi.fn(async () => { calls.push('break'); return { status: 'saved' as const, workEventId: `event-${calls.length}` }; }) };
-  const administration: AdminSetupCapability = { getState: () => ({ status: 'inactive' }), subscribe: () => () => {},
+  const inactive = { status: 'inactive' } as const;
+  const administration: AdminSetupCapability = { getState: () => inactive, subscribe: () => () => {},
     refresh: vi.fn(async () => {}), loadMore: async () => {}, provision: async () => {}, provisionBreak: async () => {}, prepareCustomer: async () => ({ status: 'unavailable' as const }), createCustomer: async () => {}, cancel: async () => {} };
   return { props: { session, scan, work, offlineManual, administration }, calls,
     publish(state: MobileSessionState) { sessionState = state; listeners.forEach(listener => listener()); } };
 }
 
 describe('T-065 rendered navigation and manual lifecycle', () => {
+  it('activates the reader only on Erfassen, exposes the personal switch and returns there for card links', async () => {
+    const h = harness('administrator');
+    const listeners = new Set<() => void>();
+    let state: import('../../src/nfc/CardOpening').CardOpeningState = {enabled:true,opening:0,notice:null,processing:false};
+    const publish = (next:Partial<typeof state>) => { state = {...state,...next}; for (const notify of listeners) notify(); };
+    const setVisible = vi.fn();
+    const cards = {getState:() => state,subscribe:(listener:()=>void) => {listeners.add(listener);return () => {listeners.delete(listener);};},
+      setVisible,setEnabled:vi.fn(async (enabled:boolean) => publish({enabled}))};
+    h.props.scan = {...h.props.scan,cards};
+    await act(async () => root.render(createElement(AppNavigator,h.props)));
+    expect(setVisible).toHaveBeenLastCalledWith(true);
+    expect(container.textContent).toContain('Halte dein Handy an die Karte.');
+    await press('Karten');
+    expect(setVisible).toHaveBeenLastCalledWith(false);
+    await press('Übertragung: alles bestätigt');
+    expect(setVisible).toHaveBeenLastCalledWith(false);
+    expect(button('Beim Öffnen direkt scannen').getAttribute('aria-checked')).toBe('true');
+    await press('Beim Öffnen direkt scannen');
+    expect(cards.setEnabled).toHaveBeenCalledWith(false);
+    expect(button('Beim Öffnen direkt scannen').getAttribute('aria-checked')).toBe('false');
+    await act(async () => publish({opening:1,processing:true}));
+    expect(setVisible).toHaveBeenLastCalledWith(true);
+    expect(button('Karte scannen').disabled).toBe(true);
+    await act(async () => publish({processing:false,notice:'duplicate'}));
+    expect(container.textContent).toContain('Schon erfasst. Es hat sich nichts geändert.');
+    expect(container.textContent).toContain('Tippe auf den Kreis und halte dein Handy an die Karte.');
+    await act(async () => publish({notice:'second_tap'}));
+    expect(container.textContent).toContain('Kein Netz. Halte die Karte noch einmal kurz an dein iPhone.');
+    await act(async () => publish({notice:'unassigned'}));
+    expect(container.textContent).toContain('Karte nicht zugeordnet.');
+    await act(async () => { h.publish({status:'signed_out'}); publish({notice:'sign_in'}); });
+    expect(setVisible).toHaveBeenLastCalledWith(false);
+    expect(container.textContent).toContain('Melde dich an und halte die Karte dann noch einmal an dein iPhone.');
+  });
+
   it('T108 sign out from Konto keeps pending archives behind the existing protected screen',async()=>{
     const h=harness('employee');
     let scanState:ProductScanState={status:'ready',outcome:null};

@@ -1,7 +1,8 @@
 import { isSunProof, type SunProof } from '@taptime/core';
 import type { CardChannel } from '../administration/SunCardSetup';
+import tagHosts from './tagHosts.json';
 
-const type = 'taptura.de:t';
+const type = tagHosts[0] + ':t';
 const prefix = 'https://';
 const uri = /^https:\/\/taptura\.de\/tag\?k=([1-9][0-9]{0,15})&e=([0-9A-F]{32})&c=([0-9A-F]{16})$/;
 

@@ -47,6 +47,9 @@ export class ExclusiveNfcCaptureArbiter {
     };
     return Object.freeze({
       ...reader(),
+      ...(owner === 'lifecycle' && this.native.readAgain ? {
+        readAgain: () => this.scan(owner, undefined, undefined, true),
+      } : {}),
       ...(owner === 'lifecycle' && this.native.listen ? {
         listen: async (deliver: Discovery) => {
           if (this.activeReader || this.ingress?.waitingForAdministrationCard) return;
@@ -78,6 +81,7 @@ export class ExclusiveNfcCaptureArbiter {
     owner: NfcCaptureOwner,
     action?: CapturedTagAction,
     operation?: AdministrationCardOperation,
+    secondTap = false,
   ): Promise<NfcScanCaptureResult> {
     if (owner === 'lifecycle' && (this.activeReader?.owner !== 'lifecycle' || this.activeReader.listening)) {
       if (this.ingress?.waitingForAdministrationCard) return { status: 'unavailable' };
@@ -96,7 +100,8 @@ export class ExclusiveNfcCaptureArbiter {
           return action(capture, session, channel);
         });
       }
-      const capture = await this.native.scan();
+      const capture = secondTap && this.native.readAgain
+        ? await this.native.readAgain() : await this.native.scan();
       if (capture.status === 'captured') card?.claim(capture.payload);
       return capture;
     } finally {

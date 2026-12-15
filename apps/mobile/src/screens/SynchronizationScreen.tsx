@@ -1,11 +1,11 @@
-import { useCaptureSnapshot } from './CaptureConfirmation';
+import { useCaptureSnapshot, useCardOpening } from './CaptureConfirmation';
 import { LegalLinks } from '../design/LegalLinks';
 import { RestoreReviewNotice } from './RestoreReviewNotice';
 import type { LockScreenCapability, LockScreenTapDiagnostic } from '../lockScreen/contracts';
 import { ThemeSwitch } from '../design/ThemeSwitch';
 import { AppUpdateButton } from '../design/AppUpdateButton';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Platform, ScrollView } from 'react-native';
+import { Platform, ScrollView, Switch, View } from 'react-native';
 import type { ProductScanCapability } from '../scan/contracts';
 import { AppBuildIdentity } from '../design/AppBuildIdentity';
 import { ActionButton, AppText as Text, Card, Screen } from '../design/primitives';
@@ -29,6 +29,7 @@ export function SynchronizationScreen({ scan, indicator, signOut, lockScreen }: 
 
   const state = useSyncExternalStore((listener) => scan.subscribe(listener), () => scan.getState(), () => scan.getState());
   const snapshot = useCaptureSnapshot(scan);
+  const cards = useCardOpening(scan);
   const status = indicator ?? syncIndicator(state, null, snapshot);
   const flight = useRef(false);
   const [sending, setSending] = useState(false);
@@ -84,6 +85,17 @@ export function SynchronizationScreen({ scan, indicator, signOut, lockScreen }: 
     {lockScreenState?.lastTap ? <Text style={{color:mobileTokens.color.textMuted,fontSize:13}}>
       {presentLockScreenTap(lockScreenState.lastTap)}
     </Text> : null}
+    {cards && cards.enabled !== null ? <Card>
+      <View style={{flexDirection:'row',alignItems:'center',gap:12}}>
+        <Text style={{flex:1,fontWeight:'700'}}>Beim Öffnen direkt scannen</Text>
+        <Switch accessibilityLabel="Beim Öffnen direkt scannen" value={cards.enabled}
+          onValueChange={enabled => void scan.cards?.setEnabled(enabled)} />
+      </View>
+      <Text style={{color:mobileTokens.color.textMuted,fontSize:13}}>{Platform.OS === 'ios'
+        ? 'Wenn du „Erfassen“ öffnest, startet der Kartenleser einmal.'
+        : 'Solange du „Erfassen“ siehst, kannst du die Karte direkt ans Handy halten.'}</Text>
+      {cards.preferenceError ? <Text accessibilityRole="alert">Die Einstellung konnte nicht gespeichert werden.</Text> : null}
+    </Card> : null}
     <ThemeSwitch />
     <AppBuildIdentity />
   </ScrollView></Screen>;

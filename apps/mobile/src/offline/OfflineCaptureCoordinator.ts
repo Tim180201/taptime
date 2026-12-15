@@ -576,7 +576,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     if (!binding || !owner) return null;
     const current = () => this.started && this.logoutOwner === null && this.isNativeNfcSessionCurrent(binding)
       && this.cardOwner()?.membershipId === owner.membershipId;
-    const submit = async (link?: LinkCapture) => {
+    const submit = async (link: LinkCapture | 'second_tap') => {
       await this.waitForCaptureGrant();
       if (!current()) return;
       if (!canStartScan(this.state) || this.operationFlight || !this.captureMode) throw new Error('Reader unavailable');
@@ -584,7 +584,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     };
     return {
       organizationId: owner.organizationId, offline: 'restoration' in binding, current,
-      readAgain: () => submit(),
+      readAgain: () => submit('second_tap'),
       capture: (resolved, sunProof, at) => submit({ status: 'captured', resolved, sunProof, capturedAt: createTimestamp(at) }),
     };
   }
@@ -603,7 +603,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
 
   stopListening() { return this.nfcLifecycle.cancelCapture(); }
 
-  private startScan(nativeIngress: boolean, link?: LinkCapture | NfcScanCaptureResult): Promise<void> {
+  private startScan(nativeIngress: boolean, link?: LinkCapture | NfcScanCaptureResult | 'second_tap'): Promise<void> {
     if (this.operationFlight !== null || !canStartScan(this.state)) {
       return this.operationFlight ?? Promise.resolve();
     }
@@ -1291,7 +1291,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       : classifiedScanState({ status: 'unavailable' }, readinessProtection));
   }
 
-  private async performScan(generation: number, nativeIngress = false, link?: LinkCapture | NfcScanCaptureResult): Promise<void> {
+  private async performScan(generation: number, nativeIngress = false, link?: LinkCapture | NfcScanCaptureResult | 'second_tap'): Promise<void> {
     this.ownTimeRevision++;
     const database = this.database;
     const secrets = this.secrets;
@@ -1312,7 +1312,9 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     this.setState({ status: 'scanning' });
     let capture: NfcScanCaptureResult | LinkCapture;
     try {
-      capture = link ?? await this.nfcScan.scan();
+      capture = link === 'second_tap'
+        ? await (this.nfcLifecycle.readAgain?.() ?? this.nfcScan.scan())
+        : link ?? await this.nfcScan.scan();
     } catch {
       capture = { status: 'unavailable' };
     }

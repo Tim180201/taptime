@@ -13,13 +13,14 @@ import { useThemedStyles } from '../design/useMobileTheme';
 import type { MobileTokens } from '../design/tokens';
 
 interface LoginScreenProps {
+  readonly cardSignIn?: boolean;
   readonly unavailable?: boolean;
   readonly signIn: (email: string, password: string) => Promise<SignInResult>;
   readonly disabled: boolean;
   readonly requestPasswordReset: (email: string) => Promise<'requested' | 'unavailable' | 'rate_limited'>;
 }
 
-export function LoginScreen({ signIn, requestPasswordReset, disabled, unavailable = false }: LoginScreenProps) {
+export function LoginScreen({ cardSignIn, signIn, requestPasswordReset, disabled, unavailable = false }: LoginScreenProps) {
   const styles = useThemedStyles(createStyles);
 
   const form = useRequiredForm();
@@ -76,6 +77,7 @@ export function LoginScreen({ signIn, requestPasswordReset, disabled, unavailabl
 
   return (
     <Screen title={`${APP_NAME} — Anmeldung`} titleIcon={<BrandMark size={32} />}><ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      {cardSignIn ? <Text accessibilityLiveRegion="polite">Melde dich an und halte die Karte dann noch einmal an dein iPhone.</Text> : null}
       {unavailable ? <>{message === 'Anmeldung gerade nicht möglich. Prüfe die Verbindung und versuche es erneut.' ? null
         : <Text>Anmeldung gerade nicht möglich. Prüfe die Verbindung und versuche es erneut.</Text>}
         <Text style={{fontSize: 12}}>Code S5</Text></> : null}
