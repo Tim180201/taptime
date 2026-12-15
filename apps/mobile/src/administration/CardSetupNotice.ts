@@ -1,11 +1,12 @@
 import { Alert } from 'react-native';
 import * as store from 'expo-secure-store';
+import { APP_NAME } from '../../../../shared/product';
 
-const hint = 'Richte Karten nur mit deinem eigenen Handy in der Taptura-App ein.';
-const details = 'Neue Karten haben ab Werk bekannte Schlüssel. Wer das erste Einrichten mit einem Spezialgerät aus wenigen Zentimetern mitschneidet, könnte die Schlüssel dieser einen Karte erfahren und nur für diese Karte Stempel fälschen. Deine anderen Karten bleiben geschützt. Auf Wunsch liefert Taptura später fertig eingerichtete Karten.';
+const hint = `Richte Karten nur mit deinem eigenen Handy in der ${APP_NAME}-App ein.`;
+const details = `Neue Karten haben ab Werk bekannte Schlüssel. Wer das erste Einrichten mit einem Spezialgerät aus wenigen Zentimetern mitschneidet, könnte die Schlüssel dieser einen Karte erfahren und nur für diese Karte Stempel fälschen. Deine anderen Karten bleiben geschützt. Auf Wunsch liefert ${APP_NAME} später fertig eingerichtete Karten.`;
 
 export async function confirmCardSetup(organizationId: string): Promise<boolean> {
-  const key = 'taptura.card-setup.v1.' + organizationId;
+  const key = `${APP_NAME.toLowerCase()}.card-setup.v1.${organizationId}`;
   const options = { keychainAccessible: store.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
   if (await store.getItemAsync(key, options).catch(() => null) === '1') return true;
   const confirmed = await new Promise<boolean>(resolve => {
