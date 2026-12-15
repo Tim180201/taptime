@@ -64,7 +64,15 @@ it('explains why active controls are locked after an unconfirmed capture',()=>{
  const scanState={status:'ready' as const,outcome:null};
  const scan={getState:()=>scanState,subscribe:()=>()=>{}} as never;
  render(h(ScanScreen,{actor:'employee',work,scan,signOut:async()=>{},retryRecovery:async()=>{}}));
- expect(screen.getByText('Deine letzte Erfassung wartet noch auf Bestätigung.')).toBeDefined();
+ const reason = 'Deine letzte Erfassung wartet noch auf Bestätigung.';
+ expect(screen.queryByText(reason)).toBeNull();
+ vi.useFakeTimers();
+ try {
+   fireEvent.click(screen.getByRole('button',{name:'Zeit beenden'}));
+   expect(screen.getByText(reason)).toBeDefined();
+   act(()=>vi.advanceTimersByTime(2500));
+   expect(screen.queryByText(reason)).toBeNull();
+ } finally {vi.useRealTimers();}
 });
 
 it('does not label a cached card projection with the reopening time or a failed refresh time',async()=>{

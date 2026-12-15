@@ -175,6 +175,28 @@ describe('T140 confirmed baseline and RAM projection with the real queue',()=>{
       }
     } finally {await h.close();}
   });
+  it('T-172 uses the actual scheduler activity and drops pending feedback on logout', async () => {
+    const h = await accountHarness();
+    const gate = deferred<void>();
+    try {
+      const presenter = h.coordinator.presentation;
+      h.coordinator.observeNetwork(true);
+      h.ingestGate = gate.promise;
+      await h.coordinator.captureManual(target);
+      await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+      expect(presenter.getState()).toMatchObject({waiting:1,canSend:false,recognized:true});
+      gate.resolve();
+      await h.scheduler().whenIdle();
+      expect(presenter.getState()).toMatchObject({waiting:0,canSend:true,moment:{title:'Zeit läuft'}});
+      h.coordinator.observeNetwork(false);
+      const trigger = vi.spyOn(h.scheduler(),'trigger');
+      await h.coordinator.retry();
+      expect(trigger).not.toHaveBeenCalledWith('manual');
+      h.logout();
+      expect(presenter.getState()).toMatchObject({waiting:null,moment:null,recognized:false,canSend:false});
+    } finally { gate.resolve(); await h.close(); }
+  });
+
   it('Abnahme LK-6: replays start, pause, resume and stop in capture order, retaining only the confirmed idle baseline',async()=>{
     const h=await accountHarness(false,true);
     try{
@@ -464,6 +486,38 @@ describe('T143 online capture restores native authority',()=>{
     // D-146: no extra foreground event/manual refresh may rescue a completed capture.
     await vi.waitFor(()=>expect(t.n.inspect()).toMatchObject({key:true,appBlocked:false,ownCapturePending:false,canSend:true,state:{status:paused?'paused':'running'}}));
   }
+  it.each(['card','manual'])('T-172 one announcement and pulse per capture via %s including a stop during a break', async path => {
+    const t = await integrated('ios'), {h,work} = t;
+    const perform = vi.fn(async (_kind:string) => {});
+    const announce = vi.fn();
+    const feedback = new ScanFeedbackCoordinator(h.coordinator,{perform},announce);
+    feedback.start();
+    try {
+      if (path === 'card') await h.coordinator.scan();
+      else await work.triggerManual(target);
+      await actionable(t);
+      expect(announce.mock.calls[0]?.[0]).toMatch(/^Zeit läuft · .+/);
+      t.tick(); await work.triggerBreak(); await actionable(t,true);
+      t.tick(); await work.triggerBreak(); await actionable(t);
+      t.tick(); await work.triggerBreak(); await actionable(t,true);
+      t.tick(); await work.stopActiveTime();
+      await vi.waitFor(() => expect(h.sent).toHaveLength(6));
+      await h.scheduler().whenIdle();
+      await vi.waitFor(() => expect(announce).toHaveBeenCalledTimes(5));
+      expect(announce.mock.calls.map(([text]) => text.split(' · ')[0])).toEqual([
+        'Zeit läuft','Pause läuft','Zeit läuft','Pause läuft','Zeit beendet',
+      ]);
+      expect(announce.mock.calls.at(-1)?.[0]).toContain('0:00 h');
+      expect(perform.mock.calls.map(args => args[0])).toEqual([
+        'work_started','break_changed','break_changed','break_changed','work_stopped',
+      ]);
+      h.coordinator.triggerNetworkHint();
+      await h.scheduler().whenIdle();
+      expect(announce).toHaveBeenCalledTimes(5);
+      expect(perform).toHaveBeenCalledTimes(5);
+    } finally { feedback.stop(); await t.close(); }
+  });
+
   it.each([['ios',true],['ios',false],['android',true],['android',false]] as const)('%s: foreground start and overlapping confirmation (T140 confirmation=%s)',async(platform,confirmation)=>{
     const t=await integrated(platform,confirmation),{h,n,work,lock,apiRead}=t;
     const response=deferred<void>();let refreshing:Promise<void>|undefined;
@@ -1262,14 +1316,17 @@ describe('OfflineCaptureCoordinator', () => {
     expect(review.feedback.perform.mock.calls).toEqual(escalation.feedback.perform.mock.calls);
   });
 
-  it('emits pending once for the real no-network sequence and stays silent later', async () => {
+  it('confirms once for the real no-network sequence and stays silent later', async () => {
     const harness = await feedbackProductionHarness();
 
+    harness.coordinator.observeNetwork(false);
     await harness.coordinator.scan();
+    expect(harness.feedback.perform).toHaveBeenCalledOnce();
     harness.scheduler.publish({ status: 'retry_wait', queueCount: 1 });
     expect(harness.states).toEqual(['scanning', 'synchronizing', 'saved_locally']);
     expect(harness.feedback.perform).toHaveBeenCalledTimes(1);
     expect(harness.feedback.perform).toHaveBeenCalledWith('pending_confirmation');
+    expect(harness.coordinator.presentation.getState().moment?.title).toBe('Erfasst');
 
     harness.scheduler.publish({ status: 'synchronizing', queueCount: 1 });
     harness.setQueueCount(0);

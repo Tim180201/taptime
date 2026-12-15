@@ -4,7 +4,6 @@ import {useAssignedTargets,combineTargets,targetLabel} from '../search/useAssign
 import {SearchStatus} from '../search/SearchControls';
 import { useDebouncedSearch } from '../search/useSearchPages';
 import { SearchField } from '../search/SearchControls';
-import {manualCaptureOutcome} from '../work/manualCaptureFeedback';
 import { ActiveTimeCard } from './ActiveTimeCard';
 import { WorkRefreshNotice } from './WorkRefreshNotice';
 import { useRequiredForm, RequiredField } from '../design/RequiredField';
@@ -67,7 +66,7 @@ export function ManualCaptureScreen({ work }: { readonly work: MobileWorkCapabil
   const targetName = <Text style={styles.selection}>{selectedTarget?.displayName}</Text>;
   const startButton = (title: string, mode?: WorkMode) => (
     <ActionButton title={title} accessibilityLabel={title} tone="cta"
-      style={mode ? styles.startButton : undefined} disabled={startDisabled} loading={state.submitting}
+      style={mode ? styles.startButton : undefined} disabled={startDisabled}
       onPress={() => {
         if (!selectedTarget || !form.validate()) return;
         if (mode) void work.triggerManual(selectedTarget, mode);
@@ -77,9 +76,8 @@ export function ManualCaptureScreen({ work }: { readonly work: MobileWorkCapabil
   return <Screen title="Manuell erfassen" eyebrow="ARBEITSZEIT">
     <ScrollView style={{flex: 1}} contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
       <WorkRefreshNotice message={state.refreshError} onRetry={()=>work.refresh()}/>
-      {state.capturePending ? <Text accessibilityLiveRegion="polite">Wird übertragen … Deine Erfassung ist gespeichert, wird übertragen.</Text> : null}
       {state.ownTime.activeRecord ? <ActiveTimeCard record={state.ownTime.activeRecord}
-        disabled={!!state.captureBlockedReason || state.submitting || !!state.capturePending} disabledReason={state.captureBlockedReason??undefined} onStop={()=>void work.stopActiveTime()} onBreak={()=>void work.triggerBreak()}/> : <>
+        disabled={!!state.captureBlockedReason || state.submitting || !!state.capturePending} disabledReason={state.captureBlockedReason ?? (state.capturePending ? 'Deine letzte Erfassung wartet noch auf Bestätigung.' : undefined)} onStop={()=>void work.stopActiveTime()} onBreak={()=>void work.triggerBreak()}/> : <>
         <Text style={styles.explanation}>Kunde, Projekt oder allgemeine Arbeit. Die Zeit bleibt als manuell erfasst gekennzeichnet.</Text>
         <RequiredField form={form} error={selected===null ? "Wähle ein Arbeitsziel. Deine Eingaben bleiben erhalten." : null}><Text style={styles.selection}>Wofür arbeitest du?</Text>
         <SearchField value={search} onChange={setSearch} disabled={state.submitting}/>
@@ -111,8 +109,8 @@ export function ManualCaptureScreen({ work }: { readonly work: MobileWorkCapabil
         </>:null}
         </RequiredField>
       </>}
-      {state.submitting ? <Text accessibilityLiveRegion="polite">Bestätigung wird angefordert …</Text> : null}
-      {state.feedback || state.outcome ? <Text accessibilityLiveRegion="polite" style={styles.outcome}>{state.feedback ?? manualCaptureOutcome(state.outcome!)}</Text> : null}
+      {state.outcome === 'rejected' ? <Text accessibilityRole="alert">Die Erfassung war nicht möglich. Prüfe deine Sitzung.</Text>
+        : state.feedback && !state.outcome ? <Text style={styles.outcome}>{state.feedback}</Text> : null}
       <RecentTime ownTime={state.ownTime} />
     </ScrollView>
     {!state.ownTime.activeRecord && selectedTarget ? <Card style={workModeEnabled ? styles.startCard : {flexShrink: 0}}>

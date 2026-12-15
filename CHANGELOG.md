@@ -4,6 +4,7 @@
 
 ### Geändert
 
+- Die App bestätigt jede Erfassung einmal, auch ohne Netz. Wenn das Netz zurückkehrt, sendet sie wartende Erfassungen sofort. Einzelheiten stehen unter „Übertragung“.
 - Der Server kann fälschungssichere NFC-Karten für ihren Betrieb einrichten und abgebrochene Einrichtungen fortsetzen. Der Betreiber sieht im Betriebszustand, ob die Schlüssel bereitstehen.
 - Der Betreiber sieht, ob der erste Administrator eines Betriebs angemeldet war, und kann bei ausstehender Anmeldung die Einladung erneut senden.
 - Der Server kann Nachweise fälschungssicherer Karten prüfen und auffällige Erfassungen in „Zeiten prüfen“ anzeigen.

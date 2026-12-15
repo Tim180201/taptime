@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { TapMomentPresenter } from '../../src/screens/tapMoment';
+import { EMPTY_OWN_TIME_DISPLAY } from '../../src/work/ProvisionalOwnTime';
 import { createElement as h, type ReactNode } from 'react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -52,13 +54,13 @@ function workFor(record: SafeOwnTimeRecord | null): MobileWorkCapability {
 const scanState = { status: 'ready' as const, outcome: null };
 const scan: ProductScanCapability = { getState: () => scanState, subscribe: () => () => {},
   scan: async () => {}, cancel: async () => {}, retry: async () => {} };
-function shell(record: SafeOwnTimeRecord | null) {
+function shell(record: SafeOwnTimeRecord | null, capability = scan) {
   const sessionState = { status: 'authenticated', session: { userId: 'user', organizationId: 'business',
     membershipId: 'membership', role: 'administrator', nfcSetupAvailable: true, managementScope: { kind: 'organization' } } };
   const session = { getState: () => sessionState,
     subscribe: () => () => {}, signOut: async () => {} };
   const setupState = { status: 'inactive' };
-  return h(AppNavigator, { session: session as never, scan, work: workFor(record), offlineManual: {} as never,
+  return h(AppNavigator, { session: session as never, scan:capability, work: workFor(record), offlineManual: {} as never,
     administration: { getState: () => setupState, subscribe: () => () => {} } as never });
 }
 const style = (node: Element) => JSON.parse(node.getAttribute('data-style') ?? '{}') as Record<string, number | string>;
@@ -116,6 +118,33 @@ describe('T-114 height and navigation', () => {
     }
   });
 
+  it('T-172 keeps the same ring and slots when recognized, confirmed and back at rest', async () => {
+    vi.useFakeTimers();
+    try {
+      const presenter = new TapMomentPresenter();
+      const capability = {...scan,presentation:presenter.view};
+      const app = render(shell(null, capability));
+      const ids = ['scan-before','scan-copy','scan-after'];
+      const dimensions = async () => {
+        const heights = ids.map(id => height(screen.getByTestId(id)));
+        for (const [i,id] of ids.entries()) await layout(id,320,heights[i]!);
+        return [...heights,style(screen.getByTestId('scan-ring')).height,style(screen.getByTestId('scan-ring')).width];
+      };
+      await layout('scan-scroll',320,448);
+      const before = await dimensions();
+      await act(async () => { presenter.appended('one','Kunde X'); presenter.projected('one',EMPTY_OWN_TIME_DISPLAY,false); });
+      expect(screen.getByText('Karte antippen')).toBeDefined();
+      expect(await dimensions()).toEqual(before);
+      await act(async () => presenter.decide('one','time_entry_started'));
+      app.rerender(shell(active,capability));
+      expect(screen.getByText('Zeit läuft')).toBeDefined();
+      expect(await dimensions()).toEqual(before);
+      await act(async () => vi.advanceTimersByTime(2000));
+      expect(screen.getByText('Karte antippen')).toBeDefined();
+      expect(await dimensions()).toEqual(before);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('scales every ring layer while preserving its animation clearance', () => {
     render(h(ScanRing, { size: 144, animate: false, scanning: false, result: null } as never));
     const ring = screen.getByTestId('scan-ring');
@@ -163,20 +192,11 @@ describe('T-114 height and navigation', () => {
   });
 });
 
-describe('T-114 queue copy', () => {
-  it.each([0, 1, 2])('uses the right number for %s retained captures', count => {
-    const offline = presentScanState({ status: 'offline_ready', outcome: null, queueCount: count }).message;
-    const saved = presentScanState({ status: 'saved_locally', queueCount: count }).message;
-    const syncing = presentScanState({ status: 'synchronizing', queueCount: count }).message;
-    if (count === 0) {
-      expect(offline).not.toMatch(/0 Erfassung|wartet|warten/);
-      expect(saved).not.toMatch(/0 Erfassung|wartet|warten/);
-      expect(syncing).not.toMatch(/0 Vorg/);
-    } else {
-      expect(offline).toContain(count === 1 ? '1 Erfassung wartet auf Bestätigung' : '2 Erfassungen warten auf Bestätigung');
-      expect(saved).toContain(count === 1 ? '1 Erfassung ist' : '2 Erfassungen sind');
-      expect(saved).toContain(count === 1 ? 'wartet auf Bestätigung' : 'warten auf Bestätigung');
-      expect(syncing).toContain(count === 1 ? '1 Vorgang wird' : '2 Vorgänge werden');
-    }
+describe('T-172 stable scan layout', () => {
+  it.each([0,1,2])('keeps queue counts out of the scan instruction (%s)', count => {
+    const ready = presentScanState({status:'ready',outcome:null});
+    expect(presentScanState({status:'offline_ready',queueCount:count,outcome:null})).toEqual(ready);
+    expect(presentScanState({status:'saved_locally',queueCount:count})).toEqual(ready);
+    expect(presentScanState({status:'synchronizing',queueCount:count})).toEqual(ready);
   });
 });

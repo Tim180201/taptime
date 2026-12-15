@@ -1,3 +1,4 @@
+import { presentOutcome } from '../scan/presentOutcome';
 import type {
   ProductScanCapability,
   ProductScanOutcome,
@@ -18,12 +19,25 @@ export class ScanFeedbackCoordinator implements ScanFeedbackLifecycle {
   constructor(
     private readonly scan: ProductScanCapability,
     private readonly feedback: ScanFeedbackPort,
+    private readonly announce?: (text: string) => void,
   ) {}
 
   start(): void {
     if (this.unsubscribe !== null) return;
     this.scanInProgress = this.scan.getState().status === 'scanning';
-    this.unsubscribe = this.scan.subscribe(() => this.onScanState());
+    const stopScan = this.scan.subscribe(() => this.onScanState());
+    const view = this.scan.presentation;
+    let last = view?.getState().moment;
+    const stopMoment = view?.subscribe(() => {
+      const { moment } = view.getState();
+      if (moment === last) return;
+      last = moment;
+      if (!moment) return;
+      const kind = moment.outcome ? feedbackKindForOutcome({status:moment.outcome}) : moment.tone === 'success' ? 'pending_confirmation' : 'failed';
+      if (kind) this.complete(kind);
+      this.announce?.([moment.title, moment.message].filter(Boolean).join(' · '));
+    });
+    this.unsubscribe = () => { stopScan(); stopMoment?.(); };
   }
 
   stop(): void {
@@ -39,6 +53,15 @@ export class ScanFeedbackCoordinator implements ScanFeedbackLifecycle {
       return;
     }
     if (!this.scanInProgress) return;
+    // Durable captures (including manual ones) share the exact same moment as the UI.
+    if (this.scan.presentation && ('queueCount' in state && state.status !== 'offline_ready')) {
+      this.resetScan();
+      return;
+    }
+    if (this.scan.presentation && 'outcome' in state && state.outcome) {
+      const copy = presentOutcome(state.outcome.status);
+      this.announce?.([copy.title,copy.message].filter(Boolean).join(' · '));
+    }
     const kind = feedbackKindForState(state);
     if (kind !== null) {
       this.complete(kind);
@@ -102,7 +125,6 @@ export function feedbackKindForState(state: ProductScanState): ScanFeedbackKind 
     case 'server_decision':
       return feedbackKindForOutcome(state.outcome);
     case 'saved_locally':
-    case 'retry_pending':
     case 'server_review_pending':
       return 'pending_confirmation';
     case 'not_supported':
@@ -115,7 +137,6 @@ export function feedbackKindForState(state: ProductScanState): ScanFeedbackKind 
     case 'archive_signout_pending':
     case 'checking':
     case 'scanning':
-    case 'submitting':
     case 'synchronizing':
       return null;
     default:
@@ -124,5 +145,5 @@ export function feedbackKindForState(state: ProductScanState): ScanFeedbackKind 
 }
 
 function scanFeedbackAwaitsLaterState(state: ProductScanState): boolean {
-  return state.status === 'submitting' || state.status === 'synchronizing';
+  return state.status === 'synchronizing';
 }

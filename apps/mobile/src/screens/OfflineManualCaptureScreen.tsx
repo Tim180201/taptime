@@ -8,7 +8,6 @@ import { useContext, useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { captureStatus, captureClock, type MobileOwnTimeQueryResponse, type SafeWorkTarget } from '@taptime/mobile-work-contract';
 import type {
-  ManualOfflineAcknowledgement,
   OfflineManualCaptureCapability,
 } from '../offline/OfflineCaptureCoordinator';
 import { ActionButton, AppText as Text, Card, Screen, TextField } from '../design/primitives';
@@ -19,15 +18,6 @@ type ProjectionState =
   | { readonly status: 'loading' }
   | { readonly status: 'ready'; readonly targets: readonly SafeWorkTarget[]; readonly workModeEnabled?: boolean }
   | { readonly status: 'unavailable' | 'protected' };
-type OfflineManualOutcome =
-  | 'pending'
-  | 'rejected'
-  | 'not_transferred'
-  | Extract<
-      ManualOfflineAcknowledgement,
-      { status: 'server_decision' }
-    >['outcome'];
-
 export function OfflineManualCaptureScreen({
   manual,
   offlineActive,
@@ -56,8 +46,7 @@ export function OfflineManualCaptureScreen({
   const form = useRequiredForm();
   const [search, setSearch] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [outcome, setOutcome] = useState<OfflineManualOutcome | null>(null);
-  const [pendingWorkEventId, setPendingWorkEventId] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
 
   const load = async (): Promise<void> => {
     setProjection({ status: 'loading' });
@@ -76,18 +65,6 @@ export function OfflineManualCaptureScreen({
     });
     return () => { current = false; };
   }, [manual, restorationKey]);
-  useEffect(() => manual.subscribeManualAcknowledgements?.(() => {
-    if (pendingWorkEventId === null) return;
-    const acknowledgement = manual.readManualAcknowledgement?.(pendingWorkEventId);
-    if (acknowledgement?.status === 'server_decision') {
-      setPendingWorkEventId(null);
-      setOutcome(acknowledgement.outcome);
-    } else if (acknowledgement?.status === 'not_transferred') {
-      setPendingWorkEventId(null);
-      setOutcome('not_transferred');
-    }
-  }) ?? (() => undefined), [manual, pendingWorkEventId]);
-
   const visible = useMemo(() => projection.status === 'ready'
     ? projection.targets.filter((target) => target.displayName.toLocaleLowerCase('de-DE')
         .includes(search.trim().toLocaleLowerCase('de-DE')))
@@ -122,40 +99,24 @@ export function OfflineManualCaptureScreen({
     const result = pause ? await manual.captureBreak?.() ?? { status: 'unavailable' as const }
       : await manual.captureManual(selected!, ...(needsMode && workMode ? [workMode] as const : []));
     setSubmitting(false);
-    if (result.status !== 'saved') {
-      setPendingWorkEventId(null);
-      setOutcome('rejected');
-      return;
-    }
-    setWorkMode(undefined);
-    const acknowledgement = manual.readManualAcknowledgement?.(result.workEventId);
-    if (acknowledgement?.status === 'server_decision') {
-      setPendingWorkEventId(null);
-      setOutcome(acknowledgement.outcome);
-    } else if (acknowledgement?.status === 'not_transferred') {
-      setPendingWorkEventId(null);
-      setOutcome('not_transferred');
-    } else {
-      setPendingWorkEventId(result.workEventId);
-      setOutcome('pending');
-    }
+    setFailed(result.status !== 'saved');
+    if (result.status === 'saved') setWorkMode(undefined);
   };
 
   return <Screen title="Manuell erfassen" eyebrow="OFFLINE">
     <ScrollView contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
       {offlineActive&&(ownDisplay.known||ownDisplay.notice)?<ProvisionalTimePanel manual={manual} capture={offlineActive} disabled={submitting||transmissionPaused}/>:null}
-      {!manual.getOwnTimeDisplay&&!ownDisplay.known&&offlineActive && confirmedOwnTime ? <OfflineActiveTimeCard capture={offlineActive} value={confirmedOwnTime} disabled={capturePending||transmissionPaused||pendingWorkEventId!==null}/> : null}
-      {manual.getOwnTimeDisplay&&!ownDisplay.known?<Text>Ohne bestätigten Ausgangsstand ist keine vorläufige Uhr verfügbar.</Text>:null}
-      <Card>
+      {!manual.getOwnTimeDisplay&&!ownDisplay.known&&offlineActive && confirmedOwnTime ? <OfflineActiveTimeCard capture={offlineActive} value={confirmedOwnTime} disabled={capturePending||transmissionPaused}/> : null}
+      {transmissionPaused || !manual.getOwnTimeDisplay ? <Card>
         {transmissionPaused ? <Text accessibilityRole="alert">{transmissionRetryAvailable
           ? 'Übertragung angehalten. Bitte versuche es erneut.' : 'Übertragung angehalten. Bitte wende dich an deine Verwaltung.'}</Text>
-          : capturePending || pendingWorkEventId!==null ? <Text accessibilityLiveRegion="polite">Wird übertragen …</Text> : null}
-        <Text>{ownDisplay.known ? ownDisplay.activeRecord?captureStatus(ownDisplay.activeRecord):'Keine laufende Zeit' : !manual.getOwnTimeDisplay&&confirmedOwnTime?.activeRecord ? captureStatus(confirmedOwnTime.activeRecord)
+          : null}
+        {!manual.getOwnTimeDisplay ? <><Text>{confirmedOwnTime?.activeRecord ? captureStatus(confirmedOwnTime.activeRecord)
           : confirmedOwnTime ? 'Keine laufende Zeit bestätigt' : 'Noch kein bestätigter Stand verfügbar'}</Text>
-        <Text>{confirmedOwnTime ? `Stand ${captureClock(confirmedOwnTime.activeRecord?.calendar?.asOf ?? confirmedOwnTime.windowEndedAt)}, offline` : 'Offline'}</Text>
-      </Card>
+        <Text>{confirmedOwnTime ? `Stand ${captureClock(confirmedOwnTime.activeRecord?.calendar?.asOf ?? confirmedOwnTime.windowEndedAt)}, offline` : 'Offline'}</Text></> : null}
+      </Card> : null}
       <Text style={styles.explanation}>
-        Kunde, Projekt oder allgemeine Arbeit. Deine Erfassung bleibt auf dem Handy gespeichert. Die Anzeige ist vorläufig, bis der Server sie bestätigt.
+        Kunde, Projekt oder allgemeine Arbeit. Die Zeit bleibt als manuell erfasst gekennzeichnet.
       </Text>
       <RequiredField form={form} error={selected===null && !pause ? "Bitte ein Arbeitsziel oder Pause wählen." : null}><Text style={styles.group}>Wofür arbeitest du?</Text>
       <TextField
@@ -181,58 +142,31 @@ export function OfflineManualCaptureScreen({
                 setSelected(target);
                 setWorkMode(undefined);
                 setPause(false);
-                setOutcome(null);
+                setFailed(false);
               }}
             />)}
           </View>;
         })}
         <ActionButton title="Pause" tone={pause ? 'primary' : 'quiet'}
           disabled={submitting} accessibilityState={{ selected: pause }}
-          accessibilityHint="Beginnt oder beendet deine Pause automatisch, sobald die Erfassung übertragen ist."
-          onPress={() => { setSelected(null); setPause(true); setOutcome(null); }} />
+          accessibilityHint="Beginnt oder beendet deine Pause automatisch."
+          onPress={() => { setSelected(null); setPause(true); setFailed(false); }} />
       </View></RequiredField>
       {needsMode ? <WorkModeField value={workMode} onChange={setWorkMode} disabled={submitting}/> : null}
       <Card>
         <Text>{pause ? 'Pause' : selected?.displayName ?? 'Noch kein Arbeitsziel ausgewählt'}</Text>
         <ActionButton
           tone="cta"
-          title={submitting ? 'Wird sicher gespeichert …' : 'Jetzt erfassen'}
+          title="Jetzt erfassen"
           disabled={submitting || Boolean(needsMode && !workMode)}
-          loading={submitting}
-          accessibilityHint={pause ? 'Beginnt oder beendet deine Pause automatisch, sobald die Erfassung übertragen ist.'
-            : 'Startet oder stoppt deine Arbeitszeit automatisch, sobald die Erfassung übertragen ist.'}
+          accessibilityHint={pause ? 'Beginnt oder beendet deine Pause automatisch.'
+            : 'Startet oder stoppt deine Arbeitszeit automatisch.'}
           onPress={trigger}
         />
-        {outcome === null ? null
-          : <Text accessibilityLiveRegion="polite">
-              {offlineOutcomeLabel(outcome,transmissionPaused)}
-            </Text>}
+        {failed ? <Text accessibilityRole="alert">Die Erfassung war nicht möglich. Prüfe „Übertragung“.</Text> : null}
       </Card>
-      <Card><Text style={styles.group}>Zuletzt</Text><Text>
-        {outcome === null ? 'Bestätigte Zeiten siehst du nach der Übertragung.' : offlineOutcomeLabel(outcome,transmissionPaused)}
-      </Text></Card>
     </ScrollView>
   </Screen>;
-}
-
-function offlineOutcomeLabel(outcome: OfflineManualOutcome,transmissionPaused=false): string {
-  if (outcome === 'pending') {
-    return transmissionPaused ? 'Deine Erfassung ist gespeichert. Die Übertragung ist angehalten.' : 'Deine Erfassung ist gespeichert, wird übertragen.';
-  }
-  if (outcome === 'not_transferred') return 'Deine Erfassung konnte nicht übertragen werden. Der Beleg bleibt auf dem Handy. Prüfe „Meine Zeiten“.';
-  if (outcome === 'time_entry_started') return 'Arbeitszeit gestartet';
-  if (outcome === 'time_entry_stopped') return 'Arbeitszeit gestoppt';
-  if (outcome === 'break_started') return 'Pause begonnen';
-  if (outcome === 'break_stopped') return 'Pause beendet';
-  if (outcome === 'break_without_active_time_entry_rejected') return 'Ohne laufende Arbeitszeit ist keine Pause möglich.';
-  if (outcome === 'work_trigger_during_break_rejected') return 'Deine Arbeitszeit bleibt unverändert. Beende zuerst die Pause über die Pausentaste.';
-  if (outcome === 'duplicate_scan_ignored') return 'Doppelte Erfassung; deine Arbeitszeit bleibt unverändert';
-  if (outcome === 'active_entry_for_other_target_rejected') {
-    return 'Eine andere Arbeitszeit ist aktiv.';
-  }
-  if (outcome === 'work_location_unavailable') return 'Das Arbeitsziel ist keinem für dich berechtigten Standort zugeordnet. Deine Arbeitszeit bleibt unverändert; bitte die Verwaltung um Prüfung.';
-  if (outcome === 'escalation_required') return 'Wird von der Verwaltung geprüft. Deine Arbeitszeit bleibt unverändert.';
-  return 'Deine Erfassung wurde abgelehnt. Melde dich erneut an.';
 }
 
 function sameTarget(left: SafeWorkTarget, right: SafeWorkTarget): boolean {

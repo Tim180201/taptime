@@ -1,3 +1,5 @@
+import { TapMomentPresenter } from '../screens/tapMoment';
+import { OFFLINE_RECONCILIATION_MAXIMUM_EVENT_IDS } from '@taptime/offline-sync-contract';
 import type { RestoreReviewsV1 } from '@taptime/offline-sync-contract';
 import type { MobileBranding } from '../branding/MobileBranding';
 import type { WorkMode } from '@taptime/core';
@@ -155,8 +157,8 @@ export interface ManualOfflineCapturePort {
   captureManual(target: {
     readonly targetType: 'customer' | 'project' | 'general_work';
     readonly targetId: string;
-  }, workMode?: WorkMode): Promise<ManualOfflineCaptureResult>;
-  captureBreak?(): Promise<ManualOfflineCaptureResult>;
+  }, workMode?: WorkMode, continuedFrom?: string): Promise<ManualOfflineCaptureResult>;
+  captureBreak?(stopAfterBreak?: boolean): Promise<ManualOfflineCaptureResult>;
   readManualAcknowledgement?(workEventId: string): ManualOfflineAcknowledgement | null;
   subscribeManualAcknowledgements?(listener: () => void): () => void;
   hasUnconfirmedCapture?(): Promise<boolean>;
@@ -170,6 +172,50 @@ export interface OfflineManualCaptureCapability extends ManualOfflineCapturePort
 }
 
 export class OfflineCaptureCoordinator implements ProductScanCapability {
+  private readonly presenter = new TapMomentPresenter();
+  readonly presentation = this.presenter.view;
+  private presentationOwner: string | null = null;
+  private archiveRead = 0;
+
+  private bindPresentation(owner: OwnTimeOwner | null) {
+    const key = owner && ownTimeOwnerKey(owner);
+    if (key !== this.presentationOwner || !key) {
+      this.archiveRead++;
+      this.presenter.reset();
+      this.presentationOwner = key;
+    }
+  }
+
+  private readonly updateAvailability = () => {
+    this.presenter.availability(this.canSynchronize() && this.scheduler?.canSendNow?.() === true);
+  };
+
+  private watchScheduler(scheduler: OfflineSyncScheduler) {
+    const unsubscribe = scheduler.subscribe(() => this.onSchedulerState(),
+      changed => this.onRestoreEvidenceChanged(changed), this.onSyncCompleted);
+    const stopActivity = scheduler.subscribeActivity?.(this.updateAvailability);
+    return () => { unsubscribe(); stopActivity?.(); };
+  }
+
+  /** Observe accepted identities in memory only. A new receipt never inherits an older one's age. */
+  private async observeArchives() {
+    const db = this.database, request = ++this.archiveRead;
+    if (!db || !this.presentationOwner) return;
+    try {
+      const ids: string[] = [];
+      let after = 0;
+      while (request === this.archiveRead) {
+        const rows = await db.readAwaitingArchive(after, OFFLINE_RECONCILIATION_MAXIMUM_EVENT_IDS);
+        for (const row of rows) ids.push(row.workEventId);
+        if (rows.length < OFFLINE_RECONCILIATION_MAXIMUM_EVENT_IDS) break;
+        after = rows.at(-1)!.deviceSequence;
+      }
+      // Never use readRestoreDelivery here: it registers an offer for a future receipt.
+      for (const row of await db.readRestoreReviews()) ids.push(row.workEventId);
+      if (request === this.archiveRead && db === this.database) this.presenter.observeArchives(ids);
+    } catch { /* Keep the last known observation until the next successful read. */ }
+  }
+
   private ownTimeDisplay:OwnTimeDisplay=EMPTY_OWN_TIME_DISPLAY;
   private ownTimeListeners=new Set<()=>void>();
   private ownTimeExpiry:ReturnType<typeof setTimeout>|null=null;
@@ -208,6 +254,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     const current=()=>this.started&&database===this.database&&generation===this.generation&&fence===this.ownTimeRevision
       &&snapshot!==null&&this.session.isCurrent(snapshot)&&ownTimeOwnerKey(snapshot.session)===ownTimeOwnerKey(owner);
     if(!database||!current()||readStartedAt===null)return;
+    this.presenter.calendar(value);
     const active=value.activeRecord;
     if(active&&(!active.targetId||!active.calendar))return;
     const base:ConfirmedOwnTime={...(active?.details?.workMode !== undefined ? {workMode:active.details.workMode} : {}),activeTimeId:active?.timeRecordId??null,
@@ -222,6 +269,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     const changed=expected.pending&&(signature(expected.activeRecord)!==signature(actual.activeRecord)
       ||expectedId!==null&&expectedId!==actual.activeRecord?.timeRecordId);
     this.ownTimeBase=base;this.ownTimeBaseOwner=ownTimeOwnerKey(owner);this.ownTimeEvidence.clear();this.ownTimeDiverged=false;this.lastPrediction=null;this.ownTimeServerIds.clear();
+    if (changed) this.presenter.divergence();
     this.publishOwnTime({...actual,notice:changed?'Der Server hat einen anderen Stand bestätigt. Es gilt der angezeigte Serverstand.':this.ownTimeDisplay.notice});
     await this.refreshOwnTimeDisplay();
   }
@@ -407,6 +455,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     this.unsubscribeSession = this.session.subscribe(() => {
       const next=this.session.capture()?.session;
       const state=this.session.getState();
+      if (next || state.status !== 'context_unavailable') this.bindPresentation(next ?? null);
       if(next&&this.ownTimeBaseOwner&&ownTimeOwnerKey(next)!==this.ownTimeBaseOwner
         ||state.status==='signed_out'||state.status==='unauthenticated'&&state.reason==='authority_rejected') {
         this.clearOwnTimeMemory();void this.database?.clearConfirmedOwnTime().catch(()=>undefined);
@@ -452,6 +501,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
   async stop(): Promise<void> {
     if (!this.started) return;
     this.started = false;
+    this.bindPresentation(null);
     this.unsubscribeReviewSession?.();
     this.unsubscribeReviewSession = null;
     this.clearServerReviews();
@@ -600,7 +650,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
   }
 
   async retry(): Promise<void> {
-    await this.scheduler?.trigger('manual');
+    if (this.presentation.getState().online !== false && this.canSynchronize()) await this.scheduler?.trigger('manual');
   }
 
   async onExplicitLogout(): Promise<void> {
@@ -669,6 +719,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
   }
 
   triggerForeground(): void {
+    this.presenter.foreground();
     void this.refreshOfflineGrant().catch(() => undefined);
     this.restoreSessionAndSchedule('foreground');
   }
@@ -711,6 +762,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
   }
 
   private readonly onSyncCompleted = (completion: SyncCompletion): void => {
+    void this.observeArchives();
     if (completion === 'archive' && this.serverReviews?.totalCount === 0) return;
     void this.refreshServerReviews();
   };
@@ -755,6 +807,10 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       this.untransferred = issues;
       this.setState(this.state);
     }
+  }
+
+  observeNetwork(online: boolean): void {
+    this.presenter.network(online);
   }
 
   triggerNetworkHint(): void {
@@ -869,8 +925,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
         rejectOfflineCapture: () => this.rejectOfflineCapture(),
       });
       this.scheduler.stop();
-      this.unsubscribeScheduler = this.scheduler.subscribe(() => this.onSchedulerState(), changed => this.onRestoreEvidenceChanged(changed),
-        this.onSyncCompleted);
+      this.unsubscribeScheduler = this.watchScheduler(this.scheduler);
       this.backgroundBinding.bind(this.scheduler);
     } catch {
       this.unsubscribeScheduler?.();
@@ -951,6 +1006,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       if (offline !== null) {
         this.offlineRestorationSnapshot = restorationSnapshot;
         this.offlineCaptureContext = offline;
+        this.bindPresentation(offline);
         this.captureMode = 'offline';
         await this.publishReady('offline');
         return;
@@ -1023,8 +1079,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
           this.transmissionPaused=false;
           this.scheduler = this.schedulerFactory(switched.database, { rejectOfflineCapture: () => this.rejectOfflineCapture() });
           this.scheduler.stop();
-          this.unsubscribeScheduler = this.scheduler.subscribe(() => this.onSchedulerState(), changed => this.onRestoreEvidenceChanged(changed),
-            this.onSyncCompleted);
+          this.unsubscribeScheduler = this.watchScheduler(this.scheduler);
           this.backgroundBinding.bind(this.scheduler);
           if (this.isCurrent(generation) && this.session.isCurrent(snapshot)) await this.prepareAuthenticatedCapture(snapshot, generation);
           return;
@@ -1060,6 +1115,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       return;
     }
     void this.branding?.openStorage(database,snapshot.session);
+    this.bindPresentation(snapshot.session);
     this.ownerSession = snapshot;
     this.scheduler?.start();
     this.setState({ status: 'checking' });
@@ -1195,6 +1251,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       && (restorationSnapshot === null || expectedOfflineContext === null)
     ) return;
     this.visibleTerminalOutcome = null;
+    this.presenter.finish();
     this.setState({ status: 'scanning' });
     let capture: NfcScanCaptureResult;
     try {
@@ -1331,24 +1388,26 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       return;
     }
     this.visibleWorkEventId = workEventId;
+    this.presenter.appended(workEventId, item.subjectType === 'break' ? '' : item.displayName);
     const queueCount = await database.queueCount();
     if (!this.isCurrent(generation)) return;
     this.setState(mode === 'offline'
       ? { status: 'saved_locally', queueCount }
       : { status: 'synchronizing', queueCount });
     await this.refreshOwnTimeDisplay();
+    if (this.isCurrent(generation)) this.presenter.projected(workEventId, this.ownTimeDisplay, mode === 'offline');
     void this.scheduler?.trigger('event_append');
   }
 
-  captureManual(target: { readonly targetType: 'customer' | 'project' | 'general_work'; readonly targetId: string }, workMode?: WorkMode): Promise<ManualOfflineCaptureResult> {
+  captureManual(target: { readonly targetType: 'customer' | 'project' | 'general_work'; readonly targetId: string }, workMode?: WorkMode, continuedFrom?: string): Promise<ManualOfflineCaptureResult> {
     this.ownTimeRevision++;
-    return this.trackManual(() => this.performManual(target, workMode));
+    return this.trackManual(() => this.performManual(target, workMode, continuedFrom));
   }
 
   private async performManual(target: {
     readonly targetType: 'customer' | 'project' | 'general_work';
     readonly targetId: string;
-  }, workMode?: WorkMode): Promise<ManualOfflineCaptureResult> {
+  }, workMode?: WorkMode, continuedFrom?: string): Promise<ManualOfflineCaptureResult> {
     const generation = this.generation;
     const database = this.database;
     const secrets = this.secrets;
@@ -1438,17 +1497,23 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     if (!this.isCaptureCurrent(generation, mode, restorationSnapshot)) return {status:'saved',workEventId};
     this.visibleWorkEventId = workEventId;
     this.setManualAcknowledgement(workEventId, { status: 'pending' });
+    this.presenter.appended(workEventId, item.displayName, false, continuedFrom);
+    const count = await database.queueCount().catch(() => null);
     await this.refreshOwnTimeDisplay();
+    if (this.isCaptureCurrent(generation, mode, restorationSnapshot)) {
+      if (count !== null) this.presenter.queue(count);
+      this.presenter.projected(workEventId, this.ownTimeDisplay, mode === 'offline');
+    }
     void this.scheduler?.trigger('event_append');
     return { status: 'saved', workEventId };
   }
 
-  captureBreak(): Promise<ManualOfflineCaptureResult> {
+  captureBreak(stopAfterBreak = false): Promise<ManualOfflineCaptureResult> {
     this.ownTimeRevision++;
-    return this.trackManual(() => this.performBreak());
+    return this.trackManual(() => this.performBreak(stopAfterBreak));
   }
 
-  private async performBreak(): Promise<ManualOfflineCaptureResult> {
+  private async performBreak(stopAfterBreak: boolean): Promise<ManualOfflineCaptureResult> {
     const generation = this.generation;
     const database = this.database;
     const secrets = this.secrets;
@@ -1498,7 +1563,13 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     if (!this.isCaptureCurrent(generation, mode, restorationSnapshot)) return {status:'saved',workEventId};
     this.visibleWorkEventId = workEventId;
     this.setManualAcknowledgement(workEventId, { status: 'pending' });
+    this.presenter.appended(workEventId, '', stopAfterBreak);
+    const count = await database.queueCount().catch(() => null);
     await this.refreshOwnTimeDisplay();
+    if (this.isCaptureCurrent(generation, mode, restorationSnapshot)) {
+      if (count !== null) this.presenter.queue(count);
+      this.presenter.projected(workEventId, this.ownTimeDisplay, mode === 'offline');
+    }
     void this.scheduler?.trigger('event_append');
     return { status: 'saved', workEventId };
   }
@@ -1586,6 +1657,9 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     if (!this.started || this.captureMode !== mode) return;
     await this.ensureNativeNfcIngressAuthority(mode);
     if (!this.started || this.captureMode !== mode) return;
+    this.presenter.queue(queueCount);
+    this.presenter.review(reviewPendingSequence !== null);
+    void this.observeArchives();
     if (reviewPendingSequence !== null) {
       this.setState({ status: 'server_review_pending', queueCount });
       return;
@@ -1648,6 +1722,25 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     if (!this.canSynchronize()) return;
     const schedulerState = this.scheduler?.getState();
     if (schedulerState === undefined) return;
+    this.presenter.queue(schedulerState.queueCount);
+    if (schedulerState.status === 'server_decision' || schedulerState.status === 'review_pending') {
+      void this.observeArchives();
+    }
+    if (schedulerState.status === 'server_decision') {
+      const {decision, workEventId} = schedulerState;
+      this.presenter.decide(workEventId, decisionOutcome(decision).status,
+        this.confirmationListeners.size && 'timeEntryId' in decision ? decision.timeEntryId : undefined);
+      if (!this.ownTimeDisplay.pending && !this.ownTimeDisplay.notice && !this.manualAcknowledgements.has(workEventId)) {
+        this.requestOwnTimeConfirmation();
+      }
+    } else if (schedulerState.status === 'review_pending') {
+      this.presenter.review(true);
+      if (schedulerState.workEventId) this.presenter.decide(schedulerState.workEventId, 'server_review_pending');
+    } else if (schedulerState.status === 'quarantined') {
+      this.presenter.notTransferred(schedulerState.workEventId);
+    } else if (schedulerState.status === 'authority_rejected' && this.visibleWorkEventId) {
+      this.presenter.decide(this.visibleWorkEventId,'session_rejected');
+    }
     if(['server_decision','review_pending','quarantined','authority_rejected'].includes(schedulerState.status)) {
       this.ownTimeRevision++;
       if('workEventId' in schedulerState){
@@ -1667,7 +1760,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     this.transmissionPaused = schedulerState.status === 'transmission_paused';
     this.transmissionRetryAvailable = schedulerState.status === 'transmission_paused';
     if (schedulerState.status === 'update_required') this.updateRequired=true;
-    if (this.operationFlight !== null) {
+    if (this.operationFlight !== null && this.state.status === 'scanning') {
       if(wasPaused || schedulerState.status==='transmission_paused' || schedulerState.status==='update_required')this.setState(this.state);
       if(schedulerState.status==='quarantined') {
         this.setManualAcknowledgement(schedulerState.workEventId,{status:'not_transferred'});
@@ -1755,6 +1848,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
   }
 
   private async invalidateCapture(removeLookupKey: boolean): Promise<void> {
+    this.bindPresentation(null);
     this.clearOwnTimeMemory();
     this.clearServerReviews();
     this.logoutOwner=null;this.logoutWaiting=false;this.transmissionPaused=false;
@@ -1935,6 +2029,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
   }
 
   private setState(state: ProductScanState): void {
+    if (state !== this.state && 'queueCount' in state) this.presenter.queue(state.queueCount);
     void this.refreshOwnTimeDisplay();
     const owner = this.session.capture()?.session ?? (this.offlineRestorationSnapshot
       && this.session.isOfflineRestorationSnapshotCurrent(this.offlineRestorationSnapshot) ? this.offlineCaptureContext : null);

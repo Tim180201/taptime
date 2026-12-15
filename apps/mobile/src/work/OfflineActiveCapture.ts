@@ -5,7 +5,7 @@ import {manualCaptureOutcome} from './manualCaptureFeedback';
 const sameRecord=(a:SafeOwnTimeRecord|null|undefined,b:SafeOwnTimeRecord)=>!!a&&a.timeRecordId===b.timeRecordId&&a.startedAt===b.startedAt&&a.targetId===b.targetId&&(a.breakStartedAt??null)===(b.breakStartedAt??null);
 
 type Target={targetType:'customer'|'project'|'general_work';targetId:string};
-type State={busy:boolean;pending:boolean;feedback:string|null};
+type State={busy:boolean;pending:boolean;feedback:string|null;actionFailed?:boolean};
 /** Owned by the account shell, across offline/online transitions; disposed on account change.
  * Retains only an in-memory continuation, like MobileWorkCoordinator. Evidence lives in the queue.
  */
@@ -39,26 +39,27 @@ export class OfflineActiveCapture {
     try {
       if(this.manual.prepareActiveCapture && !await this.manual.prepareActiveCapture()) {
         const rejection=this.manual.activeCaptureRejection?.();
-        this.publish({busy:false,pending:rejection?.blocked??false,feedback:rejection?.message??'Die Erfassung ist gerade nicht möglich. Bitte erneut versuchen.'});return;
+        this.publish({busy:false,actionFailed:true,pending:rejection?.blocked??false,feedback:rejection?.message??'Die Erfassung ist gerade nicht möglich. Bitte erneut versuchen.'});return;
       }
       allowed = true;
       if(!canContinue&&(!this.manual.hasUnconfirmedCapture || await this.manual.hasUnconfirmedCapture())){
-        this.publish({busy:false,pending:true,feedback:'Deine letzte Erfassung wartet noch auf Bestätigung.'});return;
+        this.publish({busy:false,actionFailed:true,pending:true,feedback:'Deine letzte Erfassung wartet noch auf Bestätigung.'});return;
       }
       if(this.disposed)return;
       if(canContinue&&(!sameRecord(this.manual.getOwnTimeDisplay?.().activeRecord,record)||this.manual.getOwnTimeDisplay?.().owner!==provisional?.owner)){
-        this.publish({busy:false,pending:false,feedback:'Der Stand hat sich geändert. Bitte prüfe die angezeigte Zeit.'});return;
+        this.publish({busy:false,actionFailed:true,pending:false,feedback:'Der Stand hat sich geändert. Bitte prüfe die angezeigte Zeit.'});return;
       }
       const target={targetType:record.targetType,targetId:record.targetId};
       this.nextTarget=stop && record.breakStartedAt ? target : null;
-      await this.save(stop && !record.breakStartedAt ? ()=>this.manual.captureManual(target) : ()=>this.manual.captureBreak?.()??Promise.resolve({status:'unavailable'}));
+      await this.save(stop && !record.breakStartedAt ? ()=>this.manual.captureManual(target) : ()=>this.manual.captureBreak?.(stop)??Promise.resolve({status:'unavailable'}));
       if(canContinue&&this.nextTarget&&this.pendingId){
         const after=this.manual.getOwnTimeDisplay?.();
         if(after?.known&&after.owner===provisional?.owner&&after.decisions.get(this.pendingId)==='break_stopped'){
-          this.nextTarget=null;await this.save(()=>this.manual.captureManual(target));
+          const continuedFrom=this.pendingId;
+          this.nextTarget=null;await this.save(()=>this.manual.captureManual(target,undefined,continuedFrom));
         }
       }
-    } catch {this.nextTarget=null;this.publish({busy:false,pending:true,feedback:'Die Erfassung konnte nicht bestätigt werden. Prüfe „Übertragung“.'});}
+    } catch {this.nextTarget=null;this.publish({busy:false,actionFailed:true,pending:true,feedback:'Die Erfassung konnte nicht bestätigt werden. Prüfe „Übertragung“.'});}
     finally {if(allowed)await this.manual.finishActiveCapture?.();}
   }
   private async save(capture:()=>Promise<ManualOfflineCaptureResult>){
@@ -67,7 +68,7 @@ export class OfflineActiveCapture {
     const result=await capture();if(this.disposed)return;
     if(result.status!=='saved'){
       this.nextTarget=null;
-      this.publish({busy:false,pending:false,feedback:'Die Erfassung konnte nicht gespeichert werden. Prüfe „Übertragung“.'});return;
+      this.publish({busy:false,actionFailed:true,pending:false,feedback:'Die Erfassung konnte nicht gespeichert werden. Prüfe „Übertragung“.'});return;
     }
     this.pendingId=result.workEventId;
     this.publish({busy:false,pending:true,feedback:this.nextTarget
@@ -80,10 +81,11 @@ export class OfflineActiveCapture {
       if(this.disposed || !this.pendingId)return;
       const ack=this.manual.readManualAcknowledgement?.(this.pendingId);
       if(!ack || ack.status==='pending')return;
+      const continuedFrom=this.pendingId;
       this.pendingId=null;
       const target=this.nextTarget;this.nextTarget=null;
       if(ack.status==='server_decision' && ack.outcome==='break_stopped' && target){
-        await this.save(()=>this.manual.captureManual(target));return;
+        await this.save(()=>this.manual.captureManual(target,undefined,continuedFrom));return;
       }
       this.publish({busy:false,pending:true,feedback:ack.status==='server_decision'
         ? manualCaptureOutcome(ack.outcome)

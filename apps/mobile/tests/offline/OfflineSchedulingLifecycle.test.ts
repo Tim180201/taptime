@@ -64,6 +64,42 @@ const ids = {
 } as const;
 
 describe('OfflineSchedulingLifecycle capture integration', () => {
+  it('T-172 wakes on connected hints and ignores a stale startup reading', async () => {
+    const initial = Promise.withResolvers<{isConnected:boolean}>();
+    const coordinator = {observeNetwork:vi.fn(),triggerNetworkHint:vi.fn(),triggerForeground:vi.fn()};
+    const app = new TestAppState();
+    let emit!: (state:{isConnected:boolean;isInternetReachable?:boolean}) => void;
+    const lifecycle = new OfflineSchedulingLifecycle(coordinator,app,{
+      getNetworkStateAsync:()=>initial.promise,
+      addNetworkStateListener(listener) { emit=listener; return {remove(){}}; },
+    },async()=>{});
+    lifecycle.start();
+    emit({isConnected:false});
+    emit({isConnected:true,isInternetReachable:false});
+    expect(coordinator.triggerNetworkHint).not.toHaveBeenCalled();
+    emit({isConnected:true});
+    initial.resolve({isConnected:false});
+    await initial.promise;
+    expect(coordinator.observeNetwork.mock.calls).toEqual([[false],[false],[true]]);
+    expect(coordinator.triggerNetworkHint).toHaveBeenCalledOnce();
+    app.emit('active');
+    expect(coordinator.triggerForeground).toHaveBeenCalledOnce();
+    lifecycle.stop();
+  });
+
+  it('T-172 discards a late network reading after stop', async () => {
+    const initial = Promise.withResolvers<{isConnected:boolean}>();
+    const coordinator = {observeNetwork:vi.fn(),triggerNetworkHint:vi.fn(),triggerForeground:vi.fn()};
+    const lifecycle = new OfflineSchedulingLifecycle(coordinator,new TestAppState(),{
+      getNetworkStateAsync:()=>initial.promise, addNetworkStateListener:()=>({remove(){}}),
+    },async()=>{});
+    lifecycle.start();
+    lifecycle.stop();
+    initial.resolve({isConnected:true});
+    await initial.promise;
+    expect(coordinator.observeNetwork).not.toHaveBeenCalled();
+  });
+
   it('keeps exactly one owner-bound offline-store append through an unchanged foreground retry',
     async () => {
       const harness = await createHarness();

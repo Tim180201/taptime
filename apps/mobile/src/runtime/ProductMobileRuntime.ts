@@ -10,7 +10,7 @@ import * as Network from 'expo-network';
 import { TimeEditingCoordinator } from '../timeEditing/TimeEditingCoordinator';
 import { EmployeesCoordinator } from '../employees/EmployeesCoordinator';
 import { TapTimeEmployeesApiClient } from '../employees/TapTimeEmployeesApiClient';
-import { AppState, Platform } from 'react-native';
+import { AccessibilityInfo, AppState, Platform } from 'react-native';
 import { fetch as expoFetch } from 'expo/fetch';
 import { randomUUID } from 'expo-crypto';
 import Constants from 'expo-constants';
@@ -214,6 +214,7 @@ export function createProductMobileRuntime(): ProductMobileRuntimeCreation {
   const scanFeedback = new ScanFeedbackCoordinator(
     scanOrchestrator,
     new NativeAndroidFeedback(),
+    text => AccessibilityInfo.announceForAccessibility(text),
   );
   return {
     status: 'ready',

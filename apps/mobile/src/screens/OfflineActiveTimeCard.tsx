@@ -9,7 +9,7 @@ export function OfflineActiveTimeCard({capture,value,disabled=false,disabledReas
   if(!record)return null;
   return <>
     <ActiveTimeCard compact={compact} record={record} disabled={disabled||state.busy||state.pending} disabledReason={disabledReason??(state.pending?'Deine letzte Erfassung wartet noch auf Bestätigung.':undefined)} onStop={()=>void capture.stop(record)} onBreak={()=>void capture.pause(record)}/>
+    {state.actionFailed ? <Text accessibilityRole="alert">{state.feedback}</Text> : null}
     <Text>Stand {captureClock(record.calendar?.asOf??value.windowEndedAt)}, offline</Text>
-    {state.feedback?<Text accessibilityLiveRegion="polite">{state.feedback}</Text>:null}
   </>;
 }
