@@ -458,7 +458,7 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
 
   private async enqueueCapture(target: SafeWorkTarget | 'break', before:MobileOwnTimeQueryResponse, followup?:SafeWorkTarget, workMode?: WorkMode):Promise<void> {
     const snapshot=this.session.capture(), generation=this.generation;
-    const result=target==='break' ? await this.offlineCapture!.captureBreak?.() : await this.offlineCapture!.captureManual(target,...(workMode ? [workMode] as const : []));
+    const result=target==='break' ? await this.offlineCapture!.captureBreak?.(...(followup ? [true] as const : [])) : await this.offlineCapture!.captureManual(target,...(workMode ? [workMode] as const : []));
     if (!snapshot || generation!==this.generation || !this.session.isCurrent(snapshot) || this.state.status!=='ready') return;
     if (result?.status==='saved') {
       this.pendingCapture.set(result.workEventId,{before,followup});
@@ -507,9 +507,9 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
     } else this.setState({status:'unavailable',message:'Bestätigte Zeiten konnten nicht neu geladen werden. Bitte erneut laden.'});
   }
 
-  private async enqueueFollowup(target:SafeWorkTarget,before:MobileOwnTimeQueryResponse,generation:number):Promise<void> {
+  private async enqueueFollowup(continuedFrom:string,target:SafeWorkTarget,before:MobileOwnTimeQueryResponse,generation:number):Promise<void> {
     const snapshot=this.session.capture();
-    const result=await this.offlineCapture!.captureManual(target).catch(()=>({status:'unavailable' as const}));
+    const result=await this.offlineCapture!.captureManual(target,undefined,continuedFrom).catch(()=>({status:'unavailable' as const}));
     if(!snapshot || generation!==this.generation || !this.session.isCurrent(snapshot) || this.state.status!=='ready')return;
     if(result.status==='saved') {
       this.pendingCapture.set(result.workEventId,{before});this.pendingManualEventIds.push(result.workEventId);
@@ -531,7 +531,7 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
 
   private armPendingScreen(): void {
     if(this.pendingTimer!==null)clearTimeout(this.pendingTimer);
-    this.pendingTimer=setTimeout(()=>{this.pendingTimer=null;this.releasePendingScreen();},15_000);
+    this.pendingTimer=setTimeout(()=>{this.pendingTimer=null;this.releasePendingScreen();},1_500);
     const generation=this.generation;
     void this.connectivity?.get().then(online=>{if(!online && generation===this.generation)this.releasePendingScreen();}).catch(()=>undefined);
   }
@@ -614,7 +614,7 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
       this.ownTimeCursors.clear();
       this.setState({...current,submitting:true,loadingMore:false});
       if (context?.followup && outcome==='break_stopped') {
-        await this.enqueueFollowup(context.followup,context.before,generation);
+        await this.enqueueFollowup(workEventId,context.followup,context.before,generation);
         continue;
       }
       await this.reloadAfterCapture(outcome,context?.before??current.ownTime,generation);

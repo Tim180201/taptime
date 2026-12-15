@@ -53,7 +53,7 @@ const { mobileTokens } = await import('../../src/design/tokens');
 let root: Root;
 let container: HTMLDivElement;
 const styles = () => [...container.querySelectorAll('[data-style]')].map((node) => JSON.parse(node.getAttribute('data-style')!));
-const draw = async (result: 'confirmed' | 'pending' | null = null, scanning = false) => {
+const draw = async (result: 'confirmed' | null = null, scanning = false) => {
   await act(async () => root.render(createElement(ScanRing, { animate: true, scanning, result })));
 };
 beforeEach(() => {
@@ -101,14 +101,16 @@ describe('T-061 rendered motion and safe area contracts', () => {
     expect(motion.animations).toHaveLength(0);
   });
 
-  it.each(['confirmed', 'pending'] as const)('gives %s a solid readable status surface with no competing animation', async (result) => {
+  it.each([true,false])('gives confirmation a single pulse unless motion is reduced (%s)', async reduced => {
+    motion.initial = Promise.resolve(reduced);
     await draw(); const running = motion.animations.filter(a => a.start.mock.calls.length);
     motion.animations.length = 0;
-    await draw(result, true);
-    expect(motion.animations).toHaveLength(0);
+    await draw('confirmed', true);
+    expect(motion.animations.filter(a => a.start.mock.calls.length).map(a => a.kind)).toEqual(reduced ? [] : ['sequence']);
+    expect(motion.animations.filter(a => a.kind === 'timing').map(a => a.config.toValue)).toEqual(reduced ? [] : [1,0]);
     for (const animation of running) expect(animation.stop).toHaveBeenCalledOnce();
     const ring = styles().find(s => s.width === 236 && s.alignItems === 'center');
-    expect(ring.backgroundColor).toBe(result === 'confirmed' ? mobileTokens.color.accent : mobileTokens.color.notice);
+    expect(ring.backgroundColor).toBe(mobileTokens.color.success);
     expect(container.querySelector('svg')?.getAttribute('color')).toBe(mobileTokens.color.onAccent);
   });
 

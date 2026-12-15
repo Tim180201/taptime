@@ -2,12 +2,13 @@ import { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
 import { LineIcon } from './LineIcon';
 import { useMobileTokens, useThemedStyles } from './useMobileTheme';
+import { mobileTokens as signal } from './tokens';
 import type { MobileTokens } from './tokens';
 import { useReducedMotion } from './useReducedMotion';
 
-export function ScanRing({ animate, scanning, result, size = 300 }: {
-  readonly animate: boolean; readonly scanning: boolean; readonly result: 'confirmed' | 'pending' | null;
-  readonly size?: number;
+export function ScanRing({ animate, scanning, result, pulse, size = 300 }: {
+  readonly animate: boolean; readonly scanning: boolean; readonly result: 'confirmed' | null;
+  readonly size?: number; readonly pulse?: object | null;
 }) {
   const mobileTokens = useMobileTokens();
   const styles = useThemedStyles(createStyles);
@@ -34,6 +35,10 @@ export function ScanRing({ animate, scanning, result, size = 300 }: {
       ]));
       animations.push(ripple(wave1), Animated.sequence([Animated.delay(650), ripple(wave2)]));
     }
+    if (result === 'confirmed') animations.push(Animated.sequence([
+      Animated.timing(breath, { toValue: 1, duration: 160, useNativeDriver: true }),
+      Animated.timing(breath, { toValue: 0, duration: 240, useNativeDriver: true }),
+    ]));
     if (scanning && result === null) animations.push(Animated.sequence([
       Animated.timing(flash, { toValue: 0.2, duration: 180, useNativeDriver: true }),
       Animated.timing(flash, { toValue: 0, duration: 180, useNativeDriver: true }),
@@ -43,9 +48,11 @@ export function ScanRing({ animate, scanning, result, size = 300 }: {
       animations.forEach((animation) => animation.stop());
       for (const value of [breath, wave1, wave2, flash]) value.stopAnimation();
     };
-  }, [breathing, scanning, result, reducedMotion, breath, wave1, wave2, flash]);
-  const color = result === 'pending' ? mobileTokens.color.scanNotice : mobileTokens.color.scanAccent;
-  const scale = breathing && !reducedMotion
+  }, [breathing, scanning, result, pulse, reducedMotion, breath, wave1, wave2, flash]);
+  const color = result === 'confirmed' ? signal.color.success : mobileTokens.color.scanAccent;
+  const scale = result === 'confirmed' && !reducedMotion
+    ? breath.interpolate({inputRange:[0,1],outputRange:[1,1.08]})
+    : breathing && !reducedMotion
     ? breath.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1.10] }) : 1;
   const diameter = Math.floor(size * (236 / 300) / 4) * 4;
   const ringSize = { width: diameter, height: diameter };
@@ -55,14 +62,14 @@ export function ScanRing({ animate, scanning, result, size = 300 }: {
         opacity: wave.interpolate({ inputRange: [0, 0.08, 1], outputRange: [0, 0.4, 0] }),
         transform: [{ scale: wave.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1.25] }) }],
       }]} />) : null}
-    <Animated.View style={[styles.ring, ringSize, { borderColor: result === null ? mobileTokens.color.line : color,
+    <Animated.View style={[styles.ring, ringSize, { borderColor: result === null && !scanning ? mobileTokens.color.line : color,
       backgroundColor: result === null ? mobileTokens.color.scanDisc : color,
       transform: [{ scale }] }]}>
       {breathing && !reducedMotion ? <Animated.View pointerEvents="none" style={[styles.glow, ringSize, {
         opacity: breath.interpolate({ inputRange: [0, 1], outputRange: [0.05, 0.65] }),
       }]} /> : null}
-      <LineIcon size={Math.floor(size * ((result === null ? 92 : 76) / 300) / 4) * 4} name={result === null ? 'capture' : result === 'confirmed' ? 'check' : 'pending'}
-        color={result === null ? color : mobileTokens.color.scanOnResult} />
+      <LineIcon size={Math.floor(size * ((result === null ? 92 : 76) / 300) / 4) * 4} name={result === null ? 'capture' : 'check'}
+        color={result === null ? color : signal.color.scanOnResult} />
       <Animated.View pointerEvents="none" style={[styles.flash, { width: diameter - 4, height: diameter - 4, opacity: flash }]} />
     </Animated.View>
   </View>;

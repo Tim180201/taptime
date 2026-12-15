@@ -24,7 +24,7 @@ fun main() {
   check(LockScreenLogic.response(200, true, true, archivePending = true) == Outcome(Display.SAVING, deleteKey = true))
   check(LockScreenLogic.clockRuns("running", Display.SAVING))
   check(!LockScreenLogic.clockRuns("running", Display.TRANSFERRING))
-  check(LockScreenLogic.message(Display.TRANSFERRING) == "Wird übertragen …")
+  check(LockScreenLogic.message(Display.TRANSFERRING) == "")
   for (action in listOf("pause", "resume", "stop", "retry")) {
     check(!LockScreenLogic.canSend(action, false, true, true))
     check(!LockScreenLogic.canSend(action, true, true, true))
@@ -63,7 +63,7 @@ fun main() {
   check(LockScreenLogic.duration(4980) == "1:23 h")
   check(LockScreenLogic.duration(13320) == "3:42 h")
   check(LockScreenLogic.berlin(0) == "01:00")
-  check(LockScreenLogic.message(Display.SENDING) == "Wird gesendet …")
+  check(LockScreenLogic.message(Display.SENDING) == "")
   check(LockScreenLogic.message(Display.NOT_SENT) == "Nicht gesendet · kein Netz")
   check(LockScreenLogic.message(Display.UNCONFIRMED) == "Noch nicht bestätigt")
   println("lock-screen outcomes and clock verified")

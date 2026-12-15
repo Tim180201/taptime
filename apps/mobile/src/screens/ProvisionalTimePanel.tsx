@@ -19,21 +19,19 @@ export function ProvisionalTimePanel({manual,capture,disabled=false,compact=fals
   const [now,setNow]=useState(Date.now);
   useEffect(()=>{if(!display.activeRecord)return;const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer);},[display.activeRecord]);
   const active=display.activeRecord;
-  // Capture is the next action, not a history view. Even a rejected next capture
-  // ends the previous stop notice; the projection and own-times history stay intact.
-  const lastStopped=!active&&[...display.decisions.values()].at(-1)==='time_entry_stopped'?display.records.at(-1):null;
+  const elapsed = active ? captureDuration(Math.max(0,Math.floor((now-Date.parse(active.breakStartedAt??active.startedAt))/1000)))
+    + (active.breakStartedAt ? ' seit Pausenbeginn' : ' seit Beginn') : undefined;
   return <>
     {display.known&&active?<>
-      <ActiveTimeCard record={active} compact={compact} disabled={disabled||controls.busy}
+      <ActiveTimeCard record={active} compact={compact} elapsed={elapsed} disabled={disabled||controls.busy}
         onStop={()=>void capture.stop(active)} onBreak={()=>void capture.pause(active)}/>
-      <Text>{captureDuration(Math.max(0,Math.floor((now-Date.parse(active.breakStartedAt??active.startedAt))/1000)))} {active.breakStartedAt?'seit Pausenbeginn':'seit Beginn'}</Text>
+      {!compact ? <Text>{elapsed}</Text> : null}
     </>:null}
-    {display.known&&display.pending?<Text accessibilityLiveRegion="polite">offline gespeichert</Text>:null}
+    {history&&display.known&&display.pending?<Text accessibilityLiveRegion="polite">offline gespeichert</Text>:null}
     {display.known&&history?display.records.map(record=><Card key={record.timeRecordId}><Text>Zeit beendet · {record.targetDisplayName}</Text>
       <WorkModeText record={record}/>
       <Text>{captureClock(record.startedAt)} – {captureClock(record.stoppedAt!)}</Text></Card>):null}
-    {display.known&&!history&&lastStopped?<><Text numberOfLines={1}>Zeit beendet · {lastStopped.targetDisplayName} · {captureClock(lastStopped.startedAt)} – {captureClock(lastStopped.stoppedAt!)}</Text><WorkModeText record={lastStopped}/></>:null}
-    {display.notice?<Text accessibilityLiveRegion="polite">{display.notice}</Text>:null}
-    {controls.feedback?<Text accessibilityLiveRegion="polite">{controls.feedback}</Text>:null}
+    {history&&display.notice?<Text accessibilityLiveRegion="polite">{display.notice}</Text>:null}
+    {(history || controls.actionFailed)&&controls.feedback?<Text accessibilityLiveRegion="polite">{controls.feedback}</Text>:null}
   </>;
 }

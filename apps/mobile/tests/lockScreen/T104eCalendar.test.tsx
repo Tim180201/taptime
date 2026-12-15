@@ -117,7 +117,8 @@ it('T104e R2: a confirmed queued capture clears transferring even when its follo
   try {
     await work.refresh();
     render(h(ScanScreen,{actor:'employee',scan,work,signOut:async()=>{},retryRecovery:async()=>{}}));
-    expect(screen.getByText('Wird übertragen … Deine Erfassung ist gespeichert, wird übertragen.')).toBeDefined();
+    expect(work.getState()).toMatchObject({capturePending:true});
+    expect(screen.queryByText(/Wird übertragen/)).toBeNull();
     const before=work.getState();
     test.api.read=vi.fn(async()=>({status:'unavailable' as const}));
     // Queue confirmation notifies the existing acknowledgement subscription (also used for NFC).

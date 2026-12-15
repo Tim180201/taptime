@@ -34,7 +34,6 @@ describe('offline capture shell', () => {
     { status: 'inactive' },
     { status: 'checking' },
     { status: 'ready', outcome: null },
-    { status: 'retry_pending' },
     { status: 'secure_storage_unavailable' },
     { status: 'protected_pending', reason: 'identity_mismatch' },
   ] satisfies ProductScanState[])(

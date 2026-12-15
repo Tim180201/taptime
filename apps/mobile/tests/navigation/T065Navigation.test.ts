@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { TapMomentPresenter } from '../../src/screens/tapMoment';
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -27,7 +28,7 @@ vi.mock('react-native', () => {
       'data-lines': numberOfLines, 'data-shrink': adjustsFontSizeToFit, 'data-horizontal': horizontal,
     }, children);
   };
-  return { View: element, Text: element, Pressable: element, ScrollView: element, TextInput: element,
+  return { Animated: {View:element, Value:class {setValue() {}}}, View: element, Text: element, Pressable: element, ScrollView: element, TextInput: element,
     AccessibilityInfo: { announceForAccessibility: vi.fn(), isReduceMotionEnabled: async () => true, addEventListener: () => ({ remove() {} }) },
     Keyboard: { dismiss: vi.fn() }, StyleSheet: { create: (value: unknown) => value, flatten }, Platform: { OS: 'android' },
     Linking: { getInitialURL: async () => null, addEventListener: () => ({ remove() {} }) },
@@ -113,21 +114,34 @@ describe('T-065 rendered navigation and manual lifecycle', () => {
   it('T-095 endpoint pause offers retry without blaming or quarantining an individual capture',async()=>{
     const h=harness('employee');
     const paused={status:'saved_locally' as const,queueCount:1,transmissionPaused:true,transmissionRetryAvailable:true};
-    h.props.scan.getState=()=>paused;h.props.scan.retry=vi.fn(async()=>{});
+    const presenter = new TapMomentPresenter();
+    presenter.queue(1); presenter.network(true); presenter.availability(true);
+    h.props.scan = {...h.props.scan, presentation:presenter.view};
+    const gate = Promise.withResolvers<void>();
+    h.props.scan.getState=()=>paused;h.props.scan.retry=vi.fn(()=>gate.promise);
     await act(async()=>root.render(createElement(AppNavigator,h.props)));
     expect(container.textContent).toContain('Übertragung angehalten');
     expect(container.textContent).not.toContain('1 Erfassung konnte nicht übertragen werden');
     expect(container.textContent).not.toContain('Sicher lokal gespeichert');
-    await press('Erneut versuchen');expect(h.props.scan.retry).toHaveBeenCalledOnce();
+    expect(container.textContent).not.toContain('Jetzt senden');
+    expect(container.textContent).not.toContain('Erneut versuchen');
     await press('Übertragung: Übertragung angehalten');
-    await press('Erneut versuchen');expect(h.props.scan.retry).toHaveBeenCalledTimes(2);
+    await act(async () => { const send = button('Jetzt senden'); send.click(); send.click(); });
+    expect(h.props.scan.retry).toHaveBeenCalledOnce();
+    expect(container.textContent).not.toContain('Jetzt senden');
+    await act(async () => gate.resolve());
+    expect(button('Jetzt senden')).toBeDefined();
+    await act(async () => presenter.network(false));
+    expect(container.textContent).not.toContain('Jetzt senden');
+    await act(async () => { presenter.network(true); presenter.availability(false); });
+    expect(container.textContent).not.toContain('Jetzt senden');
   });
   it('T-095 D-121 displays the halted transfer with target/time and no progress message',async()=>{
     const h=harness('employee');
     const halted={status:'saved_locally' as const,queueCount:1,transmissionPaused:true,untransferred:[{workEventId:'failed',occurredAt:'2026-10-05T06:12:00Z',displayName:'Kunde X',reason:'lease_binding_conflict'}]};
     h.props.scan.getState=()=>halted;
     await act(async()=>root.render(createElement(AppNavigator,h.props)));
-    expect(container.textContent).toContain('Übertragung angehalten: 1 Erfassung konnte nicht übertragen werden. Bitte wende dich an deine Verwaltung.');
+    expect(container.textContent).toContain('1 Erfassung konnte nicht übertragen werden. Bitte wende dich an deine Verwaltung.');
     expect(container.textContent).toContain('Kunde X · 08:12');
     expect(container.textContent).not.toContain('Sicher lokal gespeichert');
     expect(container.textContent).not.toContain('Wird übertragen');
@@ -166,11 +180,11 @@ describe('T-065 rendered navigation and manual lifecycle', () => {
     h.props.work.getState=()=>pending;
     await act(async()=>root.render(createElement(AppNavigator,h.props)));
     await press('Manuell erfassen');
-    expect(container.textContent).toContain('Wird übertragen …');
+    expect(container.textContent).not.toContain('Wird übertragen …');
     await press(target.displayName);await press('Jetzt erfassen');
     expect(h.props.offlineManual.captureManual).toHaveBeenCalledOnce();
     expect(h.props.work.triggerManual).not.toHaveBeenCalled();
-    expect(container.textContent).toContain('gespeichert, wird übertragen');
+    expect(container.textContent).not.toContain('gespeichert, wird übertragen');
   });
   it('T103 shows only the last confirmed own status offline and discards it after logout', async () => {
     const h = harness('employee');
@@ -211,7 +225,7 @@ describe('T-065 rendered navigation and manual lifecycle', () => {
     if (role === 'offline') {
       expect(h.props.work.triggerManual).not.toHaveBeenCalled();
       expect(h.props.work.triggerBreak).not.toHaveBeenCalled();
-      expect(container.textContent).toContain('gespeichert, wird übertragen');
+      expect(container.textContent).not.toContain('gespeichert, wird übertragen');
     } else {
       expect(h.props.offlineManual.captureManual).not.toHaveBeenCalled();
       expect(h.props.offlineManual.captureBreak).not.toHaveBeenCalled();

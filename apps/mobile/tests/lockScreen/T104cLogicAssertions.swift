@@ -21,10 +21,18 @@ import Foundation
     let paused = LockState.parse(pausedJSON)!
     var stoppedJSON = json; stoppedJSON["status"] = "stopped"; stoppedJSON["stoppedAt"] = state.asOf
     let stopped = LockState.parse(stoppedJSON)!
-    precondition(LockLogic.subtitle(paused, .OFFLINE) == "Pause seit 08:30 · offline gespeichert")
-    precondition(LockLogic.subtitle(state, .OFFLINE) == "Läuft seit 08:00 · offline gespeichert")
+    precondition(LockLogic.subtitle(paused, .OFFLINE) == "Pause seit 08:30")
+    precondition(LockLogic.subtitle(state, .OFFLINE) == "Läuft seit 08:00")
     precondition(LockLogic.showsDuration(state, .OFFLINE) && LockLogic.showsDuration(paused, .OFFLINE))
     precondition(LockLogic.actions(paused, .OFFLINE) == ["resume", "stop"])
+    for display in [LockDisplay.SENDING, .TRANSFERRING, .SAVING] {
+      precondition(LockLogic.subtitle(paused, display) == "Pause seit 08:30")
+      precondition(LockLogic.subtitle(state, display) == "Läuft seit 08:00")
+    }
+    for display in [LockDisplay.TRANSFERRING, .SENDING, .OFFLINE] {
+      precondition(LockLogic.title(stopped, display) == "Testziel")
+      precondition(LockLogic.subtitle(stopped, display) == "Zeit beendet")
+    }
     precondition(LockLogic.subtitle(paused, .STATE) == "Pause seit 08:30")
     precondition(LockLogic.duration(3960) == "1:06 h")
     precondition(LockLogic.title(stopped, .STATE) == "Zeit beendet · 1:06 h")
@@ -41,7 +49,7 @@ import Foundation
     precondition(LockLogic.actions(paused, .TRANSFERRING).isEmpty)
     precondition(["pause", "resume", "stop", "retry"].map(LockLogic.label) == ["Pause starten", "Pause beenden", "Zeit beenden", "Erneut senden"])
     precondition([LockDisplay.TRANSFERRING, .SENDING, .NOT_SENT, .UNCONFIRMED, .OPEN_APP, .UPDATE_APP].map(LockLogic.message) ==
-      ["Wird übertragen …", "Wird gesendet …", "Nicht gesendet · kein Netz", "Noch nicht bestätigt", "Bitte App öffnen", "Bitte App aktualisieren"])
+      ["", "", "Nicht gesendet · kein Netz", "Noch nicht bestätigt", "Bitte App öffnen", "Bitte App aktualisieren"])
     for code in [400, 403, 409, 429] { precondition(LockLogic.outcome(.init(code: code), state: nil).display == .OPEN_APP) }
     precondition(LockLogic.outcome(.init(code: 426), state: nil).display == .UPDATE_APP)
     for code in [200, 302, 500] { precondition(LockLogic.outcome(.init(code: code), state: nil).keepCommand) }
@@ -183,7 +191,7 @@ import Foundation
     _ = await engine.action("pause", nonce:store.stand!.nonce)
     precondition(sends.count == pendingBefore + 1 && store.stand?.pending == nil && store.stand?.display == .SAVING)
     precondition(LockLogic.actions(paused, .SAVING) == ["resume", "stop"] && LockLogic.showsDuration(paused, .SAVING))
-    precondition(LockLogic.subtitle(paused, .SAVING) == "Pause seit 08:30 · wird gesichert")
+    precondition(LockLogic.subtitle(paused, .SAVING) == "Pause seit 08:30")
     active = true
     let pendingRevision = store.stand!.revision
     _ = try engine.project(owner:store.stand!.owner, state:paused, revision:pendingRevision, discard:false)

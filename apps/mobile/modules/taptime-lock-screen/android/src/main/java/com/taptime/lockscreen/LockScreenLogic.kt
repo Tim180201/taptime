@@ -46,16 +46,16 @@ internal object LockScreenLogic {
     timeZone = TimeZone.getTimeZone("Europe/Berlin")
   }.format(Date(at))
   fun notificationText(target: String, status: String?, display: Display, seconds: Long, startedAt: Long?, breakStartedAt: Long?): NotificationText {
-    if (display == Display.OFFLINE) return NotificationText(target,
-      (if(status == "paused") "Pause seit ${berlin(requireNotNull(breakStartedAt))}" else "Läuft seit ${berlin(requireNotNull(startedAt))}") + " · offline gespeichert")
-    if (!settled(display)) return NotificationText(target, message(display))
-    val content = when (status) {
+    if (display == Display.OFFLINE && status != "stopped") return NotificationText(target,
+      (if(status == "paused") "Pause seit ${berlin(requireNotNull(breakStartedAt))}" else "Läuft seit ${berlin(requireNotNull(startedAt))}"))
+    if (message(display).isNotEmpty()) return NotificationText(target, message(display))
+    if (status == "stopped" && !settled(display)) return NotificationText(target, "Zeit beendet")
+    return when (status) {
       "stopped" -> NotificationText("Zeit beendet · ${duration(seconds)}", target)
       "paused" -> NotificationText(target, "Pause seit ${berlin(requireNotNull(breakStartedAt))} · ${duration(seconds)} gearbeitet")
       "running" -> NotificationText(target, "Läuft seit ${berlin(requireNotNull(startedAt))}")
       else -> NotificationText(target, duration(seconds))
     }
-    return if (display == Display.SAVING) content.copy(text = content.text + " · wird gesichert") else content
   }
   fun actionLabel(action: String): String = when (action) {
     "pause" -> "Pause starten"
@@ -65,11 +65,7 @@ internal object LockScreenLogic {
     else -> error("Unknown lock-screen action")
   }
   fun message(display: Display): String = when (display) {
-    Display.STATE -> ""
-    Display.SAVING -> "wird gesichert"
-    Display.OFFLINE -> "offline gespeichert"
-    Display.TRANSFERRING -> "Wird übertragen …"
-    Display.SENDING -> "Wird gesendet …"
+    Display.STATE, Display.SAVING, Display.OFFLINE, Display.TRANSFERRING, Display.SENDING -> ""
     Display.NOT_SENT -> "Nicht gesendet · kein Netz"
     Display.UNCONFIRMED -> "Noch nicht bestätigt"
     Display.OPEN_APP -> "Bitte App öffnen"

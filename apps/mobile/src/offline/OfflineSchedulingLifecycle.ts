@@ -16,7 +16,8 @@ export interface OfflineSchedulingAppStatePort {
 }
 
 export interface OfflineSchedulingNetworkPort {
-  addNetworkStateListener(listener: () => void): RemovableSubscription;
+  getNetworkStateAsync?(): Promise<Network.NetworkState>;
+  addNetworkStateListener(listener: (state: Network.NetworkState) => void): RemovableSubscription;
 }
 
 export class OfflineSchedulingLifecycle {
@@ -26,7 +27,7 @@ export class OfflineSchedulingLifecycle {
   constructor(
     private readonly coordinator: Pick<
       OfflineCaptureCoordinator,
-      'triggerForeground' | 'triggerNetworkHint'
+      'triggerForeground' | 'triggerNetworkHint' | 'observeNetwork'
     >,
     private readonly appState: OfflineSchedulingAppStatePort = AppState,
     private readonly network: OfflineSchedulingNetworkPort = Network,
@@ -38,10 +39,17 @@ export class OfflineSchedulingLifecycle {
     this.appStateSubscription = this.appState.addEventListener('change', (state) => {
       if (state === 'active') this.coordinator.triggerForeground();
     });
-    this.networkSubscription = this.network.addNetworkStateListener(() => {
-      // Connectivity is deliberately only a scheduling hint. The real request still decides.
-      this.coordinator.triggerNetworkHint();
+    const connected = (state: Network.NetworkState) => state.isConnected === true && state.isInternetReachable !== false;
+    let observed = false;
+    const subscription = this.network.addNetworkStateListener(state => {
+      observed = true;
+      this.coordinator.observeNetwork(connected(state));
+      if (connected(state)) this.coordinator.triggerNetworkHint();
     });
+    this.networkSubscription = subscription;
+    void this.network.getNetworkStateAsync?.().then(state => {
+      if (!observed && this.networkSubscription === subscription) this.coordinator.observeNetwork(connected(state));
+    }).catch(() => undefined);
     if (this.appState.currentState === 'active') this.coordinator.triggerForeground();
     void this.registerBackground().catch(() => undefined);
   }

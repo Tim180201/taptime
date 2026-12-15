@@ -112,7 +112,7 @@ export class LockScreenCoordinator implements LockScreenCapability, CaptureBound
       if(this.appState.currentState==='active'&&state)void this.native.ensurePermission();}
   }
   private isScanBusy(){
-    return ['scanning','submitting','saved_locally','synchronizing'].includes(this.scan.getState().status);
+    return ['scanning','saved_locally','synchronizing'].includes(this.scan.getState().status);
   }
   private onScan(){
     const wasBusy=this.scanBusy;
@@ -243,7 +243,7 @@ export class LockScreenCoordinator implements LockScreenCapability, CaptureBound
       &&this.previewRevision!==undefined&&nativeStand?.revision===this.previewRevision&&nativeStand.ownCapturePending;
     if(display?.known&&display.owner&&nativeStand?.owner===display.owner&&!nativeStand.pending
       &&(matchingPreview||!display.pending&&matchingBaseline&&!nativeStand.ownCapturePending)
-      &&!['scanning','submitting'].includes(this.scan.getState().status)&&!this.appCapture&&(!this.native.foregroundOnly||this.appState.currentState==='active')){
+      &&this.scan.getState().status!=='scanning'&&!this.appCapture&&(!this.native.foregroundOnly||this.appState.currentState==='active')){
       if(!this.native.suspend())return this.reject('Der Stand ist gerade nicht verfügbar. Bitte erneut versuchen.');
       this.appCapture=true;return true;
     }

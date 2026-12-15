@@ -4,6 +4,7 @@
 
 ### Geändert
 
+- Die App bestätigt jede Erfassung einmal, auch ohne Netz. Wenn das Netz zurückkehrt, sendet sie wartende Erfassungen sofort. Einzelheiten stehen unter „Übertragung“.
 - Auf Android und iPhone kannst du Karten mit Echtheitsnachweis direkt in der App einrichten und nach dem Entfernen wieder zuordnen. Wenn der Kontakt abbricht, halte dieselbe Karte noch einmal ans Handy.
 - Der Server kann NFC-Karten mit Echtheitsnachweis für ihren Betrieb einrichten und abgebrochene Einrichtungen fortsetzen. Der Betreiber sieht im Betriebszustand, ob die Schlüssel bereitstehen.
 - Der Betreiber sieht, ob der erste Administrator eines Betriebs angemeldet war, und kann bei ausstehender Anmeldung die Einladung erneut senden.

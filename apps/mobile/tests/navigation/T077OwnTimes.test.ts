@@ -131,10 +131,10 @@ describe('T-077 own times through the product navigation', () => {
     await capture('work'); await capture('work');
     await capture('work','Anna-Lena Schmidt'); await capture('work','Anna-Lena Schmidt');
     // Two completed captures belong in the calendar, not on the next-tap screen (T-140c).
-    expect(ended().map(node=>node.textContent)).toEqual([expect.stringContaining('Zeit beendet · Anna-Lena Schmidt')]);
-    expect(ended()[0]?.dataset.lines).toBe('1');
+    // The confirmation belongs to the event, never to a later replay of the projection.
+    expect(ended()).toHaveLength(0);
     await press('Manuell erfassen');
-    expect(ended()).toHaveLength(1);
+    expect(ended()).toHaveLength(0);
     await press('Erfassen');
     await capture('work');
     expect(ended()).toHaveLength(0); expect(button('Zeit beenden')).toBeDefined();
@@ -143,7 +143,7 @@ describe('T-077 own times through the product navigation', () => {
     expect(ended()).toHaveLength(0); expect(button('Pause beenden')).toBeDefined();
     expect(container.textContent).toContain('seit Pausenbeginn');
     await capture('break'); await capture('work');
-    expect(ended()).toHaveLength(1);
+    expect(ended()).toHaveLength(0);
     await capture('break'); // Rejected capture still ends the previous stop's transient notice.
     expect(ended()).toHaveLength(0);
     await press('Meine Zeiten');
@@ -178,7 +178,7 @@ describe('T-077 own times through the product navigation', () => {
     expect(saved).toEqual([target]);
     await press('Erfassen');
     expect(button('Zeit beenden'), 'saved offline start must be visible as a running time').toBeDefined();
-    expect(container.textContent).toContain('offline gespeichert');
+    expect(container.textContent).not.toContain('offline gespeichert');
     await press('Meine Zeiten');
     expect(button('Zeit beenden')).toBeDefined();
     expect(container.textContent).toContain('offline gespeichert');

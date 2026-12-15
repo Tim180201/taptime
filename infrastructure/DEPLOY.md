@@ -1205,3 +1205,16 @@ Mit dem App-Build zu T-158 zusätzlich auf beiden Geräten prüfen:
 3. Meldet der Server beim Löschen `reason_required`, muss im Dialog „Bitte wähle einen Grund aus.“ erscheinen.
 4. Unter „Übertragung“ bei mehr als 50 offenen Wiederaufnahme-Fällen prüfen, für wie viele offene Fälle der Server keine Details liefert. Bei einem Fall erscheint der Hinweis in der Einzahl, bei mehreren mit ihrer Anzahl in der Mehrzahl.
 5. Im App-Kopf ein quadratisches und ein breites Markenlogo prüfen. Das quadratische steht linksbündig, das breite passt vollständig in den Kopf.
+
+## Geräteprüfung zur Erfassung (T-172, gemeinsamer Test-Build nach T-073d)
+
+Der PO prüft auf Android und iPhone je einmal online und im Flugmodus. Zeit starten, Pause starten und beenden,
+dann die Zeit beenden. Dazu Karten, Knöpfe der laufenden Zeit und „Manuell erfassen“ verwenden.
+
+- Pro Schritt genau eine Bestätigung mit Vibration und neuem Zustand. Ring und Text bleiben an ihrem Platz.
+  Mit reduzierter Bewegung bleibt der Haken ruhig. VoiceOver und TalkBack sagen das Ergebnis einmal an.
+  Auf dem Sperrbildschirm bleibt der Zustand sichtbar.
+- Bei normaler Erfassung bleibt die Anzeige oben rechts während der ersten zehn Sekunden ohne Gelb.
+  Im Flugmodus nach zehn Sekunden „Übertragung“ öffnen. Die Erfassungen warten, „Jetzt senden“ fehlt.
+- Flugmodus ausschalten. Nach wenigen Sekunden sind die Erfassungen angenommen und die Anzeige oben rechts
+  ist wieder grün. Es folgt keine zweite Bestätigung. Zeiten und Pause unter „Meine Zeiten“ prüfen.
