@@ -81,6 +81,13 @@ export type OfflineReconciliationTransportResult =
   | { readonly status: 'update_required' }
   | { readonly status: 'unavailable'; readonly retryAfterSeconds?: number };
 
+type Unavailable = {readonly status:'unavailable'; readonly retryAfterSeconds?: number};
+
+function unavailable(response: AuthenticatedHttpResult): Unavailable {
+  return 'retryAfterSeconds' in response && response.retryAfterSeconds !== undefined
+    ? {status:'unavailable',retryAfterSeconds:response.retryAfterSeconds} : {status:'unavailable'};
+}
+
 type RecoveryDiscovery = RestoreRecoveryStateV1 | {readonly status: 'unavailable' | 'update_required'; readonly retryAfterSeconds?: number};
 export type EvidenceResponse = OfflineLifecycleTransportResult | RestoreEvidenceReceiptV1
   | {readonly status:'recovery_rejected'; readonly reason:'capture_after_activation' | 'operation_unavailable'};
@@ -88,7 +95,7 @@ export type EvidenceResponse = OfflineLifecycleTransportResult | RestoreEvidence
 export interface OfflineLifecycleApiPort {
   discoverRecovery?(): Promise<RecoveryDiscovery>;
   offerEvidence?(command: RestoreCommand): Promise<EvidenceResponse>;
-  readonly skip?: (command: OfflineSequenceSkipCommand) => Promise<OfflineSequenceSkipResult | { readonly status: 'unavailable' }>;
+  readonly skip?: (command: OfflineSequenceSkipCommand) => Promise<OfflineSequenceSkipResult | Unavailable>;
 
   ingest(
     command: StoredOfflineCommand,
@@ -96,7 +103,7 @@ export interface OfflineLifecycleApiPort {
   reconcile(workEventIds: readonly string[]): Promise<OfflineReconciliationTransportResult>;
   readReviewState(
     request: MobileReviewStateRequest,
-  ): Promise<MobileReviewState | { readonly status: 'unavailable' }>;
+  ): Promise<MobileReviewState | Unavailable>;
 }
 
 export class OfflineLifecycleClient implements OfflineLifecycleApiPort {
@@ -132,6 +139,7 @@ export class OfflineLifecycleClient implements OfflineLifecycleApiPort {
     const response = await this.post(new URL(`/v${command.contractVersion}/restore-recovery/evidence`, this.eventV4Endpoint), JSON.stringify(command));
     if (response.status !== 'response') return transportFailure(response);
     if (response.statusCode === 426) return {status:'update_required'};
+    if (response.statusCode === 429 || response.statusCode >= 500) return unavailable(response);
     const body = isJsonContentType(response.contentType) && parseJsonObject(response.body);
     if (!body) return {status:'unavailable'};
     if (response.statusCode === 409 && hasExactKeys(body, ['status', 'reason'])
@@ -160,9 +168,9 @@ export class OfflineLifecycleClient implements OfflineLifecycleApiPort {
       reason:body.reason, archiveStatus:body.archiveStatus, idempotentRetry:body.idempotentRetry};
   }
 
-  async skip(command: OfflineSequenceSkipCommand): Promise<OfflineSequenceSkipResult | {readonly status:'unavailable'}> {
+  async skip(command: OfflineSequenceSkipCommand): Promise<OfflineSequenceSkipResult | Unavailable> {
     const response=await this.post(new URL('/v1/lifecycle-events/offline/skip',this.eventV4Endpoint),JSON.stringify(command));
-    if(response.status!=='response' || response.statusCode!==200 || !isJsonContentType(response.contentType)) return {status:'unavailable'};
+    if(response.status!=='response' || response.statusCode!==200 || !isJsonContentType(response.contentType)) return unavailable(response);
     const body=parseJsonObject(response.body);
     if(!body || !hasExactKeys(body,['status','workEventId','receiptId','deviceSequence','evidenceSha256','idempotentRetry'])
       || body.status!=='reported' || body.workEventId!==command.workEventId || body.receiptId!==command.receiptId
@@ -254,7 +262,7 @@ export class OfflineLifecycleClient implements OfflineLifecycleApiPort {
 
   async readReviewState(
     request: MobileReviewStateRequest,
-  ): Promise<MobileReviewState | { readonly status: 'unavailable' }> {
+  ): Promise<MobileReviewState | Unavailable> {
     const validation = validateMobileReviewStateRequest(request);
     if (validation.status === 'invalid_request') return { status: 'unavailable' };
     const response = await this.post(
@@ -265,7 +273,7 @@ export class OfflineLifecycleClient implements OfflineLifecycleApiPort {
       response.status !== 'response'
       || response.statusCode !== 200
       || !isJsonContentType(response.contentType)
-    ) return { status: 'unavailable' };
+    ) return unavailable(response);
     const body = parseJsonObject(response.body);
     if (
       body === null

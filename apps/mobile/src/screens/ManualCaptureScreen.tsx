@@ -109,7 +109,7 @@ export function ManualCaptureScreen({ work }: { readonly work: MobileWorkCapabil
         </>:null}
         </RequiredField>
       </>}
-      {state.outcome === 'rejected' ? <Text accessibilityRole="alert">Die Erfassung war nicht möglich. Prüfe deine Sitzung.</Text>
+      {state.outcome === 'rejected' ? <Text accessibilityRole="alert">Die Erfassung war nicht möglich. Prüfe „Übertragung“.</Text>
         : state.feedback && !state.outcome ? <Text style={styles.outcome}>{state.feedback}</Text> : null}
       <RecentTime ownTime={state.ownTime} />
     </ScrollView>

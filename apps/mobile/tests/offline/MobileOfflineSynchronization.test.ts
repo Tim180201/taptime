@@ -86,12 +86,15 @@ describe('Mobile complete offline clients', () => {
       h.skip.mockImplementationOnce(async command=>failure==='unavailable' ? {status:'unavailable'} :
         {status:'reported',workEventId:command.workEventId,receiptId:command.receiptId,deviceSequence:command.deviceSequence,
           evidenceSha256:'f'.repeat(64),idempotentRetry:false});
+      expect(await h.scheduler.trigger('event_append')).toMatchObject({status:'retry_wait'});
+      h.setNow(21_000);
       expect(await h.scheduler.trigger('event_append')).toMatchObject({status:'transmission_paused',reason:'quarantine'});
       expect(await h.connection.getAllAsync('SELECT * FROM offline_quarantine_reports')).toEqual([]);
       expect(await h.connection.getFirstAsync('SELECT evidence_json FROM offline_protected_quarantine')).toEqual({evidence_json:original!.command_json});
       expect(h.records.size).toBe(0);
       expect(await h.database.readOwnerReleaseBlock()).toBe('quarantine');
-      await h.scheduler.trigger('manual');
+      expect(await h.scheduler.trigger('manual')).toMatchObject({status:'retry_wait'});
+      h.setNow(22_000); h.timer.fireDue(); await h.scheduler.whenIdle();
       expect(h.records.has(eventId(2))).toBe(true);
     } finally {await h.close();}
   });
@@ -102,6 +105,7 @@ describe('Mobile complete offline clients', () => {
       const original=await h.connection.getFirstAsync<{command_json:string}>('SELECT command_json FROM offline_event_queue WHERE device_sequence=1');
       h.ingest.mockResolvedValueOnce({status:'conflict',reason:'event_content_conflict'});
       await h.scheduler.trigger('event_append');
+      h.setNow(21_000); await h.scheduler.trigger('event_append');
       expect(h.skip).toHaveBeenCalledOnce();
       expect(h.records.has(eventId(2))).toBe(true);
       expect(await h.connection.getFirstAsync('SELECT evidence_json FROM offline_protected_quarantine')).toEqual({evidence_json:original!.command_json});
@@ -207,6 +211,8 @@ describe('Mobile complete offline clients', () => {
       expect(h.ingest.mock.calls.map(([command]) => command.deviceSequence)).toEqual([1, 2]);
       expect(await h.connection.getFirstAsync('SELECT evidence_json, reason FROM offline_protected_quarantine')).toEqual({ evidence_json: original!.command_json, reason: 'event_content_conflict' });
       expect(h.scheduler.getState()).toMatchObject({status:'transmission_paused'});
+      expect(h.scheduler.canSendNow()).toBe(false);
+      h.setNow(21_000); // The gap deadline expired; the non-retryable stop alone still hides the button.
       expect(h.scheduler.canSendNow()).toBe(false);
       const remaining=await h.connection.getFirstAsync('SELECT command_json, device_sequence FROM offline_event_queue');
       await h.scheduler.trigger('manual');await h.scheduler.trigger('foreground');await h.scheduler.trigger('runtime_start');await h.scheduler.trigger('network_hint');await h.poll();
@@ -1490,13 +1496,14 @@ async function archiveHarness(filename?: string, status: 'synchronized' | 'revie
     return {status:'reported' as const, ...command, idempotentRetry:false};
   });
   const timer = new ControlledSchedulerTimer(() => now);
+  const readReviewState = vi.fn<OfflineLifecycleApiPort['readReviewState']>(async () => ({status:'unavailable'}));
   const scheduler = new OfflineSyncScheduler(database, { ingest, reconcile, ...recovery,
     ...(reportSkips ? {skip} : {}),
-    async readReviewState() { return { status: 'unavailable' }; } },
+    readReviewState },
     { async ingest() { return { status: 'unavailable' }; } }, { async rejectOfflineCapture() {} },
     () => now, () => 0.5, timer);
   scheduler.start();
-  return { database, scheduler, connection, records, reconcile, ingest, skip, timer,
+  return { database, scheduler, connection, records, reconcile, ingest, skip, timer, readReviewState,
     setNow(value:number) {now=value;},
     async append(sequence: number) {
       expect(await database.appendEvent(eventDraft(sequence))).toMatchObject({ status: 'ready' });
@@ -1804,6 +1811,7 @@ it('T055d keeps a reported skip byte-for-byte and continues with later evidence 
     await h.append(2);
     h.ingest.mockResolvedValueOnce(evidenceConflict);
     await h.scheduler.trigger('event_append');
+    h.setNow(21_000); await h.scheduler.trigger('event_append');
     const quarantine = () => h.connection.getAllAsync('SELECT * FROM offline_protected_quarantine');
     const reports = () => h.connection.getAllAsync('SELECT * FROM offline_quarantine_reports');
     const original = await quarantine(), report = await reports();
@@ -1838,6 +1846,7 @@ it('T055d sends a pending original through normal ingestion and quarantine after
       .toEqual({evidence_json: original!.command_json});
     expect(await h.database.readQuarantineReport()).toMatchObject({workEventId: eventId(1)});
     await h.append(2);
+    await h.scheduler.trigger('event_append'); h.setNow(21_000);
     expect(await h.scheduler.trigger('event_append')).toMatchObject({status: 'server_decision', workEventId: eventId(2)});
     expect(h.skip).toHaveBeenCalledOnce();
   } finally { await h.close(); }
@@ -1913,6 +1922,7 @@ it('T055d returns quarantined evidence with only an event receipt to the skip re
     await h.scheduler.reconcileArchives(true);
     expect(await h.database.readQuarantineReport()).toEqual(report);
     await h.append(2);
+    await h.scheduler.trigger('event_append'); h.setNow(21_000);
     expect(await h.scheduler.trigger('event_append')).toMatchObject({status: 'server_decision', workEventId: eventId(2)});
     expect(h.skip).toHaveBeenCalledExactlyOnceWith(report);
   } finally { await h.close(); }
@@ -2047,6 +2057,73 @@ describe('T-172 reconnect and server deadlines', () => {
       await h.scheduler.whenIdle();
       expect(reset).toHaveBeenCalledTimes(2);
       expect(h.reconcile).toHaveBeenCalledTimes(2);
+    } finally { await h.close(); }
+  });
+
+  it.each(['skip','review'] as const)('T-172 respects HTTP 429 on %s through the authenticated client',async phase => {
+    const h = await archiveHarness(undefined,phase === 'review' ? 'review_pending' : 'synchronized',true);
+    try {
+      const fetch = vi.fn(async () => new Response(null,{status:429,headers:{'Retry-After':'90'}}));
+      const client = new OfflineLifecycleClient(new URL('https://api.example/'),new AuthenticatedHttpRequestExecutor(
+        {executeAuthenticatedRequest:async attempt=>attempt(()=>'synthetic')},fetch));
+      await h.append(1);
+      if (phase === 'skip') {
+        await h.append(2);
+        h.ingest.mockResolvedValueOnce({status:'conflict',reason:'event_content_conflict'})
+          .mockResolvedValueOnce({status:'pending',reason:'sequence_gap'});
+        h.skip.mockImplementationOnce(command=>client.skip(command));
+      } else {
+        h.readReviewState.mockImplementationOnce(request=>client.readReviewState(request));
+        await h.scheduler.trigger('event_append');
+      }
+      await h.scheduler.trigger('manual');
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(h.scheduler.canSendNow()).toBe(false);
+      h.reconcile.mockClear();
+      h.setNow(109_999);
+      await h.scheduler.trigger('manual'); await h.scheduler.trigger('foreground');
+      await h.scheduler.reconcileArchives(true);
+      expect(h.reconcile).not.toHaveBeenCalled();
+      expect(h.readReviewState).toHaveBeenCalledTimes(phase === 'review' ? 1 : 0);
+      h.setNow(110_000);
+      await h.scheduler.trigger('manual');
+      if (phase === 'skip') expect(h.records.has(eventId(2))).toBe(true);
+      else expect(h.readReviewState).toHaveBeenCalledTimes(2);
+    } finally { await h.close(); }
+  });
+
+  it('T-172 does not report a predecessor after stop while its evidence is being read', async () => {
+    const h = await archiveHarness(undefined,'synchronized',true);
+    try {
+      await h.append(1); await h.append(2);
+      h.ingest.mockResolvedValueOnce({status:'conflict',reason:'event_content_conflict'})
+        .mockResolvedValueOnce({status:'pending',reason:'sequence_gap'});
+      const read = h.database.readQuarantineReport.bind(h.database);
+      vi.spyOn(h.database,'readQuarantineReport').mockImplementationOnce(async () => {
+        const report = await read();
+        h.scheduler.stop();
+        return report;
+      });
+      await h.scheduler.trigger('event_append');
+      expect(h.skip).not.toHaveBeenCalled();
+      expect(await h.database.queueCount()).toBe(1);
+    } finally { await h.close(); }
+  });
+
+  it('T-172 waits before the quarantine report and resumes the exact successor after sequence_gap', async () => {
+    const h = await archiveHarness(undefined,'synchronized',true);
+    try {
+      await h.append(1); await h.append(2);
+      h.ingest.mockResolvedValueOnce({status:'conflict',reason:'event_content_conflict'});
+      await h.scheduler.trigger('event_append');
+      h.setNow(20_999);
+      await h.scheduler.trigger('manual');
+      expect(h.skip).not.toHaveBeenCalled();
+      expect(h.ingest).toHaveBeenCalledTimes(2);
+      h.setNow(21_000); h.timer.fireDue(); await h.scheduler.whenIdle();
+      expect(h.skip).toHaveBeenCalledOnce();
+      expect(h.records.has(eventId(2))).toBe(true);
+      expect(await h.database.queueCount()).toBe(0);
     } finally { await h.close(); }
   });
 

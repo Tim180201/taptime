@@ -129,6 +129,14 @@ describe('T-172 one decision, one confirmation', () => {
     expect(state().moment?.title).toBe('Zeit beendet');
   });
 
+  it('does not cover a new scan with an earlier success',() => {
+    const {presenter,state} = harness();
+    saved(presenter,'one',EMPTY_OWN_TIME_DISPLAY,'',true);
+    expect(state().moment?.title).toBe('Erfasst');
+    presenter.beginScan();
+    expect(state().moment).toBeNull();
+  });
+
   it('keeps new events independent and clears all timers and pending text on account change', () => {
     const {presenter,state,perform} = harness();
     saved(presenter,'one',EMPTY_OWN_TIME_DISPLAY,'',false);

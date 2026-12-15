@@ -133,6 +133,9 @@ export function presentScanState(state: ProductScanState, platform = 'android'):
     message: 'Neue Scans sind gesperrt, bis der Speicher wieder lesbar ist. Deine Erfassungen bleiben erhalten.',
     tone: 'warning',
   };
+  if ((state.status === 'ready' || state.status === 'offline_ready') && state.outcome && localOutcomes.has(state.outcome.status)) {
+    return presentOutcome(state.outcome.status);
+  }
   if(state.transmissionPaused) {
     if (state.transmissionRetryAvailable) return {
       title:'Übertragung angehalten',

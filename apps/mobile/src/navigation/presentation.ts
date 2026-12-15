@@ -23,8 +23,10 @@ export function syncIndicator(state: ProductScanState, lastCount: number | null 
   if (state.updateRequired) return {kind:'protected',count:null,label:'Übertragung: Bitte App aktualisieren'};
   if (state.untransferred?.length) {
     const unresolved=state.untransferred.filter(entry=>!entry.reported).length;
-    return unresolved ? {kind:'protected',count:unresolved,label:`Übertragung: ${unresolved} Erfassung nicht übertragen`}
-      : {kind:'review',count:state.untransferred.length,label:`Übertragung: ${state.untransferred.length} Erfassung · Wird von der Verwaltung geprüft`};
+    const count = state.untransferred.length;
+    return unresolved ? {kind:'protected',count:unresolved,
+      label:`Übertragung: ${unresolved} ${unresolved === 1 ? 'Erfassung' : 'Erfassungen'} nicht übertragen`}
+      : {kind:'review',count,label:`Übertragung: ${count} ${count === 1 ? 'Erfassung · Wird' : 'Erfassungen · Werden'} von der Verwaltung geprüft`};
   }
   if (state.status === 'protected_pending' || state.status === 'secure_storage_unavailable') {
     return { kind: 'protected', count: null, label: 'Übertragung: Vorgänge geschützt' };

@@ -1339,6 +1339,39 @@ describe('OfflineCaptureCoordinator', () => {
     expect(harness.feedback.perform).toHaveBeenCalledTimes(1);
   });
 
+  it('T-172 shows and announces a failed append even with a pre-existing review', async () => {
+    const h = await feedbackProductionHarness('full',7);
+    expect(h.coordinator.getState().status).toBe('server_review_pending');
+    await h.coordinator.scan();
+    expect(h.coordinator.getState()).toMatchObject({status:'ready',outcome:{status:'queue_full'}});
+    expect(h.coordinator.presentation.getState()).toMatchObject({review:true,waiting:0,moment:null});
+    expect(h.feedback.perform).toHaveBeenCalledExactlyOnceWith('failed');
+    expect(h.announce).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Lokaler Speicher ist voll'));
+  });
+
+  it('T-172 accepts successive scans during Retry-After without any early request',async () => {
+    const reviews = vi.fn(async () => ({status:'unavailable' as const}));
+    const h = await accountHarness(false,false,undefined,undefined,reviews);
+    reviews.mockClear();
+    try {
+      h.mode = 'server_delay';
+      for (let count = 1; count <= 3; count++) {
+        await h.coordinator.scan();
+        await h.scheduler().whenIdle();
+        expect(await h.database().queueCount()).toBe(count);
+        expect(h.coordinator.getState()).toMatchObject({status:'saved_locally',queueCount:count});
+        expect(h.sent).toHaveLength(1);
+        h.tick(); h.elapseMonotonic(10_000);
+      }
+      expect(reviews).not.toHaveBeenCalled();
+      h.mode = 'archived';
+      h.tick(60_000); h.elapseMonotonic(60_000);
+      await h.coordinator.retry();
+      expect(h.sent.map(event=>event.deviceSequence)).toEqual([1,1,2,3]);
+      expect(await h.database().queueCount()).toBe(0);
+    } finally { await h.close(); }
+  });
+
   it('emits failure for the real queue-full state sequence without storing the scan', async () => {
     const harness = await feedbackProductionHarness('full');
 
@@ -2153,9 +2186,10 @@ function protectedOriginCoordinator(
   );
 }
 
-async function feedbackProductionHarness(appendStatus: 'ready' | 'full' = 'ready') {
+async function feedbackProductionHarness(appendStatus: 'ready' | 'full' = 'ready', review: number | null = null) {
   let queueCount = 0;
   const database = databaseFake({
+    readReviewPendingSequence: vi.fn(async () => review),
     initialize: vi.fn(async () => ({ status: 'ready' })),
     hasProtectedLegacy: vi.fn(async () => false),
     bindOwner: vi.fn(async () => ({ status: 'ready' })),
@@ -2216,14 +2250,15 @@ async function feedbackProductionHarness(appendStatus: 'ready' | 'full' = 'ready
   );
   const states: ProductScanState['status'][] = [];
   const feedback = { perform: vi.fn(async () => undefined) };
-  const scanFeedback = new ScanFeedbackCoordinator(coordinator, feedback);
+  const announce = vi.fn();
+  const scanFeedback = new ScanFeedbackCoordinator(coordinator, feedback, announce);
   await coordinator.start();
   coordinator.subscribe(() => states.push(coordinator.getState().status));
   scanFeedback.start();
   return {
     coordinator,
     scheduler,
-    feedback,
+    feedback, announce,
     states,
     setQueueCount(value: number) { queueCount = value; },
   };
@@ -2491,6 +2526,7 @@ async function accountHarness(newBusiness=false,withBreak=false,decide?:(command
         }).ingest(command);
       }
       if (h.mode === 'authority_rejected') return { status: 'authority_rejected' as const };
+      if (h.mode === 'server_delay') return { status:'unavailable' as const, retryAfterSeconds:90 };
       if (h.mode === 'unconfirmed') return { status: 'unavailable' as const };
       if (h.mode === 'endpoint_unavailable') return {status:'system_failure' as const,reason:'http_404'};
       if (h.mode === 'conflict') return command.deviceSequence===1

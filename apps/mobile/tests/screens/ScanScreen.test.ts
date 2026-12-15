@@ -91,6 +91,12 @@ describe('ScanScreen presentation', () => {
     expect(transferTitle(scan,status)).toBe(heading);
   });
 
+  it('T-172 shows the new local failure while transfer remains paused', () => {
+    const scan = {status:'ready',outcome:{status:'queue_full'},transmissionPaused:true} as const;
+    expect(presentScanState(scan)).toMatchObject({title:'Lokaler Speicher ist voll',tone:'error'});
+    expect(syncIndicator(scan).label).toBe('Übertragung: Übertragung angehalten');
+  });
+
   it('T-172 neutral duplicate message and platform-specific idle prompt', () => {
     expect(presentScanState({status:'ready',outcome:{status:'duplicate_scan_ignored'}}).message)
       .toBe('Es hat sich nichts geändert.');

@@ -44,6 +44,8 @@ export function SynchronizationScreen({ scan, indicator, signOut, lockScreen }: 
   const reported=state.untransferred?.filter(entry=>entry.reported) ?? [];
   const pendingCount = snapshot?.waiting ?? ('queueCount' in state ? state.queueCount
     : state.status==='ready' && state.outcome===null ? 0 : null);
+  const blocked = state.updateRequired || state.transmissionPaused || state.status === 'protected_pending'
+    || state.status === 'secure_storage_unavailable';
   return <Screen title="Übertragung"><ScrollView contentContainerStyle={{ gap: 16, paddingBottom: 24 }}>
     <Text style={{ color: mobileTokens.color.textMuted, fontSize: 13 }}>
       Jeder Tap bleibt auf deinem Handy, bis seine externe Sicherung nachgewiesen ist.
@@ -65,10 +67,11 @@ export function SynchronizationScreen({ scan, indicator, signOut, lockScreen }: 
     <Card><Text style={{ fontWeight: '800' }}>Wartet auf den Server</Text>
       <Text>{pendingCount === null ? 'Der aktuelle Stand ist noch nicht bekannt.'
         : pendingCount === 0 ? 'Keine offenen Übertragungen'
+        : blocked ? `${pendingCount} ${pendingCount === 1 ? 'Erfassung wartet' : 'Erfassungen warten'}. Die Belege bleiben auf dem Handy.`
         : pendingCount === 1 ? '1 Erfassung wartet. Sie bleibt sicher auf dem Handy und wird automatisch gesendet.'
         : `${pendingCount} Erfassungen warten. Sie bleiben sicher auf dem Handy und werden automatisch gesendet.`}</Text>
       {!sending && canSendNow(state, snapshot) ? <ActionButton title="Jetzt senden" onPress={send}/>
-        : snapshot?.online === false && !!pendingCount && !state.updateRequired && !state.transmissionPaused
+        : snapshot?.online === false && !!pendingCount && !blocked
           ? <Text>Wird automatisch gesendet, sobald wieder Netz da ist.</Text> : null}
     </Card>
     <Text style={{ color: mobileTokens.color.textMuted, fontSize: 13 }}>

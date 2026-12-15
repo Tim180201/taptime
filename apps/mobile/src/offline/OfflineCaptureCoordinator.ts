@@ -763,7 +763,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
 
   private readonly onSyncCompleted = (completion: SyncCompletion): void => {
     void this.observeArchives();
-    if (completion === 'archive' && this.serverReviews?.totalCount === 0) return;
+    if (this.scheduler?.waitingForServer?.() || completion === 'archive' && this.serverReviews?.totalCount === 0) return;
     void this.refreshServerReviews();
   };
 
@@ -1251,7 +1251,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       && (restorationSnapshot === null || expectedOfflineContext === null)
     ) return;
     this.visibleTerminalOutcome = null;
-    this.presenter.finish();
+    this.presenter.beginScan();
     this.setState({ status: 'scanning' });
     let capture: NfcScanCaptureResult;
     try {
@@ -1391,7 +1391,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     this.presenter.appended(workEventId, item.subjectType === 'break' ? '' : item.displayName);
     const queueCount = await database.queueCount();
     if (!this.isCurrent(generation)) return;
-    this.setState(mode === 'offline'
+    this.setState(mode === 'offline' || this.scheduler?.waitingForServer?.()
       ? { status: 'saved_locally', queueCount }
       : { status: 'synchronizing', queueCount });
     await this.refreshOwnTimeDisplay();
@@ -1660,7 +1660,8 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     this.presenter.queue(queueCount);
     this.presenter.review(reviewPendingSequence !== null);
     void this.observeArchives();
-    if (reviewPendingSequence !== null) {
+    // A previous review stays visible in the header without masking this scan's own failure.
+    if (reviewPendingSequence !== null && outcome === null) {
       this.setState({ status: 'server_review_pending', queueCount });
       return;
     }

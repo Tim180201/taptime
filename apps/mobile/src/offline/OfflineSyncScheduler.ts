@@ -91,6 +91,9 @@ export class OfflineSyncScheduler {
   private archiveGeneration = 0;
   private lastAutomaticReset = -Infinity;
   private serverRetryAt = 0;
+  // A sequence gap can itself carry Retry-After. Remember which successor proved the gap,
+  // then re-read the report from storage after the deadline and a fresh reconciliation.
+  private deferredGapFor: string | null = null;
   private wakeAfterFlight = false;
   private readonly activityListeners = new Set<() => void>();
   private retryClock: number | null = null;
@@ -130,6 +133,8 @@ export class OfflineSyncScheduler {
   private activityChanged(): void {
     for (const listener of this.activityListeners) listener();
   }
+
+  waitingForServer(): boolean { return this.now() < this.serverRetryAt; }
 
   canSendNow(): boolean {
     return !this.stopped && !this.updateRequired && !this.isBusy()
@@ -217,6 +222,7 @@ export class OfflineSyncScheduler {
 
   stop(): void {
     this.stopped = true;
+    this.deferredGapFor = null;
     this.wakeAfterFlight = false;
     this.activityChanged();
     this.transmissionGeneration += 1;
@@ -310,7 +316,7 @@ export class OfflineSyncScheduler {
         }
         if (seen.size < rows.length && this.offlineLifecycle.discoverRecovery) {
           await this.trigger('restore_check');
-          if (!current() || this.discoverBeforeSending || this.now() < this.serverRetryAt) return;
+          if (!current() || this.discoverBeforeSending) return;
         }
         for (const record of result.records) {
           if (!current()) return;
@@ -421,6 +427,7 @@ export class OfflineSyncScheduler {
           if (this.discoverBeforeSending) {
             const owner = await this.database.readOwner();
             if (!owner || !current()) return this.state;
+            if (this.waitingForServer()) return this.waitForRecovery(generation,queueCount);
             const state = await this.offlineLifecycle.discoverRecovery();
             if (!current()) return this.state;
             if ('status' in state) {
@@ -692,6 +699,12 @@ export class OfflineSyncScheduler {
     }
 
     if (this.now() < this.serverRetryAt) return defer();
+    if (this.deferredGapFor === identity.workEventId) {
+      this.deferredGapFor = null;
+      const outcome = await this.reportGap(head,queueCount,generation);
+      if (outcome) return outcome;
+      if (this.waitingForServer()) return defer();
+    }
     let result: OfflineLifecycleTransportResult;
     try {
       result = await this.offlineLifecycle.ingest(head.command);
@@ -760,30 +773,9 @@ export class OfflineSyncScheduler {
       return this.pauseTransmission(identity, 'system_failure', queueCount, generation);
     }
     if (result.status === 'pending' && result.reason === 'sequence_gap') {
-      try {
-        const issues = await this.database.readUntransferredCaptures();
-        if (!this.isTransmissionCurrent(generation)) {
-          await this.releaseOffline(identity);
-          return {status:'stop',state:this.state};
-        }
-        if (issues.some(issue=>!issue.reported)) {
-          const report=await this.database.readQuarantineReport();
-          if(report && report.deviceSequence<head.command.deviceSequence && this.offlineLifecycle.skip) {
-            let reported;
-            try {reported=await this.offlineLifecycle.skip(report);} catch {reported={status:'unavailable'} as const;}
-            if(!this.isTransmissionCurrent(generation)) {await this.releaseOffline(identity);return {status:'stop',state:this.state};}
-            if(reported.status==='reported' && sameDurableIdentity(report,reported) && reported.evidenceSha256===report.evidenceSha256) {
-              await this.database.confirmQuarantineReport(report);
-              await this.database.releaseHead(identity);
-              this.publish(generation,{status:'quarantined',queueCount,workEventId:report.workEventId});
-              return {status:'continue',durable:null};
-            }
-          }
-          return this.pauseTransmission(identity, 'quarantine', queueCount, generation);
-        }
-      } catch {
-        return {status:'stop',state:this.publish(generation,{status:'protected',queueCount})};
-      }
+      this.respectServerDelay(result.retryAfterSeconds);
+      const outcome = await this.reportGap(head,queueCount,generation);
+      if (outcome) return outcome;
     }
     return {
       status: 'stop',
@@ -795,6 +787,48 @@ export class OfflineSyncScheduler {
         'retryAfterSeconds' in result ? result.retryAfterSeconds : undefined,
       ),
     };
+  }
+
+  private async reportGap(head: OfflineQueueHead, queueCount: number, generation: number): Promise<
+    {status:'stop';state:OfflineSyncSchedulerState} | {status:'continue';durable:null} | null
+  > {
+    const identity = commandIdentity(head);
+    const stale = async () => {
+      await this.releaseOffline(identity);
+      return {status:'stop' as const,state:this.state};
+    };
+    const defer = async () => {
+      this.deferredGapFor = identity.workEventId;
+      await this.database.releaseHead(identity);
+      if (!this.isTransmissionCurrent(generation)) return {status:'stop' as const,state:this.state};
+      this.scheduleRetry(this.serverRetryAt - this.now());
+      return {status:'stop' as const,state:this.publish(generation,{status:'retry_wait',queueCount})};
+    };
+    try {
+      const issues = await this.database.readUntransferredCaptures();
+      if (!this.isTransmissionCurrent(generation)) return stale();
+      if (!issues.some(issue => !issue.reported)) return null;
+      const report = await this.database.readQuarantineReport();
+      if (!this.isTransmissionCurrent(generation)) return stale();
+      if (report && report.deviceSequence < head.command.deviceSequence && this.offlineLifecycle.skip) {
+        if (this.waitingForServer()) return await defer();
+        const result = await this.offlineLifecycle.skip(report).catch(() => ({status:'unavailable' as const}));
+        if (!this.isTransmissionCurrent(generation)) return stale();
+        if ('retryAfterSeconds' in result) {
+          this.respectServerDelay(result.retryAfterSeconds);
+          if (this.waitingForServer()) return await defer();
+        }
+        if (result.status === 'reported' && sameDurableIdentity(report,result) && result.evidenceSha256 === report.evidenceSha256) {
+          await this.database.confirmQuarantineReport(report);
+          await this.database.releaseHead(identity);
+          this.publish(generation,{status:'quarantined',queueCount,workEventId:report.workEventId});
+          return {status:'continue',durable:null};
+        }
+      }
+      return this.pauseTransmission(identity,'quarantine',queueCount,generation);
+    } catch {
+      return {status:'stop',state:this.publish(generation,{status:'protected',queueCount})};
+    }
   }
 
   private async quarantineOrPause(
@@ -906,13 +940,18 @@ export class OfflineSyncScheduler {
   ): Promise<number | null> {
     try {
       const context = await this.database.readActiveCaptureContext();
-      if (context === null || !this.isTransmissionCurrent(generation)) return expectedSequence;
+      if (context === null || !this.isTransmissionCurrent(generation) || this.waitingForServer()) return expectedSequence;
       const state = await this.offlineLifecycle.readReviewState({
         expectedMembershipId: context.membershipId,
         installationId: context.installationId,
       });
+      if (!this.isTransmissionCurrent(generation)) return expectedSequence;
+      if ('retryAfterSeconds' in state) {
+        this.respectServerDelay(state.retryAfterSeconds);
+        this.scheduleRetry(this.serverRetryAt - this.now());
+      }
       if (
-        !this.isTransmissionCurrent(generation) || state.status !== 'clear'
+        state.status !== 'clear'
         || state.expectedMembershipId !== context.membershipId
         || state.installationId !== context.installationId
         || state.confirmedThroughSequence < expectedSequence

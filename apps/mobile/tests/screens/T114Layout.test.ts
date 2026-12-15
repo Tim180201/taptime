@@ -38,6 +38,7 @@ vi.mock('../../src/design/AppBuildIdentity', () => ({ AppBuildIdentity: () => nu
 const { AppNavigator } = await import('../../src/navigation/AppNavigator');
 const { ScanScreen, presentScanState } = await import('../../src/screens/ScanScreen');
 const { ManualCaptureScreen } = await import('../../src/screens/ManualCaptureScreen');
+const { CaptureConfirmation } = await import('../../src/screens/CaptureConfirmation');
 const { ScanRing } = await import('../../src/design/ScanRing');
 
 const active: SafeOwnTimeRecord = { timeRecordId: 'entry', source: 'canonical', targetType: 'customer', targetId: 'target',
@@ -54,9 +55,9 @@ function workFor(record: SafeOwnTimeRecord | null): MobileWorkCapability {
 const scanState = { status: 'ready' as const, outcome: null };
 const scan: ProductScanCapability = { getState: () => scanState, subscribe: () => () => {},
   scan: async () => {}, cancel: async () => {}, retry: async () => {} };
-function shell(record: SafeOwnTimeRecord | null, capability = scan) {
+function shell(record: SafeOwnTimeRecord | null, capability = scan, workModeEnabled = false) {
   const sessionState = { status: 'authenticated', session: { userId: 'user', organizationId: 'business',
-    membershipId: 'membership', role: 'administrator', nfcSetupAvailable: true, managementScope: { kind: 'organization' } } };
+    membershipId: 'membership', workModeEnabled, role: 'administrator', nfcSetupAvailable: true, managementScope: { kind: 'organization' } } };
   const session = { getState: () => sessionState,
     subscribe: () => () => {}, signOut: async () => {} };
   const setupState = { status: 'inactive' };
@@ -118,12 +119,12 @@ describe('T-114 height and navigation', () => {
     }
   });
 
-  it('T-172 keeps the same ring and slots when recognized, confirmed and back at rest', async () => {
+  it.each([false,true])('T-172 keeps the same ring and slots through confirmation, work mode %s', async mode => {
     vi.useFakeTimers();
     try {
       const presenter = new TapMomentPresenter();
       const capability = {...scan,presentation:presenter.view};
-      const app = render(shell(null, capability));
+      const app = render(shell(null, capability, mode));
       const ids = ['scan-before','scan-copy','scan-after'];
       const dimensions = async () => {
         const heights = ids.map(id => height(screen.getByTestId(id)));
@@ -136,13 +137,33 @@ describe('T-114 height and navigation', () => {
       expect(screen.getByText('Karte antippen')).toBeDefined();
       expect(await dimensions()).toEqual(before);
       await act(async () => presenter.decide('one','time_entry_started'));
-      app.rerender(shell(active,capability));
+      const running = mode ? {...active,provisionalWorkMode:'onsite' as const} : active;
+      app.rerender(shell(running,capability,mode));
+      if (mode) expect(screen.getByText('Vor Ort')).toBeDefined();
       expect(screen.getByText('Zeit läuft')).toBeDefined();
       expect(await dimensions()).toEqual(before);
       await act(async () => vi.advanceTimersByTime(2000));
       expect(screen.getByText('Karte antippen')).toBeDefined();
       expect(await dimensions()).toEqual(before);
     } finally { vi.useRealTimers(); }
+  });
+
+  it('T-172 reserves a fixed ring and the remaining row width for manual feedback', () => {
+    const presenter = new TapMomentPresenter();
+    const strip = () => h(CaptureConfirmation,{snapshot:presenter.view.getState(),size:64,
+      resting:{title:'Manuell erfassen',message:'',tone:'neutral'}});
+    const rendered = render(strip());
+    const geometry = () => {
+      const copy = screen.getByTestId('scan-copy');
+      expect(style(copy)).toMatchObject({flex:1,minWidth:0});
+      return [height(copy),height(screen.getByTestId('scan-ring')),style(screen.getByTestId('scan-ring')).width];
+    };
+    const before = geometry();
+    presenter.appended('manual','Werkstatt');
+    presenter.decide('manual','time_entry_started');
+    rendered.rerender(strip());
+    expect(geometry()).toEqual(before);
+    presenter.reset();
   });
 
   it('scales every ring layer while preserving its animation clearance', () => {

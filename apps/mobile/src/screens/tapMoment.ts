@@ -113,6 +113,12 @@ export class TapMomentPresenter {
     this.publish({ waiting, queueLate: now >= queueAt, archiveLate: now >= archiveAt });
   }
 
+  beginScan() {
+    this.finish();
+    clearTimeout(this.displayTimer);
+    this.publish({moment:null});
+  }
+
   /** Start the only deadline at the durable append, including any time spent reading the projection. */
   appended(id: string, name: string, stopAfterBreak = false, continuedFrom?: string) {
     if (continuedFrom) {

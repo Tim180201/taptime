@@ -39,7 +39,7 @@ export function CaptureConfirmation({snapshot, resting, size, scan, disabled, me
   return <>
     {scan ? <TouchTarget accessibilityRole="button" accessibilityLabel="Karte scannen"
       accessibilityState={{disabled}} disabled={disabled} onPress={() => scan.scan()} testID="scan-button">{ring}</TouchTarget> : ring}
-    <View testID="scan-copy" style={styles.copy} onLayout={event => measure?.(event.nativeEvent.layout.height)}>
+    <View testID="scan-copy" style={[styles.copy,!scan && styles.manualCopy]} onLayout={event => measure?.(event.nativeEvent.layout.height)}>
       {snapshot ? <FadeIn change={moment ?? null}>{content}</FadeIn> : content}
     </View>
   </>;
@@ -62,6 +62,7 @@ function FadeIn({change,children}:{change:object|null;children:React.ReactNode})
 }
 
 const styles = StyleSheet.create({
+  manualCopy: {flex:1,minWidth:0},
   copy: {minHeight:76, alignSelf:'stretch',alignItems:'center',gap:8,flexShrink:1},
   text: {alignItems:'center',gap:8},
   title: {fontSize:22,lineHeight:28,fontWeight:'800',textAlign:'center'},
