@@ -128,7 +128,7 @@ describe('TapTimeAdministrationApiClient', () => {
     };
 
     await expect(client.provisionTag(command)).resolves.toEqual({
-      status: 'succeeded', validationFingerprint: 'A1B2C3D4E5F6',
+      status: 'succeeded', nfcTagId: ids.tag, validationFingerprint: 'A1B2C3D4E5F6',
     });
     expect(request.calls).toEqual([{
       endpoint: 'https://api.example/base/v1/administration/nfc-tags/provision',
@@ -164,7 +164,7 @@ describe('TapTimeAdministrationApiClient', () => {
       canonicalPayload: 'nfc:uid:v1:B55E8B6AEB30',
     };
     await expect(client.provisionBreakTag(command)).resolves.toEqual({
-      status: 'succeeded', validationFingerprint: 'A1B2C3D4E5F6',
+      status: 'succeeded', nfcTagId: ids.tag, validationFingerprint: 'A1B2C3D4E5F6',
     });
     expect(request.calls).toEqual([{
       endpoint: 'https://api.example/base/v1/administration/nfc-tags/provision-break',

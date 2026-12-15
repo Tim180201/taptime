@@ -40,6 +40,7 @@ export type AdminSetupOutcome =
   | { readonly status: 'customer_created'; readonly customerId: string; readonly refreshFailed: boolean }
   | { readonly status: 'customer_offline' | 'customer_location_required' | 'customer_forbidden' | 'customer_request_failed' }
 
+  | { readonly status: 'tag_interrupted' }
   | { readonly status: 'tag_write_failed'; readonly reason: TagWriteFailureReason }
   | { readonly status: 'tag_provisioned'; readonly validationFingerprint: string }
   | { readonly status: 'unreadable' | 'timed_out' | 'cancelled' | 'nfc_unavailable' }
@@ -51,7 +52,7 @@ export type AdminSetupState = { readonly pendingTag?: { readonly customerId: str
   | { readonly status: 'loading' }
   | { readonly status: 'not_authorized' }
   | { readonly status: 'ready'; readonly projection: AdminSetupProjection; readonly outcome: AdminSetupOutcome | null }
-  | { readonly status: 'capturing'; readonly projection: AdminSetupProjection }
+  | { readonly status: 'capturing'; readonly retap?: boolean; readonly projection: AdminSetupProjection }
   | { readonly status: 'writing'; readonly projection: AdminSetupProjection }
   | { readonly status: 'creating_customer'; readonly projection: AdminSetupProjection }
   | { readonly status: 'submitting'; readonly projection: AdminSetupProjection });
@@ -87,11 +88,12 @@ export type AdminProjectionResult =
   | AdminTransportFailure;
 
 export type ProvisionAdminTagResult =
-  | { readonly status: 'succeeded'; readonly validationFingerprint: string }
+  | { readonly status: 'succeeded'; readonly nfcTagId?: string; readonly validationFingerprint: string }
   | { readonly status: 'invalid_request' | 'assignment_target_unavailable' | 'tag_payload_already_registered' | 'command_id_conflict' }
   | AdminTransportFailure;
 
 export interface AdminSetupApiPort {
+  sunRound?: import('./SunCardSetup').Round;
   querySearch?<K extends SearchKind>(kind:K,request:SearchRequests[K]):Promise<PageResult<SearchResponses[K]>>;
   readCustomerCreationProjection?(expectedMembershipId:string,cursor:string|null,displayName:string):Promise<AdminProjectionResult>;
   removeTag?(command:import('@taptime/mobile-work-contract').RemoveNfcTagRequest):Promise<import('@taptime/mobile-work-contract').RemoveNfcTagResult>;

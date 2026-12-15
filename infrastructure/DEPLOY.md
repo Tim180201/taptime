@@ -45,7 +45,24 @@ erneuern. Ist die Fassung schon vorhanden, die vorhandenen Schlüssel beibehalte
 
 Migration 080 und der Serverteil der Karteneinrichtung benötigen keinen weiteren Konsolenschritt.
 Im Betreiber-Web zeigt „Betriebszustand“ unter „SUN-Schlüssel“, ob beide Werte der Fassung 1 gültig
-konfiguriert sind. Die App für die Einrichtung folgt mit Teil 2.
+konfiguriert sind. Das Einrichten mit der App erfordert keinen neuen Konsolenschritt.
+
+### Geräteprüfung durch den Product Owner vor T-172
+
+Nur mit dem Test-Build für den Product Owner, einem Testbetrieb und zwei neuen NTAG-424-DNA-Testkarten
+prüfen. Der Server muss die Karteneinrichtung inklusive CC-Nachtrag enthalten. Die SUN-Schlüssel müssen
+als vorhanden angezeigt werden. Die Karten werden dauerhaft an diesen Betrieb gebunden.
+
+1. Als Administrator mit Internetverbindung „Karte einrichten“ öffnen. Auf Android die erste, auf
+   dem iPhone die zweite Karte verwenden. Beim ersten Mal je Gerät und Betrieb „Mehr erfahren“ lesen
+   und mit „Verstanden“ bestätigen. Das eigene Handy verwenden und andere Lesegeräte fernhalten.
+2. Die Karte bis „Karte eingerichtet“ am Handy lassen. Bei einer Karte den Kontakt mitten in der
+   Einrichtung unterbrechen. Nach „Halte die Karte noch einmal kurz an dein Handy.“ dieselbe Karte
+   erneut anhalten. Falls das Lesefenster schon geschlossen ist, mit demselben Ziel und derselben
+   Bezeichnung erneut starten. Prüfen, dass nur eine Zuordnung besteht.
+3. Beide Karten wegnehmen und für eine normale Erfassung erneut anhalten. Bis T-073c schickt die
+   App den Nachweis noch nicht mit. „Nachweis fehlt“ kann deshalb als Prüffall erscheinen. Diesen
+   Test getrennt von der Bestätigung der Einrichtung beurteilen.
 
 ## Monatliche Nutzung nach Migration 076 (T-156)
 

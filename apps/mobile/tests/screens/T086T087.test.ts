@@ -30,7 +30,7 @@ vi.mock('react-native', () => {
     AccessibilityInfo: { isReduceMotionEnabled: async () => native.reduced, addEventListener: () => ({ remove() {} }) },
   };
 });
-const { AdminSetupScreen } = await import('../../src/screens/AdminSetupScreen');
+const { AdminSetupScreen, presentAdminSetupState } = await import('../../src/screens/AdminSetupScreen');
 const { CustomersScreen } = await import('../../src/screens/CustomersScreen');
 const { TimeCalendar } = await import('../../src/screens/TimeCalendar');
 const locationA = '50000000-0000-4000-8000-000000000001';
@@ -150,7 +150,7 @@ it('T100 retries tag writing without creating another customer', async () => {
   await click('Karte einrichten'); expect(container.textContent).toContain('Karte konnte nicht beschrieben');
   await click('Kartenzuordnung erneut versuchen');
   expect(h.api.createCustomer).toHaveBeenCalledTimes(1); expect(h.api.provisionTag).toHaveBeenCalledTimes(1);
-  expect(container.textContent).toContain('Kunde angelegt und Karte zugeordnet');
+  expect(container.textContent).toContain('Kunde angelegt. Karte eingerichtet');
 });
 it('T100 reloads a confirmed customer before retrying a failed list refresh, without another insert', async () => {
   const h=harness(); await h.coordinator.start();
@@ -240,4 +240,15 @@ it('T118 confirms the new customer by name and preserves the card projection',as
  await h.coordinator.createCustomer(customer.displayName,locationA);
  expect(readCustomerCreationProjection).toHaveBeenCalledWith(snapshot.session.membershipId,null,customer.displayName);
  expect(h.coordinator.getState()).toMatchObject({status:'ready',projection:{nfcTags:[tag],nextCursor:'card-next'},outcome:{status:'customer_created',refreshFailed:false}});
+});
+
+it('keeps the same calm card message through writing and booking and only announces a final success', () => {
+  const writing = presentAdminSetupState({status:'writing', projection:empty});
+  expect(writing).toEqual({title:'Karte wird eingerichtet …', message:'Bitte nicht wegnehmen.'});
+  expect(presentAdminSetupState({status:'submitting', projection:empty})).toEqual(writing);
+  const retry = presentAdminSetupState({status:'ready', projection:empty, outcome:{status:'tag_interrupted'}});
+  expect(retry.message).toBe('Halte die Karte noch einmal kurz an dein Handy.');
+  const result = presentAdminSetupState({status:'ready', projection:empty, outcome:{status:'tag_provisioned',validationFingerprint:'private'}});
+  expect(result.title).toBe('Karte eingerichtet');
+  expect(JSON.stringify([writing,retry,result])).not.toMatch(/APDU|SUN|Schlüssel|private|UID|ISO.?7816/i);
 });

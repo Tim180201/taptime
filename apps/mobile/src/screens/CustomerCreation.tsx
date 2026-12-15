@@ -99,7 +99,7 @@ export function CustomerCreation({ administration, onCreated, onEditingChange }:
         if (request !== generation.current) return;
         const result = administration.getState();
         if (result.status !== 'ready' || result.outcome?.status !== 'tag_provisioned') return;
-        setMessage('Kunde angelegt und Karte zugeordnet.');
+        setMessage('Kunde angelegt. Karte eingerichtet.');
       } else setMessage('Kunde angelegt.');
       setOpen(false); setName(''); setCreatedId(null);
     } catch {

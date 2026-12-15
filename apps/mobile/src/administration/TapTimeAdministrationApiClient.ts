@@ -27,6 +27,11 @@ export class TapTimeAdministrationApiClient implements AdminSetupApiPort {
     this.provisionBreakEndpoint = new URL('v1/administration/nfc-tags/provision-break', base);
   }
 
+  readonly sunRound: import('./SunCardSetup').Round = command => {
+    const route = 'round' in command ? 'sun/step' : 'sun/start';
+    return this.request.post(new URL(route, this.provisionEndpoint), JSON.stringify(command));
+  };
+
   async inspectTag(command:InspectTagRequest):Promise<InspectTagResultV2>{
     const response=await this.request.post(this.inspectEndpoint,JSON.stringify(command));
     if(response.status!=='response')return {status:response.status==='authority_rejected'?'forbidden':'unavailable'};
@@ -122,7 +127,7 @@ export class TapTimeAdministrationApiClient implements AdminSetupApiPort {
       && fingerprintPattern.test(String(body.nfcTag.validationFingerprint))
       && body.nfcTag.assignmentState === 'assigned' && body.nfcTag.assignmentType === 'work'
       && isUuid(body.nfcTag.targetCustomerId)) {
-      return { status: 'succeeded', validationFingerprint: String(body.nfcTag.validationFingerprint) };
+      return { status: 'succeeded', nfcTagId: body.nfcTag.id, validationFingerprint: String(body.nfcTag.validationFingerprint) };
     }
     const code = parseErrorCode(body);
     if(code==='tag_payload_already_registered')return this.reuseTag(command);
@@ -152,7 +157,7 @@ export class TapTimeAdministrationApiClient implements AdminSetupApiPort {
       && isUuid(body.nfcTag.id) && body.nfcTag.assignmentState === 'assigned'
       && body.nfcTag.assignmentType === 'break' && body.nfcTag.targetCustomerId === null
       && fingerprintPattern.test(String(body.nfcTag.validationFingerprint))) {
-      return { status: 'succeeded',
+      return { status: 'succeeded', nfcTagId: body.nfcTag.id,
         validationFingerprint: String(body.nfcTag.validationFingerprint) };
     }
     const code = parseErrorCode(body);

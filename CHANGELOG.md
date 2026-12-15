@@ -4,6 +4,7 @@
 
 ### Geändert
 
+- Auf Android und iPhone kannst du fälschungssichere Karten direkt in der App einrichten. Wenn der Kontakt abbricht, halte dieselbe Karte noch einmal ans Handy.
 - Der Server kann fälschungssichere NFC-Karten für ihren Betrieb einrichten und abgebrochene Einrichtungen fortsetzen. Der Betreiber sieht im Betriebszustand, ob die Schlüssel bereitstehen.
 - Der Betreiber sieht, ob der erste Administrator eines Betriebs angemeldet war, und kann bei ausstehender Anmeldung die Einladung erneut senden.
 - Der Server kann Nachweise fälschungssicherer Karten prüfen und auffällige Erfassungen in „Zeiten prüfen“ anzeigen.

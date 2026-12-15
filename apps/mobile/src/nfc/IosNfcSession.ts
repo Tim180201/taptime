@@ -1,4 +1,6 @@
 import NfcManager, { NfcError, NfcEvents, NfcTech, type TagEvent } from 'react-native-nfc-manager';
+import { iosChannel } from './CardChannel';
+import type { CardChannel } from '../administration/SunCardSetup';
 import { Alert } from 'react-native';
 import type { NfcScanCaptureResult } from '@taptime/core';
 import { recordNfcDiagnostic, type NfcDiagnosticPhase } from './IosNfcDiagnostics';
@@ -10,8 +12,8 @@ export interface ConnectedTagSession {
   afterClosed(action: () => void): void;
   diagnose(phase: NfcDiagnosticPhase): void;
 }
-export type TagActionResult = { status: 'succeeded' } | { status: 'failed'; message: string } | { status: 'cancelled' };
-export type CapturedTagAction = (capture: Extract<NfcScanCaptureResult, { status: 'captured' }>, session?: ConnectedTagSession) => Promise<TagActionResult | void>;
+export type TagActionResult = { status: 'succeeded' } | { status: 'failed'; message: string; waitForCard?: boolean } | { status: 'cancelled' };
+export type CapturedTagAction = (capture: Extract<NfcScanCaptureResult, { status: 'captured' }>, session?: ConnectedTagSession, card?: CardChannel) => Promise<TagActionResult | void>;
 
 export function isIosTagReaderSupported(): Promise<boolean> {
   // 3.17.2 implements the technology argument in JS/native but omits it from index.d.ts.
@@ -118,7 +120,7 @@ export class IosNfcSession {
         listening = true;
         requested = true;
         diagnose('requested');
-        await NfcManager.requestTechnology(NfcTech.MifareIOS, {
+        await NfcManager.requestTechnology([NfcTech.IsoDep, NfcTech.MifareIOS], {
           alertMessage: 'Halte dein iPhone an die Karte.',
         });
         diagnose('connected');
@@ -186,7 +188,7 @@ export class IosNfcSession {
       void (async () => {
         try {
           if (completion.status === 'succeeded') {
-            await NfcManager.setAlertMessageIOS('Karte zugeordnet');
+            await NfcManager.setAlertMessageIOS('Karte eingerichtet');
             if (!closed) await NfcManager.cancelTechnologyRequest({ throwOnError: true });
           } else {
             // Core NFC offers success/error invalidation, no neutral success-free API.
@@ -226,7 +228,7 @@ export class IosNfcSession {
             if (!control.isOpen()) return false;
             const capture = tag === null ? null : this.normalize(tag);
             if (capture?.status !== 'captured' || capture.payload !== payload) continue;
-            await NfcManager.setAlertMessageIOS('Karte wird eingerichtet. Nicht wegnehmen …');
+            await NfcManager.setAlertMessageIOS('Karte wird eingerichtet … nicht wegnehmen.');
             return control.isOpen();
           } catch (nextError) {
             if (![100, 101, 102, 104, 401].includes(sessionClosedCode(nextError))) return false;
@@ -254,7 +256,7 @@ export class IosNfcSession {
           release();
         });
         requested = true; diagnose('requested');
-        await NfcManager.requestTechnology(NfcTech.MifareIOS, { alertMessage: 'Halte dein iPhone an die Karte.' });
+        await NfcManager.requestTechnology([NfcTech.IsoDep, NfcTech.MifareIOS], { alertMessage: 'Halte dein iPhone an die Karte.' });
         diagnose('connected');
         if (!control.isOpen()) return;
         const tag = await NfcManager.getTag(); diagnose('read');
@@ -265,9 +267,30 @@ export class IosNfcSession {
         }
         clearTimeout(timer);
         timer = setTimeout(() => interrupt({ status: 'timed_out' }), 25_000);
-        await NfcManager.setAlertMessageIOS('Karte wird eingerichtet. Nicht wegnehmen …');
+        await NfcManager.setAlertMessageIOS('Karte wird eingerichtet … nicht wegnehmen.');
         if (!control.isOpen()) return;
-        const completion = await action(capture, control);
+        const channel = await iosChannel(tag!);
+        if (!control.isOpen()) return;
+        if (channel) {
+          // Allow a multi-round setup the remaining Core NFC window, including a fresh tap.
+          clearTimeout(timer);
+          timer = setTimeout(() => interrupt({ status: 'timed_out' }), Math.max(0, 60_000 - (performance.now() - startedAt)));
+        }
+        let completion = await action(capture, control, channel);
+        // Only a new discovery can start another server session. Never replay a command.
+        if (completion?.status === 'failed' && completion.waitForCard && control.isOpen()) {
+          await NfcManager.setAlertMessageIOS(completion.message);
+          if (!control.isOpen()) return;
+          await NfcManager.restartTechnologyRequestIOS();
+          if (!control.isOpen()) return;
+          const next = await NfcManager.getTag();
+          const rediscovered = next && this.normalize(next);
+          if (next && rediscovered?.status === 'captured' && rediscovered.payload === capture.payload && control.isOpen()) {
+            await NfcManager.setAlertMessageIOS('Karte wird eingerichtet … nicht wegnehmen.');
+            const fresh = await iosChannel(next);
+            if (control.isOpen()) completion = await action(rediscovered, control, fresh);
+          }
+        }
         diagnose('action_finished');
         outcome = sent ? capture : outcome ?? capture;
         closeWindow(completion ?? { status: 'succeeded' });
