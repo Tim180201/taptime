@@ -84,6 +84,16 @@ export function sunKeysConfigured(env: NodeJS.ProcessEnv = process.env): boolean
   return sunKeys(env) !== null;
 }
 
+/** Read-only lookup for a validated URI. Never verifies a MAC or claims a counter. */
+export function readSunUid(proof: { k: number; e: string }) {
+  if (proof.k !== 1) return { status: 'sun_version_unknown' } as const;
+  const keys = sunKeys();
+  if (!keys) return { status: 'sun_not_configured' } as const;
+  const data = decryptPiccData(keys.meta, Buffer.from(proof.e, 'hex'));
+  if (data[0] !== 0xC7) return { status: 'not_resolved' } as const;
+  return { status: 'read', uid: data.subarray(1, 8).toString('hex').toUpperCase() } as const;
+}
+
 export function verifySunProof(proof: unknown, cardVersion: number, organizationId: string,
   env: NodeJS.ProcessEnv = process.env): Verification {
   const keys = sunKeys(env);

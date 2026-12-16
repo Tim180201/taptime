@@ -1,5 +1,5 @@
 import type { NfcPayload, NfcScanCaptureResult, NfcScanPort } from '@taptime/core';
-import type { NfcCaptureLifecyclePort } from './RnNfcScanAdapter';
+import type { Discovery, NfcCaptureLifecyclePort } from './RnNfcScanAdapter';
 import type { CapturedTagAction } from './IosNfcSession';
 
 export type NfcCaptureOwner = 'lifecycle' | 'administration';
@@ -19,7 +19,7 @@ export interface NativeNfcIngressCapturePort {
 
 /** Ensures one native capture can belong to exactly one product flow. */
 export class ExclusiveNfcCaptureArbiter {
-  private activeReader: { owner: NfcCaptureOwner; card?: AdministrationCardOperation } | null = null;
+  private activeReader: { owner: NfcCaptureOwner; listening?: boolean; card?: AdministrationCardOperation } | null = null;
 
   constructor(
     private readonly native: ScopedNfcCapturePort,
@@ -47,6 +47,18 @@ export class ExclusiveNfcCaptureArbiter {
     };
     return Object.freeze({
       ...reader(),
+      ...(owner === 'lifecycle' && this.native.readAgain ? {
+        readAgain: () => this.scan(owner, undefined, undefined, true),
+      } : {}),
+      ...(owner === 'lifecycle' && this.native.listen ? {
+        listen: async (deliver: Discovery) => {
+          if (this.activeReader || this.ingress?.waitingForAdministrationCard) return;
+          const active = { owner, listening: true };
+          this.activeReader = active;
+          try { await this.native.listen!(deliver); }
+          finally { if (this.activeReader === active) this.activeReader = null; }
+        },
+      } : {}),
       checkCapability: () => this.native.checkCapability(),
       cancelCapture: cancel,
       stop: cancel,
@@ -69,8 +81,9 @@ export class ExclusiveNfcCaptureArbiter {
     owner: NfcCaptureOwner,
     action?: CapturedTagAction,
     operation?: AdministrationCardOperation,
+    secondTap = false,
   ): Promise<NfcScanCaptureResult> {
-    if (owner === 'lifecycle' && this.activeReader?.owner !== 'lifecycle') {
+    if (owner === 'lifecycle' && (this.activeReader?.owner !== 'lifecycle' || this.activeReader.listening)) {
       if (this.ingress?.waitingForAdministrationCard) return { status: 'unavailable' };
       // A different card's Intent needs no reader, even while administration is writing.
       const capture = this.ingress?.consume();
@@ -87,7 +100,8 @@ export class ExclusiveNfcCaptureArbiter {
           return action(capture, session, channel);
         });
       }
-      const capture = await this.native.scan();
+      const capture = secondTap && this.native.readAgain
+        ? await this.native.readAgain() : await this.native.scan();
       if (capture.status === 'captured') card?.claim(capture.payload);
       return capture;
     } finally {

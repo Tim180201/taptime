@@ -1,4 +1,4 @@
-import { CaptureConfirmation, useCaptureSnapshot } from '../screens/CaptureConfirmation';
+import { CaptureConfirmation, useCaptureSnapshot, useCardOpening } from '../screens/CaptureConfirmation';
 import { brandLogoAspectRatio } from '@taptime/core';
 import { MobileBrandThemeProvider } from '../design/MobileBrandThemeProvider';
 import type { MobileBrandingCapability } from '../branding/MobileBranding';
@@ -72,6 +72,7 @@ export function AppNavigator({
 }) {
   const styles = useThemedStyles(createStyles);
 
+  const cards = useCardOpening(scan);
   const state = useSyncExternalStore(
     (listener) => session.subscribe(listener),
     () => session.getState(),
@@ -154,6 +155,7 @@ export function AppNavigator({
   }
   return (
     <LoginScreen
+      cardSignIn={cards?.notice === 'sign_in'}
       unavailable={state.status === 'unauthenticated' && state.reason === 'sign_in_unavailable'}
       signIn={(email, password) => session.signIn(email, password)}
       disabled={state.status === 'signing_in'}
@@ -191,6 +193,20 @@ function ProductShell({ identityLabel, role, nfcSetupAvailable = false, manageme
   const workState = useSyncExternalStore(listener=>work?.subscribe(listener) ?? (()=>{}),()=>work?.getState() ?? null,()=>work?.getState() ?? null);
   const [destination, setDestination] = useState<ProductDestination>('capture');
   const [showSync, setShowSync] = useState(false);
+  const cards = useCardOpening(scan);
+  const lastOpening = useRef(cards?.opening);
+  useLayoutEffect(() => {
+    if (cards?.opening === lastOpening.current) return;
+    lastOpening.current = cards?.opening;
+    if (!cards?.opening) return;
+    void administration.cancel();
+    setShowSync(false);
+    setDestination('capture');
+  }, [cards?.opening, administration]);
+  useLayoutEffect(() => {
+    scan.cards?.setVisible(!showSync && destination === 'capture');
+    return () => scan.cards?.setVisible(false);
+  }, [scan.cards, showSync, destination]);
   useEffect(()=>{
     if(!lockScreen)return;
     const open=(url:string|null)=>{if(lockScreen.isCaptureUrl?.(url)??url==='taptime://lock-screen/capture'){setShowSync(false);setDestination('capture');}};

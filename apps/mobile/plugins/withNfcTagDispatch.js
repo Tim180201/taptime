@@ -56,6 +56,11 @@ function mutateAndroidManifest(manifest, hosts) {
   const expectedFilters = [
     { action: [{ $: { 'android:name': ACTION } }],
       category: [{ $: { 'android:name': DEFAULT_CATEGORY } }] },
+    {
+      action: [{ $: { 'android:name': NDEF_ACTION } }],
+      category: [{ $: { 'android:name': DEFAULT_CATEGORY } }],
+      data: [{ $: { 'android:scheme': 'vnd.android.nfc', 'android:host': 'ext', 'android:path': '/taptura.de:t' } }],
+    },
     ...hosts.flatMap((host) => [
       {
         action: [{ $: { 'android:name': NDEF_ACTION } }],
@@ -227,9 +232,9 @@ function patchMainActivitySource(source) {
     if (finalBrace < 0) throw new Error('MainActivity class boundary is missing');
     result = `${result.slice(0, finalBrace)}
   ${warmMarker}
+    TapTimeNfcIngress.captureActivityDeliveryIntent(intent)
     super.onNewIntent(intent)
     setIntent(intent)
-    TapTimeNfcIngress.captureActivityDeliveryIntent(intent)
   }
 ${result.slice(finalBrace)}`;
   }

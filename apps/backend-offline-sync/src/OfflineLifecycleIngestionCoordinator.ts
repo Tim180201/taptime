@@ -305,7 +305,14 @@ export class OfflineLifecycleIngestionCoordinator implements OfflineLifecycleIng
 
   async recover(request: { readonly accessToken: string; readonly command: RestoreEvidenceCommandV1 | import('@taptime/offline-sync-contract').RestoreEvidenceCommandV2 }): Promise<RestoreEvidenceResultV1> {
     if (!isRestoreEvidenceCommandV1(request.command) && !isRestoreEvidenceCommandV2(request.command)) throw new TypeError('Invalid recovery evidence');
-    return this.process({ accessToken: request.accessToken, command: request.command.evidence }, {}, request.command);
+    const { evidence } = request.command;
+    if ('sunProof' in evidence) {
+      // Keep the original envelope in recovery storage and in the receipt digest. The normal
+      // event hash and the card check take the proof separately, exactly as on initial delivery.
+      const { sunProof, ...command } = evidence;
+      return this.process({ accessToken: request.accessToken, command, sunProof }, {}, request.command);
+    }
+    return this.process({ accessToken: request.accessToken, command: evidence }, {}, request.command);
   }
 
   private async process(request: AuthenticatedOfflineLifecycleEventCommand,
@@ -565,7 +572,7 @@ export class OfflineLifecycleIngestionCoordinator implements OfflineLifecycleIng
 
       await persistWorkEvent(client, workEvent, workEventHash);
       const proofReview = workEvent.nfcTagId === undefined ? null
-        : await sunCaptureReview(client, {...workEvent, nfcTagId: workEvent.nfcTagId}, request.sunProof, reliableCaptureTime);
+        : await sunCaptureReview(client, {...workEvent, nfcTagId: workEvent.nfcTagId}, request.sunProof, !request.onlineCapture && reliableCaptureTime);
       const reviewReason = proofReview ?? configurationReview;
       const locationUnavailable = await workEventLocationUnavailable(client, workEvent.organizationId, workEvent.id);
       let result: LogicalDurableResult;

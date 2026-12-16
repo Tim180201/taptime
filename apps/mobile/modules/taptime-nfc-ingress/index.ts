@@ -2,6 +2,7 @@ import { requireOptionalNativeModule } from 'expo-modules-core';
 
 export interface NativeNfcIngressCapture {
   readonly uid: readonly number[];
+  readonly ndef?: readonly number[] | null;
   readonly wallClockMilliseconds: number;
   readonly elapsedRealtimeMilliseconds: number;
 }
@@ -91,6 +92,7 @@ export default {
     }
     return Object.freeze({
       uid: Object.freeze([...capture.uid]),
+      ...(Array.isArray(capture.ndef) && capture.ndef.length <= 256 ? { ndef: Object.freeze([...capture.ndef]) } : {}),
       wallClockMilliseconds: capture.wallClockMilliseconds,
       elapsedRealtimeMilliseconds: capture.elapsedRealtimeMilliseconds,
     });

@@ -49,6 +49,13 @@ konfiguriert sind. Das Einrichten mit der App erfordert keinen neuen Konsolensch
 
 ### Geräteprüfung durch den Product Owner nach T-073d
 
+Beim ersten iOS-Build mit `associatedDomains` gleicht EAS die Fähigkeit „Associated Domains“ im
+Apple-Konto ab. Der Product Owner bestätigt dies im Terminal. Vor der Installation im Test prüfen,
+dass `https://taptura.de/.well-known/apple-app-site-association` ohne Passwort und Weiterleitung mit
+HTTP 200 und `application/json` antwortet. Nur `/tag` darf für `297XNJ63W9.com.tim180201.mobile`
+freigegeben sein. Die Datei gehört zum Image der Startseite. Das Inventar der Betriebsdateien bleibt
+gleich. Für den Deploy-Controller ist kein Konsolenschritt erforderlich.
+
 Nur mit dem gemeinsamen Test-Build nach T-073d, einem Testbetrieb und zwei neuen NTAG-424-DNA-Testkarten
 prüfen. Der Server muss die Karteneinrichtung inklusive CC-Nachtrag enthalten. Die SUN-Schlüssel müssen
 als vorhanden angezeigt werden. Die Karten werden dauerhaft an diesen Betrieb gebunden.
@@ -65,6 +72,27 @@ als vorhanden angezeigt werden. Die Karten werden dauerhaft an diesen Betrieb ge
 4. Eine eingerichtete Karte entfernen und im selben Betrieb wieder einrichten. „Karte eingerichtet“
    muss erscheinen. Die Zuordnung prüfen und dieselbe Karte mit demselben Ziel erneut einrichten.
    Die App meldet „Karte ist bereits eingerichtet.“ Danach die normale Erfassung erneut prüfen.
+5. Unter Android 15 und möglichst auch 16 oder 17 die App schließen und die Karte an das entsperrte
+   Handy halten. Nur Taptura soll sich melden und genau eine Zeit erfassen. Bei geöffneter App in
+   „Erfassen“ mit „Beim Öffnen direkt scannen“ erneut prüfen. In „Karten“ darf kein Zeitleser starten.
+6. Auf dem Home-Bildschirm des entsperrten iPhones die Karte anhalten und auf die Mitteilung tippen.
+   Genau eine Erfassung mit Bestätigung prüfen. Beim erneuten Öffnen derselben Mitteilung darf sich
+   die Zeit nicht ändern.
+7. WLAN und Mobilfunk am iPhone ausschalten, den Flugmodus ausgeschaltet lassen. Die Mitteilung einer
+   neuen Berührung öffnen. Nach dem Hinweis die Karte ein zweites Mal kurz anhalten. Die Erfassung
+   muss lokal gespeichert und nach der Rückkehr ins Netz genau einmal übertragen werden.
+8. Am iPhone das Netz wieder einschalten. Unter „Übertragung“ die Einstellung „Beim Öffnen direkt
+   scannen“ ausschalten. Eine alte UID-Karte an das entsperrte iPhone halten und die Mitteilung
+   öffnen. Taptura muss zu „Erfassen“ wechseln und den Leser einmal mit „Halte dein iPhone an die
+   Karte.“ öffnen. Die Karte erneut anhalten und genau eine Erfassung prüfen.
+9. Abmelden und die Mitteilung einer neuen Berührung öffnen. Die Anmeldung zeigt „Melde dich an und
+   halte die Karte dann noch einmal an dein iPhone.“ Der Leser bleibt geschlossen. Auch nach dem
+   Anmelden darf aus dieser Mitteilung keine Erfassung entstehen.
+10. „Beim Öffnen direkt scannen“ einschalten. Beim Öffnen von „Erfassen“ startet der Leser einmal.
+    Abbrechen und prüfen, dass er erst beim nächsten Öffnen wieder startet. Eine SUN-Karte bei
+    bestehender Verbindung über die Mitteilung öffnen. Es darf sich kein zusätzlicher Leser öffnen.
+11. Im Portal unter „Zeiten prüfen“ kontrollieren, dass die normalen Erfassungen mit beiden
+    Kartentypen keinen Prüffall ausgelöst haben.
 
 ## Monatliche Nutzung nach Migration 076 (T-156)
 

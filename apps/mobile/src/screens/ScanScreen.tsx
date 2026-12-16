@@ -1,3 +1,4 @@
+import { SECOND_TAP_MESSAGE } from '../nfc/SunLink';
 import { presentOutcome, type ScanScreenPresentation } from '../scan/presentOutcome';
 import {ProvisionalTimePanel,useOwnTimeDisplay} from './ProvisionalTimePanel';
 import type {ManualOfflineCapturePort} from '../offline/OfflineCaptureCoordinator';
@@ -14,7 +15,7 @@ import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { ProductMembershipRole } from '../auth/contracts';
 import { ActionButton, AppText as Text, Card } from '../design/primitives';
-import { CaptureConfirmation, useCaptureSnapshot } from './CaptureConfirmation';
+import { CaptureConfirmation, useCaptureSnapshot, useCardOpening } from './CaptureConfirmation';
 import type { MobileWorkCapability } from '../work/contracts';
 import { useThemedStyles } from '../design/useMobileTheme';
 import type { MobileTokens } from '../design/tokens';
@@ -45,15 +46,18 @@ export function ScanScreen({ actor, scan, signOut, retryRecovery, embedded = fal
   const state = useSyncExternalStore((listener) => scan.subscribe(listener),
     () => scan.getState(), () => scan.getState());
   const snapshot = useCaptureSnapshot(scan);
+  const cards = useCardOpening(scan);
   const showProvisional = ownDisplay.known && (actor === 'offline' || ownDisplay.pending && !snapshot?.recognized);
   const ready = isScanReadyState(state) && !(workState?.status==='ready' && workState.submitting);
-  const scanBusy = state.status === 'scanning' || !!snapshot?.recognized;
+  const scanBusy = state.status === 'scanning' || !!snapshot?.recognized || !!cards?.processing;
   // Server outcomes belong only to the event-bound confirmation. Retained outcomes may be
   // published repeatedly by the scheduler, including after a later sign-in or foreground.
   const retained = state.status === 'server_decision' || state.status === 'server_review_pending'
     || 'outcome' in state && state.outcome && !localOutcomes.has(state.outcome.status);
-  const presentation = presentScanState(retained && snapshot && !state.transmissionPaused
-    ? {status:'ready',outcome:null} : state, Platform.OS);
+  const presentation: ScanScreenPresentation = cards?.processing
+    ? {title:cards.notice === 'second_tap' ? 'Karte erneut anhalten' : 'Karte wird erkannt',message:'',tone:'neutral'}
+    : presentScanState(retained && snapshot && !state.transmissionPaused
+      ? {status:'ready',outcome:null} : state, Platform.OS, cards?.enabled === true);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const [beforeHeight, setBeforeHeight] = useState(0);
   const [copyHeight, setCopyHeight] = useState(0);
@@ -72,6 +76,7 @@ export function ScanScreen({ actor, scan, signOut, retryRecovery, embedded = fal
       onLayout={({ nativeEvent: { layout } }) => setViewport(previous => previous.width === layout.width && previous.height === layout.height
         ? previous : { width: layout.width, height: layout.height })}>
       <View style={[styles.group, styles.activeSlot]} testID="scan-before" onLayout={({ nativeEvent: { layout } }) => setBeforeHeight(layout.height)}>
+      {cards?.notice ? <Text accessibilityLiveRegion="polite">{cardNotices[cards.notice]}</Text> : null}
       {state.nativeNfcRetryRequired ? <Text accessibilityLiveRegion="polite">Karte nicht erfasst. Bitte tippe die Karte noch einmal an.</Text> : null}
       {offlineManual&&offlineActive&&showProvisional?<ProvisionalTimePanel compact manual={offlineManual} capture={offlineActive} disabled={scanBusy||!!state.updateRequired||!!state.transmissionPaused}/>:null}
       {!offlineManual?.getOwnTimeDisplay && !showProvisional && offline && actor === 'offline' && offlineActive && confirmedOwnTime ? <OfflineActiveTimeCard compact capture={offlineActive} value={confirmedOwnTime} disabledReason={scanBusy?'Der Scan läuft. Beende ihn oder brich ihn ab.':state.updateRequired?'Bitte App aktualisieren':state.transmissionPaused?'Die Übertragung ist angehalten. Öffne „Übertragung“.':'Deine letzte Erfassung wartet noch auf Bestätigung.'} disabled={scanBusy || !!state.transmissionPaused || !!state.updateRequired || ('queueCount' in state && state.queueCount>0)}/> : null}
@@ -86,7 +91,8 @@ export function ScanScreen({ actor, scan, signOut, retryRecovery, embedded = fal
       </View>
       <View style={styles.scene} testID="scan-status">
         <CaptureConfirmation snapshot={snapshot} resting={presentation} scan={scan}
-          disabled={!ready} size={ringSize} measure={setCopyHeight}/>
+          handsFree={Platform.OS === 'android' && cards?.enabled === true}
+          disabled={!ready || !!cards?.processing} size={ringSize} measure={setCopyHeight}/>
       </View>
       {hasAfter ? <View style={styles.group} testID="scan-after" onLayout={({ nativeEvent: { layout } }) => setAfterHeight(layout.height)}>
         {isRecoverableIdentityProtection(state) ? <>
@@ -127,7 +133,15 @@ export function shouldAnimateScanIndicator(state: ProductScanState, reducedMotio
 const localOutcomes = new Set(['cancelled','timed_out','unreadable','nfc_unavailable','tag_not_assigned',
   'scan_context_unavailable','session_rejected','queue_full']);
 
-export function presentScanState(state: ProductScanState, platform = 'android'): ScanScreenPresentation {
+const cardNotices = {
+  sign_in:'Melde dich an und halte die Karte dann noch einmal an dein iPhone.',
+  duplicate:'Schon erfasst. Es hat sich nichts geändert.',
+  second_tap:SECOND_TAP_MESSAGE,
+  unassigned:'Karte nicht zugeordnet. Wende dich an deine Verwaltung.',
+  unavailable:'Die Karte konnte nicht erkannt werden. Bitte halte sie erneut an dein iPhone.',
+};
+
+export function presentScanState(state: ProductScanState, platform = 'android', directScan = false): ScanScreenPresentation {
   if (isRecoverableIdentityProtection(state)) return {
     title: 'Sicherer Speicher gerade nicht lesbar',
     message: 'Neue Scans sind gesperrt, bis der Speicher wieder lesbar ist. Deine Erfassungen bleiben erhalten.',
@@ -183,7 +197,7 @@ export function presentScanState(state: ProductScanState, platform = 'android'):
       return {
         title: platform === 'ios' ? 'Karte scannen' : 'Karte antippen',
         message: platform === 'ios' ? 'Tippe auf den Kreis und halte dein iPhone an die Karte.'
-          : 'Tippe auf den Kreis und halte dein Handy an die Karte.',
+          : directScan ? 'Halte dein Handy an die Karte.' : 'Tippe auf den Kreis und halte dein Handy an die Karte.',
         tone: 'neutral',
       };
     case 'server_review_pending':

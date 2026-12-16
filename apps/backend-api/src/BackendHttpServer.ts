@@ -3,7 +3,7 @@ import { isCaptureProofReviewReason, BRANDING_MAX_BYTES, BRANDING_ERRORS } from 
 import { SUN_LIFECYCLE_PATH, WORK_MODE_ACCEPT } from '@taptime/mobile-work-contract';
 import {validateManualLifecycleRequestV2, isBackfillTimeRequestV2} from '@taptime/mobile-work-contract';
 import {isSelfTimeChangesRequest, validateTimeRecordCorrectionRequestV3, validateTimeRecordCorrectionRequestV2, parseRestoreReviewRequestV2} from '@taptime/time-review-contract';
-import { isRestoreEvidenceCommandV1 } from '@taptime/offline-sync-contract';
+import { isRestoreEvidenceCommandV1, isSunCaptureEvidence } from '@taptime/offline-sync-contract';
 import { isPersonnelNumber, isWorkWageType } from '@taptime/administration-contract';
 import { RECOVERY_REVIEW_MAXIMUM_RESPONSE_BYTES, RECOVERY_LIFECYCLE_ACCEPT, parseRestoreReviewRequest, parseReviewDaysRequest, REVIEW_DAYS_MAXIMUM_BYTES } from '@taptime/time-review-contract';
 import { isLockScreenCapability, isLockScreenCapabilityRequest, isLockScreenActionRequest, isLockScreenCapabilityResult, isLockScreenActionResult,
@@ -38,6 +38,7 @@ import {
   TimeEntryId,
   WorkEventId,
   createNfcPayload,
+  isSunProof,
   createTimestamp,
   customerAssignmentTarget,
   generalWorkTarget,
@@ -222,6 +223,7 @@ export const BACKEND_HTTP_ROUTES = Object.freeze({
   '/v2/session': 'session_v2',
   '/v1/scan-context/resolve': 'scan_context',
   '/v2/scan-context/resolve': 'scan_context_v2',
+  '/v3/scan-context/resolve': 'scan_context_v3',
   [SUN_LIFECYCLE_PATH]: 'lifecycle_v2',
   '/v1/lifecycle-events': 'lifecycle',
   '/v1/lifecycle-events/deferred': 'deferred_lifecycle',
@@ -262,6 +264,7 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}
 const canonicalUuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 type ErrorCode =
+  | 'sun_version_unknown' | 'sun_not_configured'
   | 'location_required'
   | 'operator_not_configured'
   | 'organization_paused'
@@ -1304,7 +1307,7 @@ async function handleRequest(
       correlationId, timeoutMilliseconds);
     return;
   }
-  if (route === 'scan_context' || route === 'scan_context_v2') {
+  if (route === 'scan_context' || route === 'scan_context_v2' || route === 'scan_context_v3') {
     await handleScanContext(
       response,
       accessToken,
@@ -1313,7 +1316,7 @@ async function handleRequest(
       options,
       correlationId,
       timeoutMilliseconds,
-      route === 'scan_context_v2',
+      route,
     );
     return;
   }
@@ -1431,6 +1434,17 @@ async function handleRequest(
       if (isOrganizationPausedError(error)) { respondError(response,403,'organization_paused'); return; }
       emitOfflineDiagnostic(options.onDiagnostic,correlationId); respondError(response,503,'service_unavailable');
     }
+    return;
+  }
+  // A connected phone still commits its receipt to the local FIFO first. Keep its sequence,
+  // archive acknowledgement and request hash across a lost v2 reply and a later v6 retry.
+  if (route === 'lifecycle_v2' && isSunCaptureEvidence(body)) {
+    if (expectedMembershipId !== undefined && expectedMembershipId !== body.expectedMembershipId) {
+      respondError(response, 400, 'invalid_request');
+      return;
+    }
+    await handleOfflineLifecycle(response, accessToken, body, dependencies, options, correlationId,
+      timeoutMilliseconds, 6, acceptsTimeDetails(request.headers.accept), request.headers.accept === TIME_DETAILS_ACCEPT_V3, true);
     return;
   }
   if (route === 'offline_lifecycle_v4' || route === 'offline_lifecycle_v5' || route === 'offline_lifecycle_v6') {
@@ -2899,9 +2913,10 @@ async function handleScanContext(
   options: BackendHttpServerOptions,
   correlationId: string,
   timeoutMilliseconds: number,
-  version2: boolean,
+  route: 'scan_context' | 'scan_context_v2' | 'scan_context_v3',
 ): Promise<void> {
-  const command = parseScanContextBody(body);
+  const command = route === 'scan_context_v3'
+    ? parseSunScanContextBody(body) : parseScanContextBody(body);
   if (command === null) {
     respondError(response, 400, 'invalid_request');
     return;
@@ -2920,7 +2935,11 @@ async function handleScanContext(
       respondError(response, 404, 'not_found');
       return;
     }
-    if (!version2) {
+    if (resolution.status === 'sun_not_configured' || resolution.status === 'sun_version_unknown') {
+      respondError(response, resolution.status === 'sun_not_configured' ? 503 : 400, resolution.status);
+      return;
+    }
+    if (route === 'scan_context') {
       if (resolution.context.subject.type === 'break') {
         respondError(response, 404, 'not_found');
         return;
@@ -3181,6 +3200,7 @@ async function handleOfflineLifecycle(
   version: 1 | 2 | 3 | 4 | 5 | 6 = 1,
   includeTimeDetails = false,
   includeLocationDecisions = false,
+  onlineCapture = false,
 ): Promise<void> {
   response.setHeader('Vary','Accept');
   const { capture, evidence } = splitCaptureProof(body, version === 6);
@@ -3197,7 +3217,7 @@ async function handleOfflineLifecycle(
   }
   try {
     const result = await withTimeout(
-      dependencies.offlineLifecycleIngestor.ingest({ accessToken, command, ...evidence }),
+      dependencies.offlineLifecycleIngestor.ingest({ accessToken, command, ...evidence, ...(onlineCapture ? { onlineCapture } : {}) }),
       timeoutMilliseconds,
     );
     const responseResult = version >= 4 ? result : legacyOfflineLifecycleResult(result);
@@ -3420,6 +3440,7 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
       return 'session_resolution_failed';
     case 'scan_context':
     case 'scan_context_v2':
+    case 'scan_context_v3':
       return 'scan_context_resolution_failed';
     case 'lock_screen_capability':
     case 'lock_screen_action':
@@ -4141,6 +4162,12 @@ function parseEmployeeEnrollmentRedemptionBody(body: unknown): {
     return null;
   }
   return { commandId: body.commandId, invitationSecret: body.invitationSecret };
+}
+
+function parseSunScanContextBody(body: unknown) {
+  if (!isRecord(body) || !hasExactKeys(body, ['organizationId', 'sunProof'])
+    || !isUuid(body.organizationId) || !isSunProof(body.sunProof)) return null;
+  return { requestedOrganizationId: OrganizationId(body.organizationId), sunProof: body.sunProof };
 }
 
 function parseScanContextBody(body: unknown): {

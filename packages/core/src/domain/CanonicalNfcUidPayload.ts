@@ -39,3 +39,12 @@ export interface SunProof {
   readonly e: string;
   readonly c: string;
 }
+
+/** Wire shape only. Key availability and authenticity belong to the server. */
+export function isSunProof(value: unknown): value is SunProof {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    && Object.keys(value).length === 3
+    && 'k' in value && typeof value.k === 'number' && Number.isSafeInteger(value.k) && value.k > 0
+    && 'e' in value && typeof value.e === 'string' && value.e.length === 32 && uppercaseAsciiHexPattern.test(value.e)
+    && 'c' in value && typeof value.c === 'string' && value.c.length === 16 && uppercaseAsciiHexPattern.test(value.c);
+}

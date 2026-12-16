@@ -1,3 +1,6 @@
+import { SUN_LIFECYCLE_PATH } from '@taptime/mobile-work-contract';
+import { SUN_OFFLINE_LIFECYCLE_PATH } from '@taptime/offline-sync-contract';
+import { CAPTURE_PROOF_REVIEW_REASONS } from '@taptime/core';
 import { evidenceDigest, type RestoreCommand, type StoredOfflineCommand } from './OfflineEvidence';
 import { parseRestoreReviewsV1, type RestoreReviewsV1, parseRestoreRecoveryStateV1, type RestoreRecoveryStateV1,
   type RestoreEvidenceReceiptV1 } from '@taptime/offline-sync-contract';
@@ -33,6 +36,7 @@ const RECONCILIATION_V2_PATH = '/v2/lifecycle-events/reconcile';
 const REVIEW_STATE_PATH = '/v1/offline-review-state/query';
 
 const reviewReasons = new Set([
+  ...CAPTURE_PROOF_REVIEW_REASONS,
   'identity_or_membership_not_current',
   'capture_time_out_of_bounds',
   'automatic_window_elapsed',
@@ -51,6 +55,7 @@ const conflictReasons = new Set([
   'receipt_metadata_conflict',
 ] as const);
 const escalationReasons = new Set<BusinessEngineEscalationReason>([
+  ...CAPTURE_PROOF_REVIEW_REASONS,
   'work_location_unavailable',
   'administration_stopped',
   'active_time_entry_organization_mismatch',
@@ -99,6 +104,7 @@ export interface OfflineLifecycleApiPort {
 
   ingest(
     command: StoredOfflineCommand,
+    onlineCapture?: boolean,
   ): Promise<OfflineLifecycleTransportResult>;
   reconcile(workEventIds: readonly string[]): Promise<OfflineReconciliationTransportResult>;
   readReviewState(
@@ -182,13 +188,14 @@ export class OfflineLifecycleClient implements OfflineLifecycleApiPort {
 
   async ingest(
     command: StoredOfflineCommand,
+    onlineCapture = false,
   ): Promise<OfflineLifecycleTransportResult> {
-    const response = await this.post(
-      command.provenanceVersion === 4 ? new URL('/v5/lifecycle-events/offline', this.eventV4Endpoint) : this.eventV4Endpoint,
-      JSON.stringify(command),
-    );
+    const endpoint = 'sunProof' in command
+      ? new URL(onlineCapture ? SUN_LIFECYCLE_PATH : SUN_OFFLINE_LIFECYCLE_PATH, this.eventV4Endpoint)
+      : command.provenanceVersion === 4 ? new URL('/v5/lifecycle-events/offline', this.eventV4Endpoint) : this.eventV4Endpoint;
+    const response = await this.post(endpoint, JSON.stringify(command));
     if (response.status !== 'response') return transportFailure(response);
-    if (command.provenanceVersion === 4 && response.statusCode === 404) return {status:'unavailable'};
+    if ((command.provenanceVersion === 4 || 'sunProof' in command) && response.statusCode === 404) return {status:'unavailable'};
     if (response.statusCode === 426) return { status: 'update_required' };
     if (response.statusCode === 429 || response.statusCode >= 500) return { status: 'unavailable', ...(response.retryAfterSeconds === undefined ? {} : {retryAfterSeconds:response.retryAfterSeconds}) };
     if (isSystemHttpFailure(response.statusCode)) return {status:'system_failure',reason:`http_${response.statusCode}`};

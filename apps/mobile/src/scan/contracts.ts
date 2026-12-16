@@ -100,6 +100,7 @@ export type ProductScanState = ProductScanStateValue & {
 };
 
 export interface ProductScanCapability {
+  readonly cards?: import('../nfc/CardOpening').CardOpeningCapability;
   readonly presentation?: import('../screens/tapMoment').CaptureView;
   getState(): ProductScanState;
   subscribe(listener: () => void): () => void;

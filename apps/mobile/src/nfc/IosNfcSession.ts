@@ -1,4 +1,6 @@
 import NfcManager, { NfcError, NfcEvents, NfcTech, type TagEvent } from 'react-native-nfc-manager';
+import { SECOND_TAP_MESSAGE } from './SunLink';
+import { readCardProof } from './SunCardRead';
 import { iosChannel } from './CardChannel';
 import type { CardChannel } from '../administration/SunCardSetup';
 import { Alert } from 'react-native';
@@ -31,7 +33,7 @@ export class IosNfcSession {
     private readonly timeoutMilliseconds: number,
   ) {}
 
-  scan(action?: CapturedTagAction): Promise<NfcScanCaptureResult> {
+  scan(action?: CapturedTagAction, secondTap = false): Promise<NfcScanCaptureResult> {
     if (this.active !== null) {
       if (!this.active.delivered()) return Promise.resolve({ status: 'unavailable' });
       Alert.alert('Scan wird noch abgeschlossen',
@@ -121,7 +123,7 @@ export class IosNfcSession {
         requested = true;
         diagnose('requested');
         await NfcManager.requestTechnology([NfcTech.IsoDep, NfcTech.MifareIOS], {
-          alertMessage: 'Halte dein iPhone an die Karte.',
+          alertMessage: secondTap ? SECOND_TAP_MESSAGE : 'Halte dein iPhone an die Karte.',
         });
         diagnose('connected');
         if (outcome !== null) return;
@@ -129,7 +131,9 @@ export class IosNfcSession {
         diagnose('read');
         if (outcome !== null) return;
         const capture = tag === null ? { status: 'unreadable' as const } : this.normalize(tag);
-        if (outcome === null) finish(capture);
+        const proof = capture.status === 'captured' && tag?.id?.length === 14
+          ? await readCardProof(await iosChannel(tag).catch(() => undefined)) : undefined;
+        if (outcome === null) finish(capture.status === 'captured' && proof ? { ...capture, sunProof: proof } : capture);
       } catch (error) {
         finish(errorResult(error));
       } finally {

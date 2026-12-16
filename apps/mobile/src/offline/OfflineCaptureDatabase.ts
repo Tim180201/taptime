@@ -1,3 +1,4 @@
+import { isSunCaptureEvidence } from '@taptime/offline-sync-contract';
 import { brandingColor } from '@taptime/core';
 import type { BrandOwner, CachedBranding } from '../branding/MobileBranding';
 import type { StoredOfflineCommand } from './OfflineEvidence';
@@ -81,7 +82,7 @@ export interface OfflineLeaseActivation {
 export type OfflineLifecycleEventDraft =
   | Omit<OfflineLifecycleEventCommand, 'deviceSequence'>
   | Omit<OfflineLifecycleEventCommandV2, 'deviceSequence'>
-  | Omit<OfflineLifecycleEventCommandV3, 'deviceSequence'>
+  | (Omit<OfflineLifecycleEventCommandV3, 'deviceSequence'> & { readonly sunProof?: import('@taptime/core').SunProof })
   | Omit<OfflineLifecycleEventCommandV4, 'deviceSequence'>;
 
 export interface OfflineQueueHead {
@@ -735,10 +736,12 @@ export class OfflineCaptureDatabase {
     });
   }
 
-  lookupActiveItem(lookup: string): Promise<ActiveOfflineLeaseItem | null> {
+  lookupActiveItem(lookup: string | import('../nfc/SunLink').ResolvedCard): Promise<ActiveOfflineLeaseItem | null> {
     return this.serialized(async () => {
       const database = this.requireReady();
-      if (!lowercaseSha256Pattern.test(lookup)) return null;
+      if (typeof lookup === 'string' && !lowercaseSha256Pattern.test(lookup)) return null;
+      const selection = typeof lookup === 'string' ? 'item.lookup_value = ?'
+        : 'item.assignment_id = ? AND item.nfc_tag_id = ? AND item.target_id IS ?';
       const row = await database.getFirstAsync<LeaseLookupRow>(
         `SELECT generation.lease_id, item.item_id, item.assignment_id, item.nfc_tag_id,
                 item.subject_type, item.target_type, item.target_id, item.display_name,
@@ -751,8 +754,8 @@ export class OfflineCaptureDatabase {
          WHERE generation.generation_state = 'active'
            AND owner.capture_invalidated = 0
            AND item.item_type = 'nfc_assignment'
-           AND item.lookup_value = ?`,
-        [lookup],
+           AND ${selection}`,
+        typeof lookup === 'string' ? [lookup] : [lookup.assignmentId, lookup.nfcTagId, lookup.customerId],
       );
       if (row === null) return null;
       const common = {
@@ -2080,6 +2083,7 @@ function parseLegacySubmission(serialized: string): LifecycleEventSubmission | n
 function freezeOfflineCommand(
   command: StoredOfflineCommand,
 ): StoredOfflineCommand {
+  if ('sunProof' in command) command = { ...command, sunProof: Object.freeze({ ...command.sunProof }) };
   if (command.provenanceVersion === 1) {
     return Object.freeze({
       ...command,
@@ -2139,7 +2143,7 @@ function parseOfflineCommand(
 function validOfflineCommand(
   value: unknown,
 ): value is StoredOfflineCommand {
-  if (isOfflineLifecycleEventCommandV3(value) || isOfflineLifecycleEventCommandV4(value)) return true;
+  if (isSunCaptureEvidence(value) || isOfflineLifecycleEventCommandV3(value) || isOfflineLifecycleEventCommandV4(value)) return true;
   if (!isRecord(value) || !hasExactKeys(value, [
     'clock',
     'deviceSequence',

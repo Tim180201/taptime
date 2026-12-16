@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { decryptPiccData, deriveFileKey, sessionMacKey, truncatedMac, verifySunProof } from '../src/sunProof.js';
+import { readSunUid, decryptPiccData, deriveFileKey, sessionMacKey, truncatedMac, verifySunProof } from '../src/sunProof.js';
 
 const hex = (s: string) => Buffer.from(s, 'hex');
 const zero = Buffer.alloc(16);
@@ -54,6 +54,16 @@ describe('SUN capture verification with synthetic all-zero inputs', () => {
   });
   it('rejects malformed organization IDs before HMAC', () => {
     expect(() => deriveFileKey(Buffer.alloc(32), 1, 'bad', uid)).toThrow('Invalid organization ID');
+  });
+  it('resolves only the supported PICC format without a signature or counter decision', () => {
+    try {
+      for (const [key,value] of Object.entries(env)) vi.stubEnv(key,value);
+      expect(readSunUid(proof)).toEqual({status:'read',uid:'04DE5F1EACC040'});
+      expect(readSunUid({...proof,e:'16EB2B1D088FF967DB11B990224422A1'})).toEqual({status:'not_resolved'});
+      expect(readSunUid({...proof,k:2})).toEqual({status:'sun_version_unknown'});
+      vi.stubEnv('TAPTIME_SUN_V1_MASTER_SECRET','');
+      expect(readSunUid(proof)).toEqual({status:'sun_not_configured'});
+    } finally { vi.unstubAllEnvs(); }
   });
   it('uses the constant-time primitive for both matching and mismatching signatures', () => {
     const compare = vi.spyOn(crypto, 'timingSafeEqual');

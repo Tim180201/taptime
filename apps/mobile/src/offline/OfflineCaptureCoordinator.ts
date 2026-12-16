@@ -2,7 +2,8 @@ import { TapMomentPresenter } from '../screens/tapMoment';
 import { OFFLINE_RECONCILIATION_MAXIMUM_EVENT_IDS } from '@taptime/offline-sync-contract';
 import type { RestoreReviewsV1 } from '@taptime/offline-sync-contract';
 import type { MobileBranding } from '../branding/MobileBranding';
-import type { WorkMode } from '@taptime/core';
+import type { LinkSession, ResolvedCard } from '../nfc/SunLink';
+import type { SunProof, WorkMode } from '@taptime/core';
 import {manualCaptureOutcome} from '../work/manualCaptureFeedback';
 import { projectOwnTime, ownTimeOwnerKey, EMPTY_OWN_TIME_DISPLAY, type ConfirmedOwnTime, type OwnTimeDisplay, type OwnTimeEvidence, type OwnTimeOwner } from '../work/ProvisionalOwnTime';
 import { OrganizationId, UserId, WorkEventId, createTimestamp, type WorkEvent } from '@taptime/core';
@@ -94,6 +95,13 @@ export type OfflineSchedulerFactory = (
 
 export interface OfflineBackgroundSchedulerBinding {
   bind(scheduler: OfflineSyncScheduler | null): void;
+}
+
+interface LinkCapture {
+  readonly status: 'captured';
+  readonly resolved: ResolvedCard;
+  readonly sunProof: SunProof;
+  readonly capturedAt: ReturnType<typeof createTimestamp>;
 }
 
 type CaptureMode = 'authenticated' | 'offline';
@@ -541,7 +549,10 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     this.setState({ status: 'inactive' });
   }
 
+  private listeningForCards = false;
+
   scan(): Promise<void> {
+    if (this.listeningForCards) return Promise.resolve();
     return this.startScan(false);
   }
 
@@ -549,13 +560,56 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     return this.startScan(true);
   }
 
-  private startScan(nativeIngress: boolean): Promise<void> {
+  canReadCard() {
+    return this.started && this.captureMode !== null && !this.logoutOwner && !this.operationFlight
+      && !this.updateRequired && canStartScan(this.state);
+  }
+
+  cardOwner() {
+    return this.session.capture()?.session ?? (this.offlineRestorationSnapshot
+      && this.session.isOfflineRestorationSnapshotCurrent(this.offlineRestorationSnapshot) ? this.offlineCaptureContext : null);
+  }
+
+  linkSession(): LinkSession | null {
+    const owner = this.cardOwner();
+    const binding = this.readNativeNfcSession();
+    if (!binding || !owner) return null;
+    const current = () => this.started && this.logoutOwner === null && this.isNativeNfcSessionCurrent(binding)
+      && this.cardOwner()?.membershipId === owner.membershipId;
+    const submit = async (link: LinkCapture | 'second_tap') => {
+      await this.waitForCaptureGrant();
+      if (!current()) return;
+      if (!canStartScan(this.state) || this.operationFlight || !this.captureMode) throw new Error('Reader unavailable');
+      await this.startScan(false, link);
+    };
+    return {
+      organizationId: owner.organizationId, offline: 'restoration' in binding, current,
+      readAgain: () => submit('second_tap'),
+      capture: (resolved, sunProof, at) => submit({ status: 'captured', resolved, sunProof, capturedAt: createTimestamp(at) }),
+    };
+  }
+
+  async listenForCards(visible: () => boolean): Promise<void> {
+    const binding = this.readNativeNfcSession();
+    if (!binding || !this.nfcLifecycle.listen || !visible()) return;
+    this.listeningForCards = true;
+    try {
+      await this.nfcLifecycle.listen(async capture => {
+        if (!visible() || !this.isNativeNfcSessionCurrent(binding) || !this.captureMode || this.logoutOwner) return;
+        await this.startScan(false, capture);
+      });
+    } finally { this.listeningForCards = false; }
+  }
+
+  stopListening() { return this.nfcLifecycle.cancelCapture(); }
+
+  private startScan(nativeIngress: boolean, link?: LinkCapture | NfcScanCaptureResult | 'second_tap'): Promise<void> {
     if (this.operationFlight !== null || !canStartScan(this.state)) {
       return this.operationFlight ?? Promise.resolve();
     }
     this.nativeNfcRetryRequired = false;
     this.nativeNfcScanSession = nativeIngress ? this.readNativeNfcSession() : null;
-    const operation = this.performScan(this.generation, nativeIngress);
+    const operation = this.performScan(this.generation, nativeIngress, link);
     let flight!: Promise<void>;
     flight = operation.finally(() => {
       if (this.operationFlight === flight) this.operationFlight = null;
@@ -587,17 +641,20 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     this.setState(this.state);
   }
 
-  async captureNativeNfcIngressAuthority(
-    evidence: NativeNfcIngressCaptureEvidence,
-  ): Promise<object | null> {
-    // A delivered Intent waits for grant renewal, without moving the runtime's
-    // evidence boundary forward. Never bind a morning tap to yesterday's lease.
+  // A delivered link or Intent waits for renewal without moving the evidence boundary.
+  async waitForCaptureGrant(): Promise<void> {
     while (this.started) {
       const generation = this.generation;
       await this.grantRefreshFlight?.catch(() => undefined);
       await this.sessionTransitionFlight?.promise.catch(() => undefined);
       if (generation === this.generation) break;
     }
+  }
+
+  async captureNativeNfcIngressAuthority(
+    evidence: NativeNfcIngressCaptureEvidence,
+  ): Promise<object | null> {
+    await this.waitForCaptureGrant();
     this.revokeChangedNativeNfcSession();
     const authority = this.nativeNfcIngressAuthority;
     const followsPublishedAuthority = authority !== null
@@ -1234,7 +1291,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       : classifiedScanState({ status: 'unavailable' }, readinessProtection));
   }
 
-  private async performScan(generation: number, nativeIngress = false): Promise<void> {
+  private async performScan(generation: number, nativeIngress = false, link?: LinkCapture | NfcScanCaptureResult | 'second_tap'): Promise<void> {
     this.ownTimeRevision++;
     const database = this.database;
     const secrets = this.secrets;
@@ -1253,9 +1310,11 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     this.visibleTerminalOutcome = null;
     this.presenter.beginScan();
     this.setState({ status: 'scanning' });
-    let capture: NfcScanCaptureResult;
+    let capture: NfcScanCaptureResult | LinkCapture;
     try {
-      capture = await this.nfcScan.scan();
+      capture = link === 'second_tap'
+        ? await (this.nfcLifecycle.readAgain?.() ?? this.nfcScan.scan())
+        : link ?? await this.nfcScan.scan();
     } catch {
       capture = { status: 'unavailable' };
     }
@@ -1272,13 +1331,14 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       await this.publishReady(mode, captureOutcome(capture.status));
       return;
     }
-    if (!isCanonicalNfcUidPayload(capture.payload) || capture.capturedAt === undefined) {
+    if (('payload' in capture && !isCanonicalNfcUidPayload(capture.payload)) || capture.capturedAt === undefined) {
       await this.publishReady(mode, { status: 'unreadable' });
       return;
     }
     let item;
     try {
-      item = await database.lookupActiveItem(mobileLookupHmac(secrets.lookupKey, capture.payload));
+      item = await database.lookupActiveItem('resolved' in capture ? capture.resolved
+        : mobileLookupHmac(secrets.lookupKey, capture.payload));
     } catch (error) {
       if (!nativeIngress) throw error;
       this.nativeNfcIngressDiscarded();
@@ -1352,6 +1412,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     } as const;
     const draft: OfflineLifecycleEventDraft = Object.freeze({
       ...commonDraft,
+      ...(capture.sunProof ? { sunProof: capture.sunProof } : {}),
       workEvent: item.subjectType === 'break' ? Object.freeze({
         id: workEventId,
         subject: Object.freeze({ type: 'break' as const }),
@@ -1391,6 +1452,10 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     this.presenter.appended(workEventId, item.subjectType === 'break' ? '' : item.displayName);
     const queueCount = await database.queueCount();
     if (!this.isCurrent(generation)) return;
+    if (capture.sunProof && mode === 'authenticated' && queueCount === 1
+      && this.presentation.getState().online !== false && !this.scheduler?.waitingForServer?.()) {
+      this.scheduler?.markOnlineCapture(workEventId);
+    }
     this.setState(mode === 'offline' || this.scheduler?.waitingForServer?.()
       ? { status: 'saved_locally', queueCount }
       : { status: 'synchronizing', queueCount });

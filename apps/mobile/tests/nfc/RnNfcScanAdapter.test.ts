@@ -1,3 +1,4 @@
+import { proof, records } from './sunFixture';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTimestamp } from '@taptime/core';
 import type { TagEvent } from 'react-native-nfc-manager';
@@ -69,6 +70,34 @@ describe('RnNfcScanAdapter (Block D)', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('listens across separate discoveries without a timer or repeated registration', async () => {
+    const timer = vi.fn();
+    const adapter = createAdapter({ platform:'android', scheduleTimeout:timer });
+    const deliver = vi.fn(async () => {});
+    const listening = adapter.listen(deliver);
+    await vi.waitFor(() => expect(nfcManagerMock.registerTagEvent).toHaveBeenCalledOnce());
+    const discover = discoverListener();
+    discover({id:'04A1B2C3D4E5F6',ndefMessage:records});
+    await vi.waitFor(() => expect(deliver).toHaveBeenCalledWith(expect.objectContaining({sunProof:proof})));
+    // A second Android discovery is a new native event, after delivery has drained.
+    await new Promise(resolve => setImmediate(resolve));
+    discover({id:'04A1B2C3'});
+    await vi.waitFor(() => expect(deliver).toHaveBeenCalledTimes(2));
+    expect(timer).not.toHaveBeenCalled();
+    await adapter.cancelCapture();
+    await listening;
+    discover({id:'04A1B2C3'});
+    expect(deliver).toHaveBeenCalledTimes(2);
+    expect(nfcManagerMock.registerTagEvent).toHaveBeenCalledOnce();
+    expect(nfcManagerMock.unregisterTagEvent).toHaveBeenCalledOnce();
+  });
+
+  it('captures the second NDEF record together with the reader-mode UID', async () => {
+    const { result, listener } = await beginCapture();
+    listener({id:'04A1B2C3D4E5F6',ndefMessage:records});
+    expect(await result).toEqual({status:'captured',payload:'nfc:uid:v1:04A1B2C3D4E5F6',capturedAt,sunProof:proof});
   });
 
   it('captures identical UID evidence with absent, own or foreign NDEF URI', async () => {

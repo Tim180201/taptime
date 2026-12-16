@@ -124,15 +124,15 @@ export interface ResolvedScanContext {
     | { readonly type: 'break' };
 }
 
-export interface ScanContextResolutionCommand {
+export type ScanContextResolutionCommand = {
   readonly accessToken: string;
   readonly requestedOrganizationId: OrganizationId;
-  readonly payload: NfcPayload;
-}
+} & ({ readonly payload: NfcPayload } | { readonly sunProof: import('@taptime/core').SunProof });
 
 export type ScanContextResolution =
   | { readonly status: 'resolved'; readonly context: ResolvedScanContext }
   | { readonly status: 'not_resolved' }
+  | { readonly status: 'sun_version_unknown' } | { readonly status: 'sun_not_configured' }
   | { readonly status: 'rejected' };
 
 export interface ScanContextResolver {
@@ -405,6 +405,7 @@ export type BackendApiRoute =
   | 'offline_review_state'
   | 'scan_context'
   | 'scan_context_v2'
+  | 'scan_context_v3'
   | 'session'
   | 'session_v2'
   | 'restore_recovery' | 'restore_reviews' | 'restore_evidence' | 'restore_evidence_v2';
