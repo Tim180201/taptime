@@ -113,4 +113,9 @@ struct TapTimeLiveActivity: Widget {
     }
   }
 }
-@main struct TapTimeWidgetBundle: WidgetBundle { var body: some Widget { TapTimeLiveActivity() } }
+@main struct TapTimeWidgetBundle: WidgetBundle {
+  var body: some Widget {
+    TapTimeLiveActivity()
+    if #available(iOS 18.0, *) { StampControl() }
+  }
+}

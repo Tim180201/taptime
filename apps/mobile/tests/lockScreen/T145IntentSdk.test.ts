@@ -32,10 +32,10 @@ it.skipIf(process.platform!=='darwin')('typechecks runtime, widget and app inten
   };
   try {
     compile(['-emit-module','-parse-as-library','-module-name','TapTimeLockScreen','-emit-module-path',join(out,'TapTimeLockScreen.swiftmodule'),
-      ...['LockScreenModel','LockScreenEngine','LockScreenStorage','LockScreenHttp','LockScreenAttributes','TapTimeLockScreenRuntime'].map(name=>file(`ios/${name}.swift`))]);
+      ...['LockScreenModel','LockScreenEngine','LockScreenStorage','LockScreenHttp','LockScreenAttributes','TapTimeLockScreenRuntime','StampRequest'].map(name=>file(`ios/${name}.swift`))]);
     compile(['-typecheck','-application-extension','-D','TAPTIME_WIDGET',file('ios/LockScreenModel.swift'),file('ios/LockScreenAttributes.swift'),
-      file('widget/LockScreenActionIntent.swift'),file('widget/TapTimeLiveActivity.swift')]);
-    compile(['-typecheck','-I',out,file('widget/LockScreenActionIntent.swift'),file('widget/TapTimeForegroundLaunch.swift')]);
+      file('widget/LockScreenActionIntent.swift'),file('widget/StampControl.swift'),file('widget/TapTimeLiveActivity.swift')]);
+    compile(['-typecheck','-I',out,file('widget/LockScreenActionIntent.swift'),file('widget/StampControl.swift'),file('widget/TapTimeForegroundLaunch.swift')]);
     const sil=compile(['-emit-silgen','-I',out,file('widget/LockScreenActionIntent.swift')]).stdout;
     expect(sil).toContain('#AppIntent.supportedModes!getter');
     expect(sil).toContain('#AppIntent.authenticationPolicy!getter');

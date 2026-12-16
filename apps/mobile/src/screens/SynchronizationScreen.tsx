@@ -13,9 +13,19 @@ import { useMobileTokens } from '../design/useMobileTheme';
 import { canSendNow, indicatorTone, syncIndicator, transferTitle, type SyncIndicator } from '../navigation/presentation';
 import { presentScanState } from './ScanScreen';
 
-function presentLockScreenTap(tap:LockScreenTapDiagnostic):string {
-  const at=new Date(tap.at).toLocaleString('de-DE',{timeZone:'Europe/Berlin',day:'2-digit',month:'2-digit',
+function tapTime(time: string | number) {
+  return new Date(time).toLocaleString('de-DE',{timeZone:'Europe/Berlin',day:'2-digit',month:'2-digit',
     year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+}
+
+const stampResults = {
+  waiting: 'Wartet auf den Leser', started: 'Leser gestartet', setup: 'Karteneinrichtung läuft',
+  busy: 'Erfassung läuft bereits', sign_in: 'Anmeldung erforderlich', discarded: 'Aufruf verworfen',
+  unavailable: 'Leser nicht verfügbar',
+};
+
+function presentLockScreenTap(tap:LockScreenTapDiagnostic):string {
+  const at = tapTime(tap.at);
   const app={active:'Vordergrund',inactive:'inaktiv',background:'Hintergrund'}[tap.appState];
   return `Letzter Sperrbildschirm-Tipp: ${at} · Aufruf angekommen: ${tap.performRan?'ja':'nein'} · App: ${app} · Geschützte Daten: ${tap.protectedDataAvailable?'verfügbar':'gesperrt'} · Ergebnis: ${tap.result}`;
 }
@@ -84,6 +94,9 @@ export function SynchronizationScreen({ scan, indicator, signOut, lockScreen }: 
       : 'Die laufende Zeit kann auf deinem Sperrbildschirm erscheinen. Erlaube dafür Benachrichtigungen in den Einstellungen.'}</Text><ActionButton title="Einstellungen öffnen" onPress={()=>lockScreen?.openSettings()}/></Card> : null}
     {lockScreenState?.lastTap ? <Text style={{color:mobileTokens.color.textMuted,fontSize:13}}>
       {presentLockScreenTap(lockScreenState.lastTap)}
+    </Text> : null}
+    {cards?.lastStamp ? <Text style={{color:mobileTokens.color.textMuted,fontSize:13}}>
+      {`Letzter Tipp auf „Stempeln“: ${tapTime(cards.lastStamp.at)} · Aufruf angekommen: ja · Ergebnis: ${stampResults[cards.lastStamp.result]}`}
     </Text> : null}
     {cards && cards.enabled !== null ? <Card>
       <View style={{flexDirection:'row',alignItems:'center',gap:12}}>

@@ -15,17 +15,25 @@ interface Capture {
   listenForCards(visible: () => boolean): Promise<void>;
   stopListening(): Promise<void>;
 }
+export interface StampControl {
+  matches(url: string): boolean;
+  setupActive(): boolean;
+  subscribe(receive: (url: string) => void): () => void;
+}
+type StampResult = 'waiting' | 'started' | 'setup' | 'busy' | 'sign_in' | 'discarded' | 'unavailable';
 export interface CardOpeningState {
   readonly enabled: boolean | null;
   readonly preferenceError?: boolean;
   readonly notice: LinkNotice | null;
   readonly opening: number;
   readonly processing: boolean;
+  readonly lastStamp?: { readonly at: number; readonly result: StampResult };
 }
 export interface CardOpeningCapability {
   getState(): CardOpeningState;
   subscribe(listener: () => void): () => void;
   setVisible(visible: boolean): void;
+  setSetupVisible(visible: boolean): void;
   setEnabled(enabled: boolean): Promise<void>;
 }
 interface Links {
@@ -37,7 +45,7 @@ const initial: CardOpeningState = { enabled: null, notice: null, opening: 0, pro
 const preference = (owner: Owner) => 'nfc.scan.v1.' + owner.organizationId + '.' + owner.userId;
 
 // Own the initial URL, subsequent deliveries and auto-start in one place. React receives
-// only the preference, fixed notice codes and a signal to return to the capture tab.
+// only the preference, fixed notices, a tap diagnostic and a signal to return to capture.
 export class CardOpening {
   private state = initial;
   private listeners = new Set<() => void>();
@@ -47,10 +55,11 @@ export class CardOpening {
   private ready = false;
   private initialRead = false;
   private visible = false;
+  private setupVisible = false;
   private opened = false;
   private processing = 0;
-  private pending: { url: string | null; session?: LinkSession | null }[] = [];
-  private requestedRead: { session: LinkSession; grantReady: boolean } | null = null;
+  private pending: { url: string | null; session?: LinkSession | null; stampAt?: number }[] = [];
+  private requestedRead: { session: LinkSession; grantReady: boolean; stampAt?: number } | null = null;
   private preferenceKey: string | null = null;
   private listening = false;
   private startTimer?: ReturnType<typeof setTimeout>;
@@ -63,14 +72,16 @@ export class CardOpening {
     private readonly store: CardStore,
     private readonly receiver: SunLinkReceiver,
     private readonly capture: Capture,
+    private readonly control?: StampControl,
   ) {}
 
   readonly capability: CardOpeningCapability = Object.freeze({
     getState: () => this.state,
     subscribe: (listener: () => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener); },
+    setSetupVisible: (visible: boolean) => { this.setupVisible = visible; },
     setVisible: (visible: boolean) => {
       if (this.visible && !visible) {
-        this.requestedRead = null;
+        this.endRead('discarded');
         if (!this.processing && !this.pending.length) this.opened = false;
       }
       this.visible = visible;
@@ -91,7 +102,8 @@ export class CardOpening {
     this.active = this.app.currentState === 'active';
     const app = this.app.addEventListener('change', state => {
       if (state === 'background') {
-        this.requestedRead = null;
+        this.endRead('discarded');
+        this.dropPendingStamp('discarded');
         this.opened = this.pending.length > 0 || this.processing > 0;
         this.active = false;
       } else this.active = state === 'active';
@@ -100,21 +112,34 @@ export class CardOpening {
     this.subscriptions.push(() => app.remove(), this.capture.subscribe(() => this.update()));
     if (this.platform !== 'ios') { this.initialRead = true; return; }
     const receive = (url: string | null) => {
-      if (this.lifetime !== lifetime || !url || !/^https:\/\/taptura\.de\/tag(?:[?#]|$)/.test(url)) return;
+      if (this.lifetime !== lifetime || !url) return;
+      const stampAt = this.control?.matches(url) ? Date.now() : undefined;
+      if (stampAt === undefined && !/^https:\/\/taptura\.de\/tag(?:[?#]|$)/.test(url)) return;
       this.opened = true;
       clearTimeout(this.startTimer);
       this.startTimer = undefined;
-      // Plain UID links and damaged proofs can only request a physical read.
-      const address = proofFromLink(url) ? url : null;
+      // A card delivery wins over the button, regardless of startup delivery order.
+      if (stampAt !== undefined) {
+        if (this.inSetup()) return this.stamp(stampAt, 'setup');
+        if (this.processing || this.pending.length || this.requestedRead || this.capture.getState().status === 'scanning') {
+          return this.stamp(stampAt, 'busy');
+        }
+      } else {
+        this.dropPendingStamp('busy');
+        if (this.requestedRead?.stampAt !== undefined) this.endRead('busy');
+      }
+      // The control, UID links and damaged proofs can only request a physical read.
+      const address = stampAt === undefined && proofFromLink(url) ? url : null;
       if (!this.pending.some(item => item.url === address)) {
         // Cold starts bind after account restoration. Never reassign a warm tap
         // to an account that signs in while the app is resuming.
-        this.pending.push({ url: address, session: this.ready ? this.capture.linkSession() : undefined });
+        this.pending.push({ url: address, stampAt, session: this.ready ? this.capture.linkSession() : undefined });
       }
       this.update();
     };
     const subscription = this.links.addEventListener('url', event => receive(event.url));
     this.subscriptions.push(() => subscription.remove());
+    if (this.control) this.subscriptions.push(this.control.subscribe(receive));
     void this.links.getInitialURL().then(receive, () => undefined).then(() => {
       if (lifetime === this.lifetime) { this.initialRead = true; this.update(); }
     });
@@ -135,6 +160,7 @@ export class CardOpening {
     clearTimeout(this.noticeTimer);
     this.startTimer = undefined;
     this.ready = this.initialRead = this.active = this.opened = this.visible = false;
+    this.setupVisible = false;
     this.pending = [];
     this.requestedRead = null;
     this.processing = 0;
@@ -154,13 +180,34 @@ export class CardOpening {
     this.noticeTimer = setTimeout(() => this.publish({notice:null}), 6000);
   }
 
+  private inSetup() {
+    return this.setupVisible || this.control?.setupActive();
+  }
+
+  private stamp(at: number | undefined, result: StampResult) {
+    if (at !== undefined) this.publish({lastStamp: {at, result}});
+  }
+
+  private dropPendingStamp(result: StampResult) {
+    const stamp = this.pending.find(item => item.stampAt !== undefined);
+    if (!stamp) return;
+    this.pending = this.pending.filter(item => item !== stamp);
+    this.stamp(stamp.stampAt, result);
+  }
+
+  private endRead(result: StampResult) {
+    const request = this.requestedRead;
+    this.requestedRead = null;
+    this.stamp(request?.stampAt, result);
+  }
+
   private update() {
     if (!this.ready || !this.initialRead) return;
     const owner = this.capture.cardOwner();
     const key = owner && preference(owner);
     if (this.preferenceKey !== key) {
       this.preferenceKey = key;
-      this.publish({enabled:null,notice:null,preferenceError:false});
+      this.publish({enabled:null,notice:null,preferenceError:false,lastStamp:undefined});
       if (owner && key) {
         void this.store.read(key).then(value => {
           if (key !== this.preferenceKey) return;
@@ -171,14 +218,20 @@ export class CardOpening {
     }
     const lifetime = this.lifetime;
     if (this.active && this.pending.length) {
-      for (const {url, session: original} of this.pending.splice(0)) {
+      for (const {url, session: original, stampAt} of this.pending.splice(0)) {
         const session = original === undefined ? this.capture.linkSession() : original;
         if (session && !session.current()) continue;
+        if (stampAt !== undefined && this.inSetup()) { this.stamp(stampAt, 'setup'); continue; }
         this.requestedRead = null;
         if (url === null) {
-          if (!session) { this.notice('sign_in'); continue; }
-          const request = {session, grantReady:false};
+          if (!session) {
+            if (stampAt !== undefined) this.stamp(stampAt, 'sign_in');
+            else this.notice('sign_in');
+            continue;
+          }
+          const request = {session, stampAt, grantReady:false};
           this.requestedRead = request;
+          this.stamp(stampAt, 'waiting');
           this.publish({opening:this.state.opening + 1,notice:null});
           // Other foreground listeners can start renewal in the same AppState
           // dispatch. Wait for it before opening a reader it would cancel.
@@ -204,11 +257,21 @@ export class CardOpening {
     // Wait for navigation and the local grant. An already open reader handles
     // a late notification itself. Consume the request before scan publishes state.
     if (this.requestedRead) {
-      if (!this.requestedRead.session.current() || this.capture.getState().status === 'scanning') {
+      const {session, stampAt} = this.requestedRead;
+      if (!session.current()) {
         this.requestedRead = null;
+      } else if (this.capture.getState().status === 'scanning') {
+        this.endRead('busy');
+      } else if (stampAt !== undefined && this.inSetup()) {
+        this.endRead('setup');
       } else if (this.requestedRead.grantReady && this.active && this.visible && this.capture.canReadCard()) {
-        this.requestedRead = null;
-        void this.capture.scan().catch(() => this.notice('unavailable'));
+        this.endRead('started');
+        const started = this.state.lastStamp;
+        void this.capture.scan().catch(() => {
+          if (this.lifetime !== lifetime || !session.current() || this.state.lastStamp !== started) return;
+          this.stamp(stampAt, 'unavailable');
+          this.notice('unavailable');
+        });
       }
     }
     const eligible = () => this.lifetime === lifetime && this.active && this.visible

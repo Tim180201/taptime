@@ -5,6 +5,7 @@ import { CardOpening } from '../../src/nfc/CardOpening';
 import { SunLinkReceiver } from '../../src/nfc/SunLink';
 import { link, proof } from './sunFixture';
 
+const stamp = 'taptime://lock-screen/stempeln';
 function fixture(platform = 'ios', initial: string | null = null, role: ProductMembershipRole = 'employee') {
   let appState!: (value:AppStateStatus) => void;
   let url!: (value:{url:string}) => void;
@@ -29,12 +30,17 @@ function fixture(platform = 'ios', initial: string | null = null, role: ProductM
     scan:vi.fn(async () => {}), listenForCards:vi.fn((_visible:() => boolean) => new Promise<void>(resolve => { end = resolve; })),
     stopListening:vi.fn(async () => end()),
   };
+  const setupActive = vi.fn(() => false);
+  let control!: (url:string) => void;
   const service = new CardOpening(platform, {
     currentState:'active',addEventListener(_,listener) { appState = listener; return {remove() {}}; },
   }, {
     getInitialURL:async () => initial,
     addEventListener(_,listener) { url = listener; return {remove() {}}; },
-  },store,new SunLinkReceiver(new URL('https://api.example.test'),{post},store),capture);
+  },store,new SunLinkReceiver(new URL('https://api.example.test'),{post},store),capture,{
+    matches: url => url === stamp, setupActive,
+    subscribe(receive) { control = receive; return () => {}; },
+  });
   const cards = service.capability;
   const start = async (visible = true) => {
     service.start();
@@ -42,13 +48,171 @@ function fixture(platform = 'ios', initial: string | null = null, role: ProductM
     await service.restored();
     await vi.advanceTimersByTimeAsync(500);
   };
-  return {start,cards,capture,session,post,stored,stop:() => service.stop(),
+  return {start,cards,capture,session,post,stored,setupActive,stamp:() => control(stamp),stop:() => service.stop(),
     change:(userId:string | null) => { owner = userId ? {...person,userId} : null; changed?.(); },
     app:(state:AppStateStatus) => appState(state),link:(address = link) => url({url:address})};
 }
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
+
+it.each(['employee','administrator'] as const)('opens one cold Stempeln read for %s and stays closed after cancellation',async role => {
+  const h = fixture('ios',stamp,role);
+  h.capture.scan.mockImplementationOnce(async () => h.cards.setVisible(true));
+  await h.start();
+  expect(h.cards.getState()).toMatchObject({opening:1,enabled:role === 'employee',notice:null});
+  expect(h.cards.getState().lastStamp).toEqual({at:expect.any(Number),result:'started'});
+  h.app('inactive');
+  h.app('active');
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(h.capture.scan).toHaveBeenCalledOnce();
+  expect(h.post).not.toHaveBeenCalled();
+  expect(h.session.capture).not.toHaveBeenCalled();
+  expect(h.stored.size).toBe(0);
+  h.change(null);
+  expect(h.cards.getState().lastStamp).toBeUndefined();
+  h.stop();
+});
+
+it('waits for foreground, navigation and grant renewal on a warm control tap with auto-start off',async () => {
+  const h = fixture();
+  await h.start(false);
+  await h.cards.setEnabled(false);
+  let grant!: () => void;
+  h.capture.waitForCaptureGrant = () => new Promise(resolve => { grant = resolve; });
+  h.app('background');
+  h.stamp();
+  expect(h.cards.getState().opening).toBe(0);
+  h.app('active');
+  await vi.advanceTimersByTimeAsync(500);
+  expect(h.cards.getState()).toMatchObject({opening:1,lastStamp:{result:'waiting'}});
+  h.cards.setVisible(true);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(h.capture.scan).not.toHaveBeenCalled();
+  grant();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(h.capture.scan).toHaveBeenCalledOnce();
+  expect(h.cards.getState().lastStamp?.result).toBe('started');
+  h.stop();
+});
+
+it.each(['cold','warm'] as const)('discards a signed-out %s control tap even when sign-in follows',async kind => {
+  const h = fixture('ios',kind === 'cold' ? stamp : null);
+  h.change(null);
+  await h.start(false);
+  if (kind === 'warm') h.stamp();
+  expect(h.cards.getState()).toMatchObject({opening:0,lastStamp:{result:'sign_in'}});
+  h.change('one');
+  h.cards.setVisible(true);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(h.capture.scan).not.toHaveBeenCalled();
+  h.stop();
+});
+
+it('ignores a foreign control URL and reports only a fixed result when the reader fails',async () => {
+  const h = fixture('ios','foreign://lock-screen/stempeln','administrator');
+  await h.start();
+  expect(h.cards.getState().opening).toBe(0);
+  expect(h.capture.scan).not.toHaveBeenCalled();
+  h.capture.scan.mockRejectedValueOnce(new Error(link));
+  h.stamp();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(h.cards.getState().lastStamp).toEqual({at:expect.any(Number),result:'unavailable'});
+  expect(JSON.stringify(h.cards.getState())).not.toContain(proof.e);
+  h.stop();
+});
+
+it.each(['account','restart','next tap','account after UID','restart after UID'] as const)(
+  'does not replace diagnostics with a late failure after %s',async phase => {
+    const h = fixture('ios',null,'administrator');
+    await h.start();
+    let reject!: () => void;
+    h.capture.scan.mockImplementationOnce(() => new Promise((_,fail) => { reject = () => fail(new Error(link)); }));
+    if (phase.endsWith('UID')) h.link(link.split('?')[0]);
+    else h.stamp();
+    await vi.advanceTimersByTimeAsync(500);
+    if (phase.startsWith('account')) { h.session.current = () => false; h.change('two'); }
+    else if (phase.startsWith('restart')) { h.stop(); await h.start(); }
+    else h.stamp();
+    await vi.advanceTimersByTimeAsync(500);
+    const last = h.cards.getState().lastStamp;
+    reject();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(h.cards.getState().lastStamp).toEqual(last);
+    expect(h.cards.getState().notice).toBeNull();
+    h.stop();
+  });
+
+it.each(['arrival','resume','grant'] as const)('protects card setup at control %s',async phase => {
+  const h = fixture('ios',null,'administrator');
+  await h.start(false);
+  h.app('inactive');
+  h.setupActive.mockReturnValue(phase === 'arrival');
+  h.stamp();
+  h.setupActive.mockReturnValue(phase === 'resume');
+  h.app('active');
+  h.setupActive.mockReturnValue(phase === 'grant');
+  await vi.advanceTimersByTimeAsync(500);
+  expect(h.cards.getState()).toMatchObject({opening:phase === 'grant' ? 1 : 0,lastStamp:{result:'setup'}});
+  h.setupActive.mockReturnValue(false);
+  h.cards.setVisible(true);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(h.capture.scan).not.toHaveBeenCalled();
+  h.stop();
+});
+
+it.each(['card queued','card processing','control queued','control waiting'] as const)(
+  'gives a card link priority over Stempeln (%s)',async order => {
+    const h = fixture('ios',null,'administrator');
+    await h.start(false);
+    if (order.endsWith('queued')) h.app('inactive');
+    if (order.startsWith('card')) { h.link(); h.stamp(); }
+    else { h.stamp(); h.link(); }
+    h.app('active');
+    h.cards.setVisible(true);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(h.session.capture).toHaveBeenCalledOnce();
+    expect(h.capture.scan).not.toHaveBeenCalled();
+    expect(h.cards.getState().lastStamp).toEqual({at:expect.any(Number),result:'busy'});
+    h.stop();
+  });
+
+it.each(['scanning','requested'] as const)('never adds a second reader when a reader is %s',async phase => {
+  const h = fixture('ios',null,'administrator');
+  await h.start(false);
+  if (phase === 'requested') h.link(link.split('?')[0]);
+  else h.capture.getState = () => ({status:'scanning'});
+  h.stamp();
+  h.capture.getState = () => ({status:'ready'});
+  h.cards.setVisible(true);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(h.cards.getState().opening).toBe(phase === 'requested' ? 1 : 0);
+  expect(h.capture.scan).toHaveBeenCalledTimes(phase === 'requested' ? 1 : 0);
+  h.stop();
+});
+
+it.each(['account','background','leave','scan','background before resume'] as const)(
+  'expires a control request on %s before the reader is ready',async reason => {
+    const h = fixture('ios',null,'administrator');
+    await h.start();
+    h.capture.canReadCard = () => false;
+    if (reason === 'background before resume') h.app('inactive');
+    h.stamp();
+    await vi.advanceTimersByTimeAsync(500);
+    if (reason === 'account') { h.session.current = () => false; h.change('two'); }
+    else if (reason === 'leave') h.cards.setVisible(false);
+    else if (reason === 'scan') {
+      h.capture.getState = () => ({status:'scanning'});
+      h.cards.setVisible(true);
+      h.capture.getState = () => ({status:'ready'});
+    } else h.app('background');
+    h.capture.canReadCard = () => true;
+    h.app('active');
+    h.cards.setVisible(true);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(h.capture.scan).not.toHaveBeenCalled();
+    h.stop();
+  });
 
 it.each([['administrator',false],['standortleitung',false],['employee',true]] as const)(
   'defaults to the role of %s and persists a switch per person across restarts',async (role,enabled) => {
