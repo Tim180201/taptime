@@ -2578,3 +2578,23 @@ Google Play folgt, sobald das Konto geklärt ist: Es ist privat angelegt; Testpf
 Organisationskonto umwandeln (D-U-N-S). Dafür braucht der PO das Android-Gerät.
 **Warum:** Rückfragen von Apple (Demo-Konto, Datenschutzangaben, Löschweg für Konten) zeigen sich so zwei bis drei
 Wochen früher. Empfehlung des TL, vom PO gewählt.
+
+## D-208 · Ein gemeinsamer Deploy nach T-073c · 15.12.2026 · Tim (PO)
+Die Server-Änderungen aus T-173 und T-073b (Migrationen 079 bis 081) und aus T-073c (Route
+`/v3/scan-context/resolve`, vollständiger Beleg auf `/v2/lifecycle-events`, Apple-Datei
+`/.well-known/apple-app-site-association` im Image der Startseite) gehen mit einem Deploy in Produktion, nach dem
+Merge von T-073c und vor dem gemeinsamen Test-Build. T-172 und T-073d ändern nur die App und hängen nicht davon ab.
+Kein Konsolenschritt für den Deploy-Controller (Inventar unverändert, Caddyfile darin enthalten). Vorher voller
+CI-Nachbau des TL auf dem Merge-Stand (D-171). Die Vorprüfung bei Apple (D-207) wartet auf diesen Deploy; ob dann ein
+Vorab-Build oder gleich der gemeinsame Build eingereicht wird, entscheidet der PO nach T-073d.
+**Warum:** Ein Deploy statt zwei spart dem PO einen Termin am Mac. Der TL hatte den früheren Deploy der fertigen Teile
+empfohlen (kleinere Schritte, Vorprüfung bei Apple früher); der PO hat sich für das Warten entschieden.
+
+## D-209 · iPhone: Kartenadresse ohne Nachweis öffnet den Leser · 15.12.2026 · Claude (TL), PO informiert
+Ergänzt D-202 und ADR-0026. Mit dem Universal Link öffnet die Mitteilung auch bei alten UID-Karten
+(`https://taptura.de/tag` ohne Nachweis) Taptura. Eine solche Adresse, ebenso eine beschädigte SUN-Adresse, führt zu
+keiner Anfrage an den Server und keinem Eintrag in der Merkliste; die App wechselt zu „Erfassen“ und startet den Leser
+genau einmal, auch wenn „Beim Öffnen direkt scannen“ aus ist. Abgemeldet zeigt sie nur den Anmeldehinweis. Umgesetzt
+in T-073c (#34); T-073d nutzt denselben Weg für den Knopf „Stempeln“.
+**Warum:** Befund des TL im Review von T-073c: Sonst entstand eine Schleife aus Mitteilung und Hinweis ohne
+Erfassung. Wer die Karte ans iPhone hält, will stempeln; deshalb gilt die Einstellung hier nicht.
