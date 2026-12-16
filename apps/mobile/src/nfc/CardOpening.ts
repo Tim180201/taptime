@@ -123,10 +123,11 @@ export class CardOpening {
       this.startTimer = undefined;
       // A card delivery wins over the button, regardless of startup delivery order.
       if (tap !== undefined) {
-        if (this.inSetup()) return this.skipForSetup(tap);
+        // Keep the existing read's auto-start suppression even if setup is still visible.
         if (this.processing || this.pending.length || this.requestedRead || this.capture.getState().status === 'scanning') {
           return this.stamp(tap, 'busy');
         }
+        if (this.inSetup()) return this.skipForSetup(tap);
       } else {
         this.dropPendingStamp('busy');
         if (this.requestedRead?.tap !== undefined) this.endRead('busy');

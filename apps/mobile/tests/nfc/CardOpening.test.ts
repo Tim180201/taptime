@@ -202,6 +202,33 @@ for (const enabled of [false,true]) {
     });
 }
 
+it.each(['queued','resolving','physical read'] as const)(
+  'keeps auto-start suppressed when Stempeln meets setup and a card is already %s',async phase => {
+    const h = fixture('ios',null,'administrator');
+    await h.start(false);
+    await h.cards.setEnabled(true);
+    h.cards.setSetupVisible(true);
+    if (phase === 'queued') h.app('inactive');
+    const answer = h.post.getMockImplementation()!;
+    h.post.mockImplementationOnce(async () => {
+      await new Promise(resolve => setTimeout(resolve,750));
+      return answer();
+    });
+    const physical = phase === 'physical read';
+    h.link(physical ? link.split('?')[0] : link);
+    h.stamp();
+    h.app('active');
+    h.cards.setSetupVisible(false);
+    h.cards.setVisible(true);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(h.cards.getState()).toMatchObject({opening:1,processing:!physical});
+    expect(h.capture.scan).toHaveBeenCalledTimes(physical ? 1 : 0);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(h.session.capture).toHaveBeenCalledTimes(physical ? 0 : 1);
+    expect(h.capture.scan).toHaveBeenCalledTimes(physical ? 1 : 0);
+    h.stop();
+  });
+
 it.each(['card queued','card processing','control queued','control waiting'] as const)(
   'gives a card link priority over Stempeln (%s)',async order => {
     const h = fixture('ios',null,'administrator');
