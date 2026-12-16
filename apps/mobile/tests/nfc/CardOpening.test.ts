@@ -103,6 +103,7 @@ it.each(['cold','warm'] as const)('discards a signed-out %s control tap even whe
   if (kind === 'warm') h.stamp();
   expect(h.cards.getState()).toMatchObject({opening:0,lastStamp:{result:'sign_in'}});
   h.change('one');
+  expect(h.cards.getState().lastStamp).toBeUndefined();
   h.cards.setVisible(true);
   await vi.advanceTimersByTimeAsync(1000);
   expect(h.capture.scan).not.toHaveBeenCalled();
@@ -143,23 +144,63 @@ it.each(['account','restart','next tap','account after UID','restart after UID']
     h.stop();
   });
 
-it.each(['arrival','resume','grant'] as const)('protects card setup at control %s',async phase => {
-  const h = fixture('ios',null,'administrator');
-  await h.start(false);
-  h.app('inactive');
-  h.setupActive.mockReturnValue(phase === 'arrival');
+it.each(['before resume','during grant','same millisecond'] as const)(
+  'keeps the newest Stempeln result when a second tap arrives %s',async phase => {
+    const h = fixture('ios',null,'administrator');
+    await h.start();
+    let grant!: () => void;
+    h.capture.waitForCaptureGrant = () => new Promise(resolve => { grant = resolve; });
+    if (phase === 'before resume') h.app('inactive');
+    h.stamp();
+    await vi.advanceTimersByTimeAsync(phase === 'same millisecond' ? 0 : 20);
+    h.stamp();
+    const last = {at:Date.now(),result:'busy'};
+    expect(h.cards.getState().lastStamp).toEqual(last);
+    h.app('active');
+    await vi.advanceTimersByTimeAsync(0);
+    grant();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(h.capture.scan).toHaveBeenCalledOnce();
+    expect(h.cards.getState().lastStamp).toEqual(last);
+    h.stop();
+  });
+
+it('does not rearm a visible capture screen during an outstanding setup operation',async () => {
+  const h = fixture();
+  await h.start();
+  h.setupActive.mockReturnValue(true);
   h.stamp();
-  h.setupActive.mockReturnValue(phase === 'resume');
+  h.app('inactive');
   h.app('active');
-  h.setupActive.mockReturnValue(phase === 'grant');
   await vi.advanceTimersByTimeAsync(500);
-  expect(h.cards.getState()).toMatchObject({opening:phase === 'grant' ? 1 : 0,lastStamp:{result:'setup'}});
-  h.setupActive.mockReturnValue(false);
-  h.cards.setVisible(true);
-  await vi.advanceTimersByTimeAsync(500);
-  expect(h.capture.scan).not.toHaveBeenCalled();
+  expect(h.capture.scan).toHaveBeenCalledOnce();
+  expect(h.cards.getState().lastStamp?.result).toBe('setup');
   h.stop();
 });
+
+for (const enabled of [false,true]) {
+  it.each(['arrival','resume','grant'] as const)(
+    `protects card setup at control %s and preserves auto-start (${enabled}) on the next visit`,async phase => {
+      const h = fixture('ios',null,'administrator');
+      await h.start(false);
+      await h.cards.setEnabled(enabled);
+      h.app('inactive');
+      h.setupActive.mockReturnValue(phase === 'arrival');
+      h.stamp();
+      h.setupActive.mockReturnValue(phase === 'resume');
+      h.app('active');
+      h.setupActive.mockReturnValue(phase === 'grant');
+      await vi.advanceTimersByTimeAsync(500);
+      expect(h.cards.getState()).toMatchObject({opening:phase === 'grant' ? 1 : 0,lastStamp:{result:'setup'}});
+      expect(h.capture.scan).not.toHaveBeenCalled();
+      h.setupActive.mockReturnValue(false);
+      h.cards.setVisible(true);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(h.capture.scan).toHaveBeenCalledTimes(enabled ? 1 : 0);
+      expect(h.cards.getState().lastStamp?.result).toBe('setup');
+      h.stop();
+    });
+}
 
 it.each(['card queued','card processing','control queued','control waiting'] as const)(
   'gives a card link priority over Stempeln (%s)',async order => {
