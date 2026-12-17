@@ -52,8 +52,8 @@ function variables(css:string,theme:string){
  expect(rule,`explicit ${theme} palette`).toBeDefined();
  return Object.fromEntries([...rule![2].matchAll(/--color-([\w-]+):\s*(#[\da-f]{6})/gi)].map(m=>[m[1],m[2].toUpperCase()]));
 }
-for(const app of ['admin-web','operator-web','landing-web'])it(`${app}: specified tokens and contrast pairs in both CSS themes`,()=>{
- const css=readFileSync(resolve(root,`apps/${app}/src/${app==='landing-web'?'style':'styles'}.css`),'utf8');
+for(const app of ['admin-web','operator-web'])it(`${app}: specified tokens and contrast pairs in both CSS themes`,()=>{
+ const css=readFileSync(resolve(root,`apps/${app}/src/styles.css`),'utf8');
  for(const theme of ['dark','light']){
   const colors=variables(css,theme);
   for(const [name,value]of Object.entries(palettes[theme])){
@@ -69,6 +69,37 @@ for(const app of ['admin-web','operator-web','landing-web'])it(`${app}: specifie
  }
  expect(css).toContain('prefers-color-scheme: light');
 });
+it('landing-web: the dark palette and text contrast include the card, brand previews and actions', () => {
+  const css = readFileSync(resolve(root, 'apps/landing-web/src/style.css'), 'utf8');
+  const rule = css.match(/:root\s*\{([^}]*)\}/)![1];
+  expect(rule).toMatch(/color-scheme:\s*dark\s*;/);
+  const colors = Object.fromEntries([...rule.matchAll(/--color-([\w-]+):\s*(#[\da-f]{6})/gi)]
+    .map(match => [match[1], match[2].toUpperCase()]));
+  for (const [name, value] of Object.entries(palettes.dark)) {
+    if (name !== 'band' && name !== 'band-line') expect(colors[name], name).toBe(value);
+  }
+
+  const landingPairs = [...pairs];
+  for (const bg of ['ground', 'surface', 'surface-raised', 'deep']) {
+    for (const fg of ['text', 'text-muted', 'copy', 'accent', 'notice', 'error']) {
+      landingPairs.push([fg, bg, textMinimum]);
+    }
+  }
+  for (const bg of ['card', 'card-deep']) {
+    for (const fg of ['text', 'copy']) landingPairs.push([fg, bg, textMinimum]);
+  }
+  for (const match of css.matchAll(/--sample:\s*var\(--color-([\w-]+)\)/g)) {
+    landingPairs.push([match[1], 'surface', textMinimum], ['deep', match[1], graphicMinimum]);
+  }
+  landingPairs.push(['on-action', 'hover', textMinimum], ['ground', 'accent', textMinimum]);
+  for (const [fg, bg, minimum] of landingPairs) {
+    expect(colors[fg], fg).toBeDefined();
+    expect(colors[bg], bg).toBeDefined();
+    const a = luminance(colors[fg]), b = luminance(colors[bg]);
+    expect((Math.max(a, b) + .05) / (Math.min(a, b) + .05), `landing: ${fg}/${bg}`).toBeGreaterThanOrEqual(minimum);
+  }
+});
+
 for(const app of ['admin-web','operator-web','landing-web'])it(`${app}: hex colours occur only in variable declarations`,()=>{
  const walk=(dir:string):string[]=>readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(resolve(dir,e.name)):/\.(css|tsx?|html)$/.test(e.name)?[resolve(dir,e.name)]:[]);
  const html=readdirSync(resolve(root,`apps/${app}`)).filter(name=>name.endsWith('.html')).map(name=>resolve(root,`apps/${app}`,name));

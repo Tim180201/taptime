@@ -1,15 +1,22 @@
-export function renderContact(box: HTMLElement, address: string): void {
-  const slot = document.createElement('div');
-  slot.className = 'mail-slot';
-  slot.textContent = address || 'E-Mail-Adresse folgt';
-  box.replaceChildren(slot);
-  if (!address) return;
-  const link = document.createElement('a');
-  link.className = 'btn btn-ghost';
-  link.href = `mailto:${address}`;
-  link.textContent = 'Pilot per E-Mail anfragen';
-  const purpose = document.createElement('p');
-  purpose.className = 'note';
-  purpose.textContent = 'Wir verwenden Ihre Angaben nur, um Ihre Anfrage zu beantworten.';
-  box.append(link, purpose);
+import product from '../../../shared/product.json' with { type: 'json' };
+
+const domain = new URL(product.appUrl).hostname;
+const email = `kontakt@${domain}`;
+const message = [
+  'Betrieb:',
+  'Ihr Name:',
+  'E-Mail-Adresse für die Einladung:',
+  'Ungefähre Zahl der Mitarbeiter:',
+  'Branche:',
+].join('\r\n\r\n');
+
+// Render the complete links at build time so they also work without JavaScript.
+export function landingHtml(html: string): string {
+  const request = `mailto:${email}?subject=`;
+  return html
+    .replaceAll('%PORTAL_HOST%', `portal.${domain}`)
+    .replaceAll('%CONTACT_EMAIL%', email)
+    .replaceAll('%START_MAIL%', request + encodeURIComponent(`${product.name} kostenlos starten`) + '&amp;body=' + encodeURIComponent(message))
+    .replaceAll('%DEMO_MAIL%', request + encodeURIComponent(`${product.name} Demo`))
+    .replaceAll('%YEAR%', String(new Date().getFullYear()));
 }

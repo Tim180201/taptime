@@ -4,6 +4,7 @@
 
 ### Geändert
 
+- Auf der neuen Startseite können Sie die Zeiterfassung mit Karte ausprobieren, den Preis für Ihr Team berechnen und den kostenlosen Start per E-Mail anfragen.
 - Der Betreiber kann die Zieladresse für Einladungen mit einem Konsolenbefehl ändern. Die neue Adresse gilt sofort.
 - Oben in der App siehst du den Namen, den dein Betrieb für dich hinterlegt hat. Ohne hinterlegten Namen oder beim Start ohne Netz bleibt es bei deiner E-Mail-Adresse.
 - Die Datenschutzerklärung beschreibt jetzt Karten mit Echtheitsnachweis und das Öffnen über die Mitteilung am iPhone.

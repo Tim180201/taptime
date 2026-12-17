@@ -7,11 +7,12 @@ import { after, before, test } from 'node:test';
 import { launchBrowser, measure } from '../../../scripts/browser/harness.mjs';
 import { build } from 'vite';
 import axe from 'axe-core';
+import { checkCopy, checkAutoplay, checkLanding } from './landing.browser.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const output = mkdtempSync(join(tmpdir(), 't031-browser-'));
 const actualLinks = JSON.parse(readFileSync(join(root, 'src/appLinks.json'), 'utf8'));
-const product = JSON.parse(readFileSync(resolve(root, '../../shared/product.json'), 'utf8'));
+const normalize = text => text.replace(/\s+/gu, ' ').trim();
 const screenshots = process.env.TAPTIME_SCREENSHOTS;
 const caddy = readFileSync(resolve(root, '../../infrastructure/caddy/Caddyfile'), 'utf8');
 const csp = caddy.split('(landing_headers)')[1].match(/Content-Security-Policy "([^"]+)"/)[1];
@@ -32,7 +33,9 @@ for (const width of [390, 1440]) for (const route of ['/', '/app', '/tag', '/imp
       elements.forEach((el, index) => { el.style.fontSize = `${sizes[index] * 2}px`; });
     });
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth ? [] : [...document.querySelectorAll('body *')].filter(el => el.getBoundingClientRect().right > innerWidth + 1).map(el => [el.tagName, String(el.className), Math.round(el.getBoundingClientRect().right)]));
-    if (screenshots) { mkdirSync(screenshots, { recursive: true }); await page.screenshot({ path: join(screenshots, `t120-landing-${route.slice(1) || 'home'}-${width}-2x.png`), fullPage: true }); }
+    if (process.env.T161_SCREENSHOTS && route === '/') {
+      await page.screenshot({ fullPage: true, path: join(process.env.T161_SCREENSHOTS, width + '-text-2x.png') });
+    }
     assert.deepEqual(overflow, []);
     assert.deepEqual((await measure(page)).axe, []);
     if (screenshots) { mkdirSync(screenshots, { recursive: true }); await page.screenshot({ path: join(screenshots, `t120-landing-${route.slice(1) || 'home'}-${width}-2x.png`), fullPage: true }); }
@@ -42,8 +45,7 @@ before(async () => {
   await build({ root, envDir: false, logLevel: 'warn', plugins: [{ name: 'test-empty-app-links', enforce: 'pre', transform(_code, id) {
     if (id === join(root, 'src/appLinks.json')) return JSON.stringify({ ios: '', android: '' });
   } }], build: { emptyOutDir:true, outDir: join(output, 'empty') } });
-  await build({ root, envDir: false, logLevel: 'warn', plugins: [{ name: 'test-contact-configuration', enforce: 'pre', transform(code, id) {
-    if (id === join(root, 'src/config.ts')) return code.replace("contactEmail = ''", "contactEmail = 'pilot@example.invalid'");
+  await build({ root, envDir: false, logLevel: 'warn', plugins: [{ name: 'test-app-configuration', enforce: 'pre', transform(_code, id) {
     if (id === join(root, 'src/appLinks.json')) return JSON.stringify({ ios: 'https://testflight.apple.com/join/Synthetic', android: 'https://play.google.com/apps/testing/com.example.synthetic' });
   } }], build: { emptyOutDir:true, outDir: join(output, 'set') } });
   await build({ root, envDir: false, logLevel: 'warn', build: { emptyOutDir:true, outDir: join(output, 'actual') } });
@@ -88,8 +90,10 @@ for (const width of [320,360,390,1440]) for (const route of ['/', '/tag', '/app'
     const before = await page.locator('main').innerText();
     await page.goto(origin+'/tag?tag=must-not-be-read#private');
     assert.equal(await page.locator('main').innerText(), before);
-  } else if (route === '/') assert.equal(await page.locator('#contact a').count(), 0);
-  else {
+  } else if (route === '/') {
+    assert.equal(await page.locator('meta[name="robots"]').getAttribute('content'), 'noindex, nofollow');
+    assert.deepEqual((await measure(page)).geometry, []);
+  } else {
     assert.deepEqual((await measure(page)).geometry, []);
     if (route === '/app') {
       assert.equal(await page.locator('#app-download a').count(), 0);
@@ -106,71 +110,70 @@ for (const width of [320,360,390,1440]) for (const route of ['/', '/tag', '/app'
   }
   await page.close();
 });
-for (const width of [390, 1440]) for (const [theme, label] of [['light', 'Hell'], ['dark', 'Dunkel']]) test(`T129 landing ${theme}/${width}: announcement, images, FAQ, axe and local resources`, async () => {
-  const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce', colorScheme: theme === 'light' ? 'dark' : 'light' });
-  const foreign = [], errors = [], failed = [];
-  page.on('request', request => { if (!request.url().startsWith(origin + '/')) foreign.push(request.url()); });
+for (const width of [390, 768, 1024, 1440]) test(`landing at ${width}px: content without JavaScript under the landing CSP`, async () => {
+  const page = await browser.newPage({
+    viewport: { width, height: width === 390 ? 844 : 900 },
+    javaScriptEnabled: false, reducedMotion: 'reduce', colorScheme: 'light',
+  });
+  const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  page.on('response', response => { if (!response.ok()) failed.push([response.status(), response.url()]); });
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  page.on('response', response => { if (!response.ok()) errors.push(response.url()); });
+  await page.route('**/*', route => {
+    if (route.request().url().startsWith(origin + '/')) return route.continue();
+    errors.push(route.request().url());
+    return route.abort();
+  });
   try {
     await page.goto(origin);
     await page.evaluate(() => document.fonts.ready);
-    await page.getByRole('button', { name: label, exact: true }).click();
-    assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
-    assert.equal(await page.locator('html').evaluate(el => getComputedStyle(el).colorScheme), theme);
-    const section = page.getByRole('region', { name: 'Ihr Stempelpunkt. Ohne Kabel.' });
-    assert.equal(await section.getAttribute('id'), 'stempelpunkte');
-    assert.equal(await section.evaluate(el => el.previousElementSibling.id), 'ohne-tag');
-    await section.scrollIntoViewIfNeeded();
-    assert.equal(await section.locator('.eyebrow').textContent(), 'Bald verfügbar');
-    assert.equal(await section.locator('.eyebrow').isVisible(), true);
-    assert.equal(await section.locator('button, video, iframe').count(), 0);
-    assert.deepEqual(await section.locator('h3').allTextContents(), ['Einfach anbringen', 'Mit dem Handy stempeln', 'Flexibel erweitern']);
-    assert.deepEqual(await section.locator('figcaption b').allTextContents(), ['Wandrahmen', 'Tischkeil']);
-    const figures = section.locator('figure');
-    for (const figure of await figures.all()) {
-      assert.equal(await figure.locator('figcaption span').innerText(), 'Entwurf');
-      assert.equal(await figure.locator('figcaption').isVisible(), true);
-      const img = figure.getByRole('img');
-      assert.match(await img.getAttribute('alt'), /Entwurf.+(Wandrahmen|Tischkeil)/);
-      assert.equal(await img.getAttribute('loading'), 'lazy');
-      await img.scrollIntoViewIfNeeded();
-      await img.evaluate(el => el.decode());
-      const dimensions = await img.evaluate(el => ({ width: el.naturalWidth, height: el.naturalHeight }));
-      assert.ok(dimensions.width > 0 && dimensions.height > 0);
-      assert.equal(Number(await img.getAttribute('width')), dimensions.width);
-      assert.equal(Number(await img.getAttribute('height')), dimensions.height);
-      const url = new URL(await img.getAttribute('src'), origin);
-      assert.equal(url.origin, origin);
-      assert.equal(extname(url.pathname), '.jpg');
-      assert.ok(readFileSync(join(output, 'empty', url.pathname)).length <= 60_000, 'concept image exceeds 60 KB');
+    assert.equal(await page.locator('html').evaluate(el => getComputedStyle(el).colorScheme), 'dark');
+    assert.equal(await page.locator('#theme-control, #stempelpunkte, [role=tab], input[type=range]').count(), 0);
+    assert.doesNotMatch(await page.locator('body').textContent(), /Stempelpunkt|Tischkeil|Wandrahmen/);
+    const card = page.locator('.nfc-card');
+    assert.ok(await card.isVisible());
+    if (width === 390) assert.ok(await card.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+    assert.deepEqual(await page.locator('.results li').allTextContents(), ['Zeit läuft · 07:58', 'Zeit beendet · 12:04 · 4:06 h']);
+    assert.equal(normalize(await page.locator('.portal .entry').innerText()), 'Kunde Müller 07:58 – 12:04 4:06 h');
+    for (const id of ['erfassen', 'pruefen', 'auswerten', 'verwalten']) {
+      assert.ok(await page.locator(`#${id} h3`).isVisible());
+      assert.ok(await page.locator(`#${id} figcaption`).getByText(/Beispielansicht/).isVisible());
     }
-    const faq = page.locator('details').filter({ has: page.getByText('Was ist ein Stempelpunkt?', { exact: true }) });
-    await faq.locator('summary').click();
-    assert.equal(await faq.locator('p').innerText(), `Eine ${product.name}-Karte in einem festen Halter für Wand oder Schreibtisch. Er braucht weder Strom noch Netzwerk. Gestempelt wird mit dem Handy und der ${product.name}-App, wie bei jeder Karte. Die Stempelpunkte sind in Vorbereitung.`);
-    assert.equal(await faq.locator('p').isVisible(), true);
-    await section.scrollIntoViewIfNeeded();
-    assert.equal(await page.locator('[style], style, script:not([src])').count(), 0);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-    assert.deepEqual((await measure(page)).axe, []);
-    if (screenshots) {
-      mkdirSync(screenshots, { recursive: true });
-      // Fit the whole section below the sticky navigation for an unobscured section photo.
-      const sectionHeight = await section.evaluate(el => el.getBoundingClientRect().height);
-      await page.setViewportSize({ width, height: Math.ceil(sectionHeight) + 100 });
-      await section.evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
-      await section.screenshot({ path: join(screenshots, `t129-stempelpunkte-${theme}-${width}.png`) });
+    const prices = await page.locator('#preise tbody tr').evaluateAll(rows => rows.map(row => [...row.cells].map(cell => cell.innerText)));
+    assert.deepEqual(prices, [
+      ['bis 5', '0 €'], ['bis 10', '25 €'], ['bis 20', '49 €'], ['bis 35', '85 €'], ['bis 50', '119 €'],
+      ['bis 75', '175 €'], ['bis 100', '229 €'], ['bis 150', '339 €'], ['bis 200', '449 €'],
+    ]);
+    assert.equal(await page.locator('#preise tfoot td').innerText(), 'Auf Anfrage');
+    assert.ok(await page.getByText('Was passiert ohne Empfang?', { exact: true }).isVisible());
+    assert.match(await page.locator('.invitation').innerText(), /kontakt@taptura\.de/);
+    if (process.env.T161_SCREENSHOTS) {
+      await page.screenshot({ fullPage: true, path: join(process.env.T161_SCREENSHOTS, width + '-ohne-skript.png') });
     }
-    const contact = section.getByRole('link', { name: 'Interesse? Sprechen Sie uns an.', exact: true });
-    assert.equal(await section.getByRole('link').count(), 1);
-    assert.equal(await contact.getAttribute('href'), '#anfrage');
-    await contact.click();
-    assert.equal(new URL(page.url()).hash, '#anfrage');
-    assert.deepEqual(foreign, []);
+    const question = page.locator('#fragen details').last();
+    await question.locator('summary').click();
+    assert.ok(await question.locator('p').isVisible());
+    for (const link of await page.locator('.feature-links a').all()) {
+      const hash = await link.getAttribute('href');
+      await link.click();
+      await page.waitForURL(origin + '/' + hash);
+      assert.ok(await page.locator(hash + ' h3').evaluate(el => el.getBoundingClientRect().top < innerHeight));
+    }
+    if (width === 390) {
+      await page.locator('.menu summary').click();
+      await page.locator('.menu a[href="#preise"]').click();
+      await page.waitForURL(origin + '/#preise');
+      assert.ok(await page.locator('#preise h2').evaluate(el => {
+        const top = el.getBoundingClientRect().top;
+        return top > document.querySelector('.menu nav').getBoundingClientRect().bottom && top < innerHeight;
+      }));
+    }
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.deepEqual(await page.context().cookies(), []);
     assert.deepEqual(errors, []);
-    assert.deepEqual(failed, []);
   } finally { await page.close(); }
 });
+
 test('the built page redirects only to the file-configured destinations under strict CSP', async () => {
   for (const [userAgent, target] of [
     ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', 'https://testflight.apple.com/join/Synthetic'],
@@ -218,39 +221,10 @@ test('the real configuration renders its available desktop destinations and redi
     await page.close();
   }
 });
-test('pause cancels motion, resumes once, and reduced motion responds dynamically', async () => {
-  const page = await browser.newPage(); await page.goto(origin);
-  const pause = page.locator('#pauseBtn');
-  assert.equal(await pause.getAttribute('aria-label'), 'Animation anhalten');
-  await pause.click();
-  assert.equal(await pause.getAttribute('aria-pressed'), 'true');
-  const still = await page.locator('.hero .phone').evaluate(el=>getComputedStyle(el).transform);
-  await page.waitForTimeout(180);
-  assert.equal(await page.locator('.hero .phone').evaluate(el=>getComputedStyle(el).transform), still);
-  assert.ok(await page.locator('.headline .l2').evaluate(el=>getComputedStyle(el).animationPlayState.split(',').every(state=>state.trim()==='paused')));
-  await pause.click();
-  assert.equal(await pause.getAttribute('aria-pressed'), 'false');
-  await page.emulateMedia({reducedMotion:'reduce'});
-  assert.equal(await pause.isVisible(), false);
-  assert.equal(await page.locator('.hero .phone').evaluate(el=>getComputedStyle(el).animationName), 'none');
-  await page.emulateMedia({reducedMotion:'no-preference'});
-  assert.equal(await pause.isVisible(), true);
-  await page.locator('#sicherheit').scrollIntoViewIfNeeded();
-  assert.equal(await page.locator('[style]').count(), 0);
-  await page.close();
-});
-test('a configured build renders the mailto button and purpose sentence', async () => {
-  const page=await browser.newPage(); await page.goto(origin+'/configured/');
-  assert.equal(await page.locator('#contact a').getAttribute('href'),'mailto:pilot@example.invalid');
-  assert.match(await page.locator('#contact').innerText(),/Wir verwenden Ihre Angaben nur, um Ihre Anfrage zu beantworten\./);
-  await page.close();
-});
-
 const legalPages = [
   { path: '/impressum', title: 'Impressum', source: 'Impressum.md' },
   { path: '/datenschutz', title: 'Datenschutzerklärung', source: 'Datenschutzerklaerung.md' },
 ];
-const normalize = text => text.replace(/\s+/gu, ' ').trim();
 
 test('the privacy notice explains card verification and iPhone notifications', async () => {
   const page = await browser.newPage({ javaScriptEnabled: false });
@@ -310,11 +284,48 @@ for (const width of [320, 1440]) test(`legal pages at ${width}px are readable wi
     for (const from of ['/', '/app', '/tag', ...legalPages.map(page => page.path)]) {
       for (const { path, title } of legalPages) {
         await page.goto(origin + from);
-        await page.getByRole('contentinfo').getByRole('link', { name: title, exact: true }).click();
+        const name = from === '/' && path === '/datenschutz' ? 'Datenschutz' : title;
+        await page.getByRole('contentinfo').getByRole('link', { name, exact: true }).click();
         assert.equal(page.url(), origin + path);
         assert.ok(await page.getByRole('heading', { name: title, level: 1 }).isVisible());
       }
     }
     assert.deepEqual(foreign, []);
   } finally { await contactPage.close(); await page.close(); }
+});
+
+test('T161: every approved heading, paragraph, feature, link and question in the built HTML', async () => {
+  const page = await browser.newPage({ javaScriptEnabled: false });
+  try {
+    await page.goto(origin);
+    await checkCopy(page);
+  } finally { await page.close(); }
+});
+test('T161: one automatic example, pause, replay, double click, takeover and reduced motion', () => checkAutoplay(browser, origin));
+for (const width of [390, 768, 1024, 1440]) {
+  test(`T161: landing at ${width}px under the production CSP`, () => checkLanding(browser, origin, width));
+}
+
+test('T161: incomplete feature targets keep the readable sections instead of installing broken tabs', async () => {
+  for (const replacement of ['missing-target', 'no-links']) {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    try {
+      await page.route(origin + '/', async route => {
+        const response = await route.fetch();
+        const html = await response.text();
+        const body = replacement === 'missing-target'
+          ? html.replace('href="#pruefen"', 'href="#absent"')
+          : html.replace(/(<nav class="feature-links"[^>]*>)[\s\S]*?<\/nav>/, '$1</nav>');
+        assert.notEqual(body, html);
+        await route.fulfill({ response, body });
+      });
+      await page.goto(origin);
+      assert.ok(await page.getByRole('slider').isVisible());
+      assert.equal(await page.getByRole('tablist').count(), 0);
+      for (const heading of await page.locator('.feature h3').all()) assert.ok(await heading.isVisible());
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  }
 });
