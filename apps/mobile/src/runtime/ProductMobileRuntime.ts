@@ -1,7 +1,7 @@
 import { MobileBranding } from '../branding/MobileBranding';
 import { encodeAppVersion } from '@taptime/mobile-work-contract';
 import { createNativeLockScreen } from '../lockScreen/NativeLockScreen';
-import { createIosLockScreen } from '../lockScreen/IosLockScreen';
+import { createIosLockScreen, createIosStampControl } from '../lockScreen/IosLockScreen';
 import { LockScreenCoordinator } from '../lockScreen/LockScreenCoordinator';
 import { MobileAppActivity } from './MobileAppActivity';
 import { nativeBuildVersion } from 'expo-application';
@@ -181,10 +181,6 @@ export function createProductMobileRuntime(): ProductMobileRuntimeCreation {
       keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
     }),
   };
-  const cards = new CardOpening(Platform.OS, AppState, Linking, cardStorage, new SunLinkReceiver(
-    new URL(configuration.configuration.tapTimeApiBaseUrl),
-    new AuthenticatedHttpRequestExecutor(coordinator, appFetch, 3000), cardStorage,
-  ), scanOrchestrator);
   const offlineSchedulingLifecycle = new OfflineSchedulingLifecycle(scanOrchestrator);
   const nativeNfcIngressLifecycle = new NativeNfcIngressLifecycle(
     nativeNfcIngress,
@@ -226,6 +222,10 @@ export function createProductMobileRuntime(): ProductMobileRuntimeCreation {
     new NativeAndroidFeedback(),
     confirmCardSetup,
   );
+  const cards = new CardOpening(Platform.OS, AppState, Linking, cardStorage, new SunLinkReceiver(
+    new URL(configuration.configuration.tapTimeApiBaseUrl),
+    new AuthenticatedHttpRequestExecutor(coordinator, appFetch, 3000), cardStorage,
+  ), scanOrchestrator, createIosStampControl(Constants.expoConfig?.scheme, () => administrationCoordinator.isCardSetupActive()));
   const scanFeedback = new ScanFeedbackCoordinator(
     scanOrchestrator,
     new NativeAndroidFeedback(),

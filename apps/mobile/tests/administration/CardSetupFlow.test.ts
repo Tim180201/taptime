@@ -54,7 +54,11 @@ async function setup(role: 'administrator' | 'standortleitung' = 'administrator'
 
 it.each(['work','break'])('keeps %s setup in one capture and only signals after the final response', async kind => {
   const h = await setup();
+  const active = new Map<string,boolean>();
+  const release = h.coordinator.subscribe(() => active.set(h.coordinator.getState().status, h.coordinator.isCardSetupActive()));
   await (kind==='work'?h.run():h.coordinator.provisionBreak('Eingang'));
+  release();
+  expect(Object.fromEntries(active)).toMatchObject({capturing:true,writing:true,submitting:true,ready:false});
   const provision = kind==='work'?h.api.provisionTag:h.api.provisionBreakTag;
   expect(h.confirm).toHaveBeenCalledExactlyOnceWith('org');
   expect(h.nfc.scanWithTagAction).toHaveBeenCalledOnce();

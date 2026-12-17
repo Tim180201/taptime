@@ -5,6 +5,7 @@
 ### Geändert
 
 - In App und Portal kannst du Uhrzeiten beim Ändern, Nachtragen und Beenden per Zifferntastatur oder mit Rädchen einstellen. Im Portal geht das auch unter „Zeiten prüfen“ sowie mit Pfeiltasten und Mausrad.
+- Ab iOS 18 öffnet „Stempeln“ den Kartenleser direkt aus dem Kontrollzentrum, vom Sperrbildschirm oder über die Aktionstaste. Halte dann deine Karte ans iPhone.
 - Karten mit Echtheitsnachweis erfassen deine Zeit auch ohne Netz. Auf dem iPhone genügt mit Netz ein Tipp auf die Mitteilung. Unter „Übertragung“ kannst du „Beim Öffnen direkt scannen“ ein- oder ausschalten.
 - Die App bestätigt jede Erfassung einmal, auch ohne Netz. Wenn das Netz zurückkehrt, sendet sie wartende Erfassungen sofort. Einzelheiten stehen unter „Übertragung“.
 - Auf Android und iPhone kannst du Karten mit Echtheitsnachweis direkt in der App einrichten und nach dem Entfernen wieder zuordnen. Wenn der Kontakt abbricht, halte dieselbe Karte noch einmal ans Handy.

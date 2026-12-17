@@ -96,9 +96,11 @@ describe('native NFC intent boundary', () => {
         if (timing === 'before') deliver();
         const running = operation === 'setup' ? h.admin.provision(uuid(11), 'Eingang') : h.admin.inspectTag();
         await vi.waitFor(() => expect(h.readerScan).toHaveBeenCalledOnce());
+        expect(h.admin.isCardSetupActive()).toBe(true);
         if (timing === 'during') deliver();
         finishRead({ status: 'captured', payload: createCanonicalNfcUidPayload('04AABBCC') });
         await running;
+        expect(h.admin.isCardSetupActive()).toBe(false);
         expect(h.admin.getState()).toMatchObject({ outcome: { status: operation === 'setup' ? 'tag_provisioned' : 'tag_checked' } });
         if (timing === 'after') {
           h.advance(200);
@@ -374,18 +376,22 @@ describe('native NFC intent boundary', () => {
     } finally { await h.close(); }
   });
 
-  it.each(['UID','damaged SUN'])('captures only the physical iPhone read after a %s notification', async kind => {
+  it.each(['UID','damaged SUN','Stempeln','Stempeln offline'])('captures only the physical iPhone read after %s', async kind => {
     const h = ingressHarness();
     const store = {read:async () => '0',write:vi.fn(async () => {})};
     const post = vi.fn(async () => ({status:'unavailable' as const}));
+    const stamp = 'taptime://lock-screen/stempeln';
     const cards = new CardOpening('ios',{currentState:'active',addEventListener:() => ({remove(){}})},{
-      getInitialURL:async () => kind === 'UID' ? link.split('?')[0] : link.slice(0,-1),
+      getInitialURL:async () => kind === 'UID' ? link.split('?')[0] : kind === 'damaged SUN' ? link.slice(0,-1) : stamp,
       addEventListener:() => ({remove(){}}),
-    },store,new SunLinkReceiver(new URL('https://api.example.test'),{post},store),h.capture);
+    },store,new SunLinkReceiver(new URL('https://api.example.test'),{post},store),h.capture,{
+      matches:url => url === stamp,setupActive:() => h.admin.isCardSetupActive(),subscribe:() => () => {},
+    });
     const physicalProof = kind === 'UID' ? undefined : {...proof,e:'12'.repeat(16),c:'34'.repeat(8)};
     try {
       await h.runtime.start();
       await h.ready();
+      if (kind === 'Stempeln offline') h.capture.observeNetwork(false);
       h.readerScan.mockResolvedValueOnce({status:'captured',payload:createCanonicalNfcUidPayload('04AABBCC'),
         capturedAt:createTimestamp('2026-10-14T10:00:02.000Z'),sunProof:physicalProof});
       cards.start();
@@ -396,6 +402,7 @@ describe('native NFC intent boundary', () => {
       expect(h.appendEvent).toHaveBeenCalledOnce();
       expect(h.sent[0].workEvent.occurredAt).toBe('2026-10-14T10:00:02.000Z');
       expect(h.sent[0].workEvent.trigger.type).toBe('nfc');
+      expect(h.onlineSends).toEqual([!!physicalProof && kind !== 'Stempeln offline']);
       if (physicalProof) expect(h.sent[0]).toMatchObject({sunProof:physicalProof});
       else expect(h.sent[0]).not.toHaveProperty('sunProof');
       expect(post).not.toHaveBeenCalled();

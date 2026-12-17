@@ -37,6 +37,7 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
   ) {}
 
   getState(): AdminSetupState { return this.state; }
+  isCardSetupActive(): boolean { return this.tagOperation !== null || this.state.status === 'capturing'; }
   subscribe(listener: () => void): () => void { this.listeners.add(listener); return () => this.listeners.delete(listener); }
 
   private readonly searchEpochs=new Map<SearchKind,number>();

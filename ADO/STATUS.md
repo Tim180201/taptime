@@ -21,13 +21,14 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
   `de.taptura.app.productionvalidation` beim PO installiert, die alte Prüf-App entfernt; iPhone 17 an TestFlight
   übergeben. Mindest-Builds unverändert, sie kommen mit T-073 (D-200). Store: App Store Connect ist bis auf Build und
   Bildschirmfotos ausgefüllt (15.12., D-207); Google Play wartet auf die Klärung des Kontos.
-- **Aufgabe:** T-073 vor dem Pilot (D-200, D-201, D-202, ADR-0026). T-073a ist ausgeliefert (#29); T-173, T-073b, T-172
-  und T-073c sind gemergt (#30 bis #34). Der gemeinsame Deploy folgt (Migrationen 079 bis 081 und der Server-Teil von
-  T-073c, D-208). Bei Development: T-073d (Brief in TASK), danach ein gemeinsamer Test-Build für den PO. Daraus werden
-  die Builds für App Store und Play Store (D-U-N-S liegt vor); die Angaben für die Stores bereitet der TL vor. Die
-  Geräteprüfung zu T-165 macht der PO nebenbei. T-166 wartet auf C-015 und C-016 im Agenten-System. T-150 bis T-152 und
-  T-123b warten auf frogs.
-- **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #34. Ein CI-Lauf verbraucht
+- **Aufgabe:** T-073 vor dem Pilot (D-200, D-201, D-202, ADR-0026). T-073a ist ausgeliefert (#29); T-173, T-073b, T-172,
+  T-073c und T-073d sind gemergt (#30 bis #35). Der gemeinsame Deploy folgt (Migrationen 079 bis 081 und der Server-Teil
+  von T-073c, D-208). Bei Development: T-174 (Zeiteingabe) und T-176 (Android nativ in der CI), Briefe in TASK. Nach dem
+  Deploy folgt der gemeinsame Test-Build für den PO; ob T-174 hineinkommt, entscheidet der PO. Daraus werden die Builds
+  für App Store und Play Store (D-U-N-S liegt vor); die Angaben für die Stores bereitet der TL vor. Als Nächstes T-177
+  (Name statt E-Mail), das Betriebspaket aus T-162 und T-153, nach T-176 dann T-155. Die Geräteprüfung zu T-165 macht
+  der PO nebenbei. T-166 wartet auf C-015 und C-016 im Agenten-System. T-150 bis T-152 und T-123b warten auf frogs.
+- **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #35. Ein CI-Lauf verbraucht
   49 Minuten Kontingent und läuft fest auf `ubuntu-24.04`, wie der Server (Ubuntu 26.04: T-153). Der TL prüft nach
   Risiko und baut die CI nur vor einem Deploy ganz nach (D-171); vor einem App-Build blockiert auch ein sichtbarer P2 in
   der App (D-199). Schutz von `main`: T-155.
@@ -37,11 +38,11 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Weg zum Pilot
 
-T-073d (Knopf „Stempeln“, D-202) und der gemeinsame Deploy (D-208) → gemeinsame App-Builds, Geräteabnahme (mit T-165 und
-der Liste unten) und Mindest-Builds mit Deploy (DEPLOY.md) → Karten für frogs einrichten; daneben die Inventur (T-157)
-und die Website (T-161) → T-150 (strenge Zuordnung) → T-151 (Gruppenstunden, Entwurf zuerst) → T-152 (Monatsabschluss) →
-T-123b (Lohnformat) → Pilot (D-152). Ziel des TL: 1. März 2027. Vorschlag an den PO vom 02.12., noch nicht entschieden:
-Stufe 1 im Januar mit einem Standort, alle zum 1. Februar.
+Der gemeinsame Deploy (D-208) → gemeinsame App-Builds, Geräteabnahme (mit T-165 und der Liste unten) und Mindest-Builds
+mit Deploy (DEPLOY.md) → Karten für frogs einrichten; daneben die Inventur (T-157) und die Website (T-161) → T-150
+(strenge Zuordnung) → T-151 (Gruppenstunden, Entwurf zuerst) → T-152 (Monatsabschluss) → T-123b (Lohnformat) → Pilot
+(D-152). Ziel des TL: 1. März 2027. Vorschlag an den PO vom 02.12., noch nicht entschieden: Stufe 1 im Januar mit einem
+Standort, alle zum 1. Februar.
 
 **Vor echten Daten (D-116):** Gewerbeanmeldung, danach Supabase Pro (D-130) und D-U-N-S; AVV und eine IT-Haftpflicht
 (Vermögensschäden) mit Betriebshaftpflicht- und Cyber-Baustein; beide Apps in den Stores (D-129). Eine anwaltliche
