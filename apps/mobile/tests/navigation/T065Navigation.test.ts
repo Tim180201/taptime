@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { MobileSessionCoordinator } from '../../src/auth/MobileSessionCoordinator';
+import { TapTimeSessionApiClient } from '../../src/auth/TapTimeSessionApiClient';
 import { TapMomentPresenter } from '../../src/screens/tapMoment';
 import { CardOpening } from '../../src/nfc/CardOpening';
 import { SunLinkReceiver } from '../../src/nfc/SunLink';
@@ -96,6 +98,30 @@ function harness(role: 'employee' | 'administrator' | 'standortleitung' | 'offli
 }
 
 describe('T-065 rendered navigation and manual lifecycle', () => {
+  it.each([
+    ['named', 'Test Nord'], ['unnamed', 'server@example.invalid'], ['legacy', 'server@example.invalid'],
+  ])('renders the %s session label from the API in the header', async (kind, expected) => {
+    const identity = { providerUserId: 'provider', email: 'server@example.invalid' };
+    const id = '10000000-0000-4000-8000-000000000101';
+    const v1 = { userId: id, membershipId: id, organizationId: id, role: 'employee' };
+    const api = new TapTimeSessionApiClient('https://api.example/', async () =>
+      Response.json(kind === 'legacy' ? v1 : { ...v1, nfcSetupAvailable: false, locationsEnabled: false,
+        managementScope: null, workModeEnabled: false, displayName: kind === 'named' ? 'Test Nord' : null }));
+    const session = new MobileSessionCoordinator({
+      signInWithPassword: async () => ({ status: 'authenticated', tokens: { accessToken: 'access', refreshToken: 'refresh', identity } }),
+      refreshSession: async () => ({ status: 'rejected' }), signOutLocal: async () => {}, subscribe: () => () => {},
+      startAutoRefresh: async () => {}, stopAutoRefresh: async () => {},
+    }, {
+      isAvailable: async () => true, read: async () => null, write: async () => {}, clear: async () => {},
+      readIdentity: async () => null, writeIdentity: async () => {},
+    }, api);
+    await session.signIn('input@example.invalid', 'password');
+    await act(async () => root.render(createElement(AppNavigator, { ...harness('employee').props, session })));
+    expect(container.textContent).toContain(expected + ' · Mitarbeiter');
+    expect(container.querySelector(`[aria-label="${expected} · Mitarbeiter"]`)).not.toBeNull();
+    session.stop();
+  });
+
   it('keeps the setup form open, then navigates from Karten to Erfassen on the next Stempeln tap', async () => {
     const h = harness('administrator');
     const setup = {status:'ready' as const,projection:{organization:{id:'org',name:'Betrieb'},customers:[],nfcTags:[],nextCursor:null},outcome:null};

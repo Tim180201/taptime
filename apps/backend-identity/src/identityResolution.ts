@@ -49,6 +49,7 @@ export type AdministrationManagementScope =
     };
 
 export interface AdministrationSessionProjection {
+  readonly displayName?: string | null;
   readonly workModeEnabled?: boolean;
   readonly role: MembershipRole;
   readonly nfcSetupAvailable: boolean;
@@ -63,7 +64,7 @@ export type AdministrationSessionProjectionResult =
 
 export interface AdministrationSessionProjectionResolver {
   resolveAdministrationSession(
-    membership: ResolvedIdentityMembership, includeWorkMode?: boolean,
+    membership: ResolvedIdentityMembership, includeWorkMode?: boolean, includeDisplayName?: boolean,
   ): Promise<AdministrationSessionProjectionResult>;
 }
 

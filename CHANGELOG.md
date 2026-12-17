@@ -4,6 +4,7 @@
 
 ### Geändert
 
+- Oben in der App siehst du den Namen, den dein Betrieb für dich hinterlegt hat. Ohne hinterlegten Namen oder beim Start ohne Netz bleibt es bei deiner E-Mail-Adresse.
 - Die Datenschutzerklärung beschreibt jetzt Karten mit Echtheitsnachweis und das Öffnen über die Mitteilung am iPhone.
 - In App und Portal kannst du Uhrzeiten beim Ändern, Nachtragen und Beenden per Zifferntastatur oder mit Rädchen einstellen. Im Portal geht das auch unter „Zeiten prüfen“ sowie mit Pfeiltasten und Mausrad.
 - Ab iOS 18 öffnet „Stempeln“ den Kartenleser direkt aus dem Kontrollzentrum, vom Sperrbildschirm oder über die Aktionstaste. Halte dann deine Karte ans iPhone.

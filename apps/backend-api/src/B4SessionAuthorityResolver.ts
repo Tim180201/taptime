@@ -22,7 +22,7 @@ export class B4SessionAuthorityResolver implements SessionAuthorityResolver {
     private readonly projectionResolver: AdministrationSessionProjectionResolver,
   ) {}
 
-  async resolve(accessToken: string, includeWorkMode = false): Promise<SessionAuthorityResolution> {
+  async resolve(accessToken: string, includeWorkMode = false, includeDisplayName = false): Promise<SessionAuthorityResolution> {
     const verification = await this.verifier.verify(accessToken);
     if (verification.status === 'rejected') {
       return { status: 'rejected' };
@@ -36,10 +36,13 @@ export class B4SessionAuthorityResolver implements SessionAuthorityResolver {
       return { status: 'rejected' };
     }
 
-    const projected = await this.projectionResolver.resolveAdministrationSession(resolution.membership, includeWorkMode);
+    const projected = await this.projectionResolver.resolveAdministrationSession(
+      resolution.membership, includeWorkMode, includeDisplayName,
+    );
     if (projected.status !== 'resolved') return { status: 'rejected' };
     return {
       status: 'resolved',
+      ...(includeDisplayName ? { displayName: projected.projection.displayName } : {}),
       session: Object.freeze({
         userId: resolution.membership.userId,
         membershipId: resolution.membership.membershipId,
