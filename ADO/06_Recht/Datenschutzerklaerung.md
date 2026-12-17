@@ -5,6 +5,7 @@
 > **Entwurf des Technical Lead, keine Rechtsberatung, vom PO am 09.12.2026 freigegeben (Änderungen nach D-192 und
 > den Befunden zu T-164 ebenfalls 09.12.).** Geschrieben aus dem Code (Stand `9d2aef7` mit T-164) und den
 > Unterlagen in `ADO/06_Recht/`. Nicht anwaltlich geprüft; eine Prüfung folgt erst nach dem Pilot (D-197).
+> Abschnitte 7 und 8 am 17.12.2026 an T-073 (Karten mit Echtheitsnachweis) angepasst, vom PO freigegeben; nicht anwaltlich geprüft.
 >
 > **Erst veröffentlichen, wenn alles hiervon stimmt (PO, vor dem Deploy von T-164):**
 > 1. ✓ Verträge zur Auftragsverarbeitung (Abschnitt 11): Hetzner online abgeschlossen am 09.12.2026; INWX
@@ -56,6 +57,10 @@
 > (`apps/mobile/package.json`, `app.json`); Sperrbildschirm mit Initialen (D-160, D-161); „App laden“ wählt den
 > Store im Browser (`appDownload.ts`). Orte laut PO vom 22.10.2026 und Betriebsfakten (Postfach 07.12.2026,
 > Versand über INWX 09.12.2026).
+> Nachweis der Karte nur zur Prüfung und in der Sicherung des Belegs (sunCapture.ts, restoreEvidence.ts),
+> Merkliste geöffneter Kartenadressen nur als SHA-256 (SunLink.ts; berücksichtigt 24 Stunden, höchstens 100
+> Einträge, ältere werden beim Speichern neuer Einträge entfernt), keine Protokollierung von Adresse, UID oder
+> Nachweis.
 > Aufsichtsbehörde laut [BfDI](https://www.bfdi.bund.de/SharedDocs/Adressen/EN/LfD/Rheinland-Pfalz.html).
 >
 > **Bei jeder Änderung an Diensten, Speicherorten, Protokollen oder App-Rechten diese Seite mitziehen.**
@@ -144,7 +149,8 @@ Im Auftrag Ihres Betriebs verarbeiten wir:
 - Name, E-Mail-Adresse, Rolle und, falls der Betrieb sie pflegt, die Personalnummer;
 - die Zuordnung zu Standorten;
 - Beginn, Ende und Pausen Ihrer Arbeit sowie den Kunden oder das Projekt, für das Sie arbeiten;
-- die Kennung der Karte, die Sie antippen;
+- die Kennung der Karte, die Sie antippen, und bei Karten mit Echtheitsnachweis, ob die Prüfung bestanden hat,
+  samt Zähler der Karte;
 - Kommentare, Änderungen samt Grund und offene Prüffälle;
 - technische Angaben für das Erfassen ohne Netz, etwa die Kennung der Installation und die Uhr des Geräts.
 
@@ -164,8 +170,14 @@ können sie danach noch enthalten sein, bis diese Kopien ersetzt werden; genutzt
 
 - Die App speichert erfasste Zeiten verschlüsselt auf dem Gerät, damit Sie auch ohne Netz erfassen können. Die
   Anmeldung liegt im geschützten Speicher des Geräts.
-- Beim Antippen einer Karte liest die App deren Seriennummer, beim Einrichten einer Karte zusätzlich die darauf
-  gespeicherte Adresse und technische Angaben zur Karte, sonst nichts.
+- Beim Antippen einer Karte liest die App deren Seriennummer und die auf der Karte gespeicherte Adresse. Bei
+  Karten mit Echtheitsnachweis enthält die Adresse einen Code, den die Karte bei jeder Berührung neu bildet; die
+  App schickt ihn mit der Erfassung an unseren Server, der damit die Echtheit der Karte prüft. Beim Einrichten
+  einer Karte liest die App zusätzlich technische Angaben zur Karte, sonst nichts.
+- Auf dem iPhone kann das System die Adresse einer Karte auch ohne geöffnete App lesen und eine Mitteilung
+  zeigen. Tippen Sie darauf, öffnet sich Taptura mit dieser Adresse; mit Netz erkennt unser Server daraus die
+  Karte. Damit dieselbe Mitteilung nur einmal zählt, merkt sich die App auf dem Gerät einen nicht umkehrbaren
+  Fingerabdruck der Adresse.
 - Während eine Zeit läuft, zeigt die App auf dem Sperrbildschirm eine Mitteilung mit Zustand und Dauer. Kunden
   erscheinen dort nur mit ihren Initialen. Auf Android lassen sich Pause und Ende dort ohne Entsperren auslösen,
   auf dem iPhone nur bei entsperrtem Gerät.

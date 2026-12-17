@@ -252,6 +252,26 @@ const legalPages = [
 ];
 const normalize = text => text.replace(/\s+/gu, ' ').trim();
 
+test('the privacy notice explains card verification and iPhone notifications', async () => {
+  const page = await browser.newPage({ javaScriptEnabled: false });
+  try {
+    await page.goto(origin + '/datenschutz');
+    const items = (await page.getByRole('article').getByRole('listitem').allInnerTexts()).map(normalize);
+    for (const text of [
+      `die Kennung der Karte, die Sie antippen, und bei Karten mit Echtheitsnachweis, ob die Prüfung bestanden hat,
+       samt Zähler der Karte;`,
+      `Beim Antippen einer Karte liest die App deren Seriennummer und die auf der Karte gespeicherte Adresse. Bei
+       Karten mit Echtheitsnachweis enthält die Adresse einen Code, den die Karte bei jeder Berührung neu bildet; die
+       App schickt ihn mit der Erfassung an unseren Server, der damit die Echtheit der Karte prüft. Beim Einrichten
+       einer Karte liest die App zusätzlich technische Angaben zur Karte, sonst nichts.`,
+      `Auf dem iPhone kann das System die Adresse einer Karte auch ohne geöffnete App lesen und eine Mitteilung
+       zeigen. Tippen Sie darauf, öffnet sich Taptura mit dieser Adresse; mit Netz erkennt unser Server daraus die
+       Karte. Damit dieselbe Mitteilung nur einmal zählt, merkt sich die App auf dem Gerät einen nicht umkehrbaren
+       Fingerabdruck der Adresse.`,
+    ]) assert.ok(items.includes(normalize(text)), normalize(text));
+  } finally { await page.close(); }
+});
+
 for (const width of [320, 1440]) test(`legal pages at ${width}px are readable without scripts and all links work`, async () => {
   const page = await browser.newPage({ viewport: { width, height: 900 }, javaScriptEnabled: false });
   const contactPage = await browser.newPage({ viewport: { width, height: 900 } });
