@@ -7,12 +7,17 @@ als diese Liste. Einordnung in die Analyse-Pakete mit B16. Stand bis 31.10.: aus
 - **T-173, TL-Review (P3):** Ein Betrieb, dessen erste Mitgliedschaft nicht im selben Vorgang wie der Betrieb entstand
   (etwa über den Bootstrap), zeigt „noch nicht angemeldet“ und den Knopf; der Versand meldet dann „klären“. Sichere
   Richtung. In `infrastructure/DEPLOY.md` ist eine Zeile im SUN-Abschnitt länger als 120 Zeichen.
-- **T-073a, TL-Review (P3):** Die Portaltexte der fünf SUN-Gründe nennen weder Person noch Zeit (T-073c).
   `verifySunProof` kennt nur Fassung 1; eine Fassung 2 braucht Code.
-- **T-073b Teil 2, TL-Review (P2):** Die CI baut die App für Android nur als JS-Bündel. Native Änderungen
-  (Objective-C, Kotlin, die umgeleitete Gradle-Quelle aus `withPrivateNfcManager`) übersetzt erst der EAS-Build
-  (T-176). `withPrivateNfcManager` entfernt beim Generieren die Protokollausgaben von `react-native-nfc-manager`; bei
-  jedem Update der Bibliothek neu prüfen.
+- **T-073b Teil 2, TL-Review (P2):** Den nativen iPhone-Teil (Objective-C, Swift, Widget-Erweiterung) übersetzt erst
+  der EAS-Build; Android baut die CI seit T-176 nativ. `withPrivateNfcManager` entfernt beim Generieren die
+  Protokollausgaben von `react-native-nfc-manager`; bei jedem Update der Bibliothek neu prüfen.
+- **T-176, Zweitprüfung (P3):** Die Wiederholung bei Netzfehlern greift auch bei einem Verbindungsfehler zum lokalen
+  Gradle-Daemon (unnötig); ein Auflösungsfehler in `checkReleaseAarMetadata` wird nicht wiederholt. Beides endet rot,
+  nie fälschlich grün.
+- **T-073d, TL-Review (P3):** Scheitert der Leserstart nach „Stempeln“, zeigt die App den Text der Kartenadresse
+  („Die Karte konnte nicht erkannt werden …“). Abgemeldet öffnet „Stempeln“ die Anmeldung ohne eigenen Hinweis.
+- **T-178, Befund Development (P3):** Die Merkliste geöffneter Kartenadressen entfernt abgelaufene Einträge nur auf
+  der gerade beschriebenen Seite; Behebung in T-177.
 - **T-073b Teil 1, Development (P2, lokaler Ablauf):** T-099 überschritt lokal zeitweise die Grenze für
   Blockzugriffe, auch auf unverändertem `main`; in der CI grün. Bei Wiederholung zuerst die Messung ansehen.
 - **T-157g, TL 10.12. (P3):** Der Testname zu DS-4 steht in `acceptance.yml` und in `runtimeConfiguration.test.ts` noch mit dem alten Produktnamen. Beim nächsten Abgleich von `acceptance.yml` (PO) beide zusammen auf „Taptura“ ändern und die Ausnahme im Wächter `scripts/productName.test.mjs` streichen. Ebenso kosmetisch: Das Hetzner-Projekt heißt noch „Taptime“; benennt der PO es um, `infrastructure/DEPLOY.md` und `infrastructure/RESTORE.md` anpassen.
