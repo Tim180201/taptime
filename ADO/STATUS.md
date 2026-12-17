@@ -1,6 +1,6 @@
 # Taptura — Status
 
-**Stand 16.12.2026.** Höchstens eine Seite, überschreiben statt anhängen (AGENTS 6). Frühere Fassung mit allen
+**Stand 17.12.2026.** Höchstens eine Seite, überschreiben statt anhängen (AGENTS 6). Frühere Fassung mit allen
 Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Jetzt
@@ -22,13 +22,14 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
   übergeben. Mindest-Builds unverändert, sie kommen mit T-073 (D-200). Store: App Store Connect ist bis auf Build und
   Bildschirmfotos ausgefüllt (15.12., D-207); Google Play wartet auf die Klärung des Kontos.
 - **Aufgabe:** T-073 vor dem Pilot (D-200, D-201, D-202, ADR-0026). T-073a ist ausgeliefert (#29); T-173, T-073b, T-172,
-  T-073c und T-073d sind gemergt (#30 bis #35). Der gemeinsame Deploy folgt (Migrationen 079 bis 081 und der Server-Teil
-  von T-073c, D-208). Bei Development: T-174 (Zeiteingabe) und T-176 (Android nativ in der CI), Briefe in TASK. Nach dem
-  Deploy folgt der gemeinsame Test-Build für den PO; ob T-174 hineinkommt, entscheidet der PO. Daraus werden die Builds
-  für App Store und Play Store (D-U-N-S liegt vor); die Angaben für die Stores bereitet der TL vor. Als Nächstes T-177
-  (Name statt E-Mail), das Betriebspaket aus T-162 und T-153, nach T-176 dann T-155. Die Geräteprüfung zu T-165 macht
-  der PO nebenbei. T-166 wartet auf C-015 und C-016 im Agenten-System. T-150 bis T-152 und T-123b warten auf frogs.
-- **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #35. Ein CI-Lauf verbraucht
+  T-073c, T-073d, T-176, T-174 und T-178 sind gemergt (#30 bis #38). Der gemeinsame Deploy folgt mit `1773f99`
+  (Migrationen 079 bis 081, Server-Teil von T-073c, Portal mit der Zeiteingabe aus T-174, Datenschutzerklärung aus
+  T-178; D-208), voller CI-Nachbau des TL davor. Bei Development: T-177 (Name statt E-Mail, Brief in TASK); es kommt
+  mit, wenn es rechtzeitig abgenommen ist. Danach der gemeinsame Test-Build für den PO mit T-174 (PO 17.12.). Daraus
+  werden die Builds für App Store und Play Store (D-U-N-S liegt vor); die Angaben für die Stores bereitet der TL vor.
+  Als Nächstes das Betriebspaket aus T-162 und T-153, danach T-155. Die Geräteprüfung zu T-165 macht der PO nebenbei.
+  T-166 wartet auf C-015 und C-016 im Agenten-System. T-150 bis T-152 und T-123b warten auf frogs.
+- **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #38. Ein CI-Lauf verbraucht
   49 Minuten Kontingent und läuft fest auf `ubuntu-24.04`, wie der Server (Ubuntu 26.04: T-153). Der TL prüft nach
   Risiko und baut die CI nur vor einem Deploy ganz nach (D-171); vor einem App-Build blockiert auch ein sichtbarer P2 in
   der App (D-199). Schutz von `main`: T-155.
