@@ -201,7 +201,7 @@ export function createBackendApiRuntime(
         verifier,
         mobileOwnTimeCursorHmacKey,
       );
-  const sessionMembershipResolver = new PostgresIdentityMembershipResolver(sessionPool);
+  const sessionMembershipResolver = new PostgresIdentityMembershipResolver(sessionPool, readModelPool);
   const inviter = configuration.supabaseServiceRoleKey && configuration.employeeInvitationRedirectUrl
     ? new SupabaseAccountInviter(issuer, configuration.supabaseServiceRoleKey, configuration.employeeInvitationRedirectUrl,
       options.onDiagnostic ?? createBackendApiDiagnosticLogSink(), fetch, configuration.supabasePublishableKey) : undefined;

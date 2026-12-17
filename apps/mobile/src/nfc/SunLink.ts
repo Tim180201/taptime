@@ -46,11 +46,16 @@ async function claim(store: CardStore, link: string, now: number): Promise<boole
   const pages = await Promise.all(Array.from({ length: 5 }, async (_, i) => {
     const key = 'nfc.card-links.v1.' + i;
     const entries: [string, number][] = JSON.parse(await store.read(key) ?? '[]');
-    return { key, entries: entries.filter(([, at]) => at > now - 86_400_000) };
+    const current = entries.filter(([, at]) => at > now - 86_400_000);
+    return { key, entries: current, expired: current.length !== entries.length };
   }));
   if (pages.some(page => page.entries.some(([hash]) => hash === digest))) return false;
   const page = pages.find(p => p.entries.length < 20)
     ?? pages.reduce((a, b) => a.entries[0][1] <= b.entries[0][1] ? a : b);
+  // Finish cleanup before claiming the link. A failed cleanup must not consume a tap.
+  for (const other of pages) {
+    if (other !== page && other.expired) await store.write(other.key, JSON.stringify(other.entries));
+  }
   await store.write(page.key, JSON.stringify([...page.entries.slice(-19), [digest, now]]));
   return true;
 }

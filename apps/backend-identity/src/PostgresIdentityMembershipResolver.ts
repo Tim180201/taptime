@@ -44,7 +44,10 @@ interface AdministrationSessionRow {
 const canonicalUuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 export class PostgresIdentityMembershipResolver implements IdentityMembershipResolver {
-  constructor(private readonly pool: Pool) {}
+  constructor(
+    private readonly pool: Pool,
+    private readonly selfReadPool: Pool = pool,
+  ) {}
 
   /** Called only after a successful session response has been resolved, never by resolve(). */
   async recordSignIn(membership: { readonly organizationId: string; readonly userId: string; readonly membershipId: string }): Promise<void> {
@@ -104,9 +107,9 @@ export class PostgresIdentityMembershipResolver implements IdentityMembershipRes
   }
 
   async resolveAdministrationSession(
-    membership: ResolvedIdentityMembership, includeWorkMode = false,
+    membership: ResolvedIdentityMembership, includeWorkMode = false, includeDisplayName = false,
   ): Promise<AdministrationSessionProjectionResult> {
-    const client = await this.pool.connect();
+    const client = await (includeDisplayName ? this.selfReadPool : this.pool).connect();
     try {
       await client.query('BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY');
       await client.query(`SET LOCAL ROLE ${B4_IDENTITY_RESOLVER_ROLE}`);
@@ -152,10 +155,26 @@ export class PostgresIdentityMembershipResolver implements IdentityMembershipRes
           name: row.management_location_name,
         }));
       }
+      let displayName: string | null | undefined;
+      if (includeDisplayName) {
+        // The session function set the transaction-local actor. Even for administrators,
+        // employee RLS restricts this read to that user, organization and active membership.
+        await client.query('SET LOCAL ROLE taptime_employee');
+        const own = await client.query<{ display_name: string | null }>(
+          `SELECT display_name FROM ${B4_SCHEMA}.memberships WHERE id = $1`,
+          [membership.membershipId],
+        );
+        if (!own.rows[0]) {
+          await client.query('COMMIT');
+          return { status: 'not_resolved' };
+        }
+        displayName = own.rows[0].display_name;
+      }
       await client.query('COMMIT');
       return {
         status: 'resolved',
         projection: Object.freeze({
+          ...(includeDisplayName ? { displayName } : {}),
           role: isMembershipRole(first.role) ? first.role : (() => { throw new Error("Invalid session role"); })(),
           locationsEnabled: first.locations_enabled,
           ...(includeWorkMode ? {workModeEnabled: first.work_mode_enabled!} : {}),

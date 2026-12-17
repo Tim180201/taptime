@@ -1,4 +1,6 @@
-import { MOBILE_SESSION_V3, MOBILE_SESSION_V4 } from '@taptime/mobile-work-contract';
+import { normalizeCustomerNameV1 } from '@taptime/administration-contract/names';
+import { MOBILE_SESSION_V3, MOBILE_SESSION_V4, MOBILE_SESSION_V5 } from '@taptime/mobile-work-contract';
+import { hasExactKeys, isObject } from '../transport/strictJson';
 import { isOrganizationPausedResponse, readBoundedResponseText } from '../transport/AuthenticatedHttpRequestExecutor';
 import type {
   BackendSessionPort,
@@ -38,7 +40,7 @@ export class TapTimeSessionApiClient implements BackendSessionPort {
       this.requestTimeoutMilliseconds,
     );
     try {
-      return await this.readSession(accessToken, MOBILE_SESSION_V4, abortController.signal);
+      return await this.readSession(accessToken, MOBILE_SESSION_V5, abortController.signal);
     } catch {
       return { status: 'unavailable' };
     } finally {
@@ -72,10 +74,12 @@ export class TapTimeSessionApiClient implements BackendSessionPort {
       return { status: 'unavailable' };
     }
     const body: unknown = await response.json();
-    const session = parseSession(body);
-    // Servers predating v4 return their four-field v1 response for unknown Accept types.
-    if (session && accept === MOBILE_SESSION_V4 && !Object.hasOwn(body as object, 'nfcSetupAvailable')) {
-      return this.readSession(accessToken, MOBILE_SESSION_V3, signal);
+    const type = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+    const session = parseSession(body, type === MOBILE_SESSION_V5);
+    // Older servers answer unknown Accept types with the four-field v1 shape.
+    if (session && !Object.hasOwn(body as object, 'nfcSetupAvailable')) {
+      if (accept === MOBILE_SESSION_V5) return this.readSession(accessToken, MOBILE_SESSION_V4, signal);
+      if (accept === MOBILE_SESSION_V4) return this.readSession(accessToken, MOBILE_SESSION_V3, signal);
     }
     return session === null ? { status: 'unavailable' } : { status: 'resolved', session };
   }
@@ -120,16 +124,26 @@ export class TapTimeSessionApiClient implements BackendSessionPort {
   }
 }
 
-function parseSession(value: unknown): ProductSessionContext | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return null;
-  }
-  const record = value as Record<string, unknown>;
+const v1Keys = ['membershipId', 'organizationId', 'role', 'userId'];
+const v2Keys = [...v1Keys, 'nfcSetupAvailable'];
+const v3Keys = [...v2Keys, 'locationsEnabled', 'managementScope'];
+const v4Keys = [...v3Keys, 'workModeEnabled'];
+const v5Keys = [...v4Keys, 'displayName'];
+
+function validDisplayName(value: unknown): value is string | null {
+  if (value === null) return true;
+  if (typeof value !== 'string') return false;
+  // Membership names use the customer name contract in the schema (migration 008).
+  const normalized = normalizeCustomerNameV1(value);
+  return normalized.status === 'valid' && normalized.canonicalName === value;
+}
+
+function parseSession(record: unknown, declaredV5: boolean): ProductSessionContext | null {
+  if (!isObject(record)) return null;
+  const v5 = declaredV5 || Object.hasOwn(record, 'displayName');
   if (
-    !['membershipId,organizationId,role,userId', 'membershipId,nfcSetupAvailable,organizationId,role,userId',
-      'locationsEnabled,managementScope,membershipId,nfcSetupAvailable,organizationId,role,userId',
-      'locationsEnabled,managementScope,membershipId,nfcSetupAvailable,organizationId,role,userId,workModeEnabled']
-      .includes(Object.keys(record).sort().join(','))
+    !(v5 ? hasExactKeys(record, v5Keys) && validDisplayName(record.displayName)
+      : [v1Keys, v2Keys, v3Keys, v4Keys].some(keys => hasExactKeys(record, keys)))
     || ('workModeEnabled' in record && typeof record.workModeEnabled !== 'boolean')
     || ('managementScope' in record && (!validManagementScope(record.managementScope) || typeof record.locationsEnabled !== 'boolean'))
     || ('nfcSetupAvailable' in record && typeof record.nfcSetupAvailable !== 'boolean')
@@ -144,6 +158,7 @@ function parseSession(value: unknown): ProductSessionContext | null {
     return null;
   }
   return Object.freeze({
+    ...(v5 ? { displayName: record.displayName as string | null } : {}),
     userId: record.userId,
     membershipId: record.membershipId,
     organizationId: record.organizationId,

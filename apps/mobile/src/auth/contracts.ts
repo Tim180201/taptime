@@ -4,6 +4,7 @@ export type MobileManagementScope = { readonly kind: 'organization' }
   | { readonly kind: 'location'; readonly locationId: string; readonly locationName: string };
 
 export interface ProductSessionContext {
+  readonly displayName?: string | null;
   readonly managementScope?: MobileManagementScope | null;
   readonly locationsEnabled?: boolean;
   readonly workModeEnabled?: boolean;

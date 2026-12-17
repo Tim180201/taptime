@@ -26,6 +26,7 @@ import {
   startSyntheticJwks,
   type SyntheticJwksInfrastructure,
 } from './fixtures.js';
+import { C2_READ_MODEL_RUNTIME_LOGIN, C2_RUNTIME_ROLE_GRAPH, normalizeRuntimeLogin } from './C2fixtures.js';
 import { unavailableOfflineDependencies } from './offlineTestDependencies.js';
 import { TapTimeSessionApiClient } from '../../mobile/src/auth/TapTimeSessionApiClient.js';
 
@@ -122,6 +123,9 @@ beforeAll(async () => {
   }
   jwks = await startSyntheticJwks();
   await resetMigrateAndPrepareLogin(installerPool, runtimePassword);
+  await normalizeRuntimeLogin(installerPool, C2_READ_MODEL_RUNTIME_LOGIN,
+    process.env.C2_READ_MODEL_RUNTIME_PASSWORD ?? 'c2-read-local-synthetic-only',
+    C2_RUNTIME_ROLE_GRAPH[C2_READ_MODEL_RUNTIME_LOGIN]);
   await resetAndSeedC1(installerPool, jwks);
   verifier = SupabaseJwtAccessTokenVerifier.fromRemoteJwks({
     issuer: jwks.issuerA,
@@ -198,7 +202,7 @@ describe('server-authoritative GET /v1/session', () => {
       .resolves.toEqual({ status: 'resolved', session: {
         userId: c1Ids.administratorA, membershipId: c1Ids.administratorAMembership,
         organizationId: c1Ids.organizationA, role: 'administrator', nfcSetupAvailable: true,
-        managementScope: { kind: 'organization' }, locationsEnabled: false, workModeEnabled:false,
+        managementScope: { kind: 'organization' }, locationsEnabled: false, workModeEnabled:false, displayName: null,
       } });
   });
 
@@ -396,6 +400,80 @@ describe('server-authoritative GET /v1/session', () => {
     await sessionRequest(await accessToken(jwks));
     await sessionRequest(await accessToken(jwks, { subject: c1Ids.unknownSubject }));
     expect(await tableCounts()).toEqual(before);
+  });
+});
+
+describe('mobile session representations', () => {
+  const v5 = 'application/vnd.taptime.mobile-session.v5+json';
+  const request = (token: string, accept = v5) => rawRequest(apiOrigin, {
+    method: 'GET', path: '/v1/session', headers: { authorization: `Bearer ${token}`, accept },
+  });
+
+  it.each([1, 2, 3, 4])('preserves the exact installed v%i bytes', async version => {
+    const accept = version === 1 ? 'application/json' : `application/vnd.taptime.mobile-session.v${version}+json`;
+    const response = await request(await accessToken(jwks), accept);
+    const base = { userId: c1Ids.employeeA, membershipId: c1Ids.employeeAMembership,
+      organizationId: c1Ids.organizationA, role: 'employee' };
+    expect(response.status).toBe(200);
+    expect(response.headers['content-type']).toBe(accept + '; charset=utf-8');
+    expect(response.headers.vary).toBe('Accept');
+    expect(response.text).toBe(JSON.stringify(version === 1 ? base : {
+      ...base, nfcSetupAvailable: false, locationsEnabled: false,
+      ...(version === 4 ? { workModeEnabled: false } : {}), managementScope: null,
+    }));
+  });
+
+  it('returns only the current membership name across organizations, revocation and a new session', async () => {
+    // memberships_one_active_per_user permits only one active membership at a time.
+    const userId = c1Ids.missingMembershipUser;
+    const token = await accessToken(jwks, { subject: c1Ids.missingMembershipSubject,
+      claims: { display_name: 'Forged', membership_id: c1Ids.administratorAMembership, organization_id: c1Ids.organizationB } });
+    for (const [organizationId, displayName] of [[c1Ids.organizationA, 'Test Nord'], [c1Ids.organizationB, 'Test Süd']]) {
+      await installerPool.query(`WITH other AS (INSERT INTO ${B3_SCHEMA}.users (id) VALUES (gen_random_uuid()) RETURNING id)
+        INSERT INTO ${B3_SCHEMA}.memberships (id, organization_id, user_id, role, display_name)
+        SELECT gen_random_uuid(), $1, id, 'employee', 'Other person' FROM other`, [organizationId]);
+      const { rows: [member] } = await installerPool.query(`INSERT INTO ${B3_SCHEMA}.memberships
+        (id, organization_id, user_id, role, display_name) VALUES (gen_random_uuid(), $1, $2, 'employee', $3)
+        RETURNING id`, [organizationId, userId, displayName]);
+      const response = await request(token);
+      expect(response.status).toBe(200);
+      expect(response.headers['content-type']).toBe(v5 + '; charset=utf-8');
+      expect(response.headers.vary).toBe('Accept');
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(JSON.parse(response.text)).toEqual({ userId, organizationId, membershipId: member.id,
+        role: 'employee', nfcSetupAvailable: false, locationsEnabled: false, managementScope: null,
+        workModeEnabled: false, displayName });
+      expect(JSON.stringify(diagnostics)).not.toContain(displayName);
+      await installerPool.query(`UPDATE ${B3_SCHEMA}.memberships
+        SET revoked_at = clock_timestamp(), row_version = row_version + 1 WHERE id = $1`, [member.id]);
+      expectGenericError(await request(token), 401, 'unauthorized');
+    }
+  });
+
+  it('rejects a swapped ID between projection and name lookup even for an administrator', async () => {
+    const actor = await resolver.resolve({ issuer: jwks.issuerA, subject: c1Ids.administratorSubject });
+    const other = await resolver.resolve({ issuer: jwks.issuerA, subject: c1Ids.sharedSubject });
+    if (actor.status !== 'resolved' || other.status !== 'resolved') throw new Error('Missing fixture membership');
+    const readPool = new Pool({ connectionString: configuredReadModelConnectionString, max: 1 });
+    try {
+      const projection = new PostgresIdentityMembershipResolver(resolverPool, readPool);
+      // Supply the real actor to SQL session authorization, then try a different person's ID.
+      const ids = [actor.membership.membershipId, other.membership.membershipId];
+      const swapped = { ...actor.membership, get membershipId() { return ids.shift()!; } };
+      expect(await projection.resolveAdministrationSession(swapped, true, true)).toEqual({ status: 'not_resolved' });
+      const { rows } = await readPool.query(`SELECT current_user,
+        NULLIF(current_setting('app.membership_id', true), '') AS membership`);
+      expect(rows).toEqual([{ current_user: C2_READ_MODEL_RUNTIME_LOGIN, membership: null }]);
+    } finally { await readPool.end(); }
+  });
+
+  it('returns null without a name and denies a paused organization', async () => {
+    const token = await accessToken(jwks);
+    const response = await request(token);
+    expect(JSON.parse(response.text).displayName).toBeNull();
+    await installerPool.query(`UPDATE ${B3_SCHEMA}.organizations SET status = 'paused', paused_at = clock_timestamp(),
+      pause_reason = 'Test', row_version = row_version + 1 WHERE id = $1`, [c1Ids.organizationA]);
+    expectGenericError(await request(token), 403, 'organization_paused');
   });
 });
 
