@@ -89,6 +89,7 @@ export * from './cli/runScan';
 
 export * from './domain/TimeCalendar';
 
+export * from './application/ClockInput';
 export { parseEditedZonedMinute, toZonedMinuteInput, parseZonedLocalTimestamp, toZonedLocalInput, formatZonedDateTime, formatExactZonedDateTime } from './domain/BusinessLocalTime';
 export * from './domain/branding';
 export * from './domain/monthlyUsage';

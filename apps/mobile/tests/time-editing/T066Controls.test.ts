@@ -19,7 +19,7 @@ vi.mock('react-native',()=>({
 vi.mock('../../src/design/primitives',()=>({
   Card:({children}:{children?:ReactNode})=>createElement('div',null,children),
   AppText:({children,accessibilityRole,accessibilityLiveRegion}:{children?:ReactNode;accessibilityRole?:string;accessibilityLiveRegion?:string})=>createElement('span',{role:accessibilityRole,'aria-live':accessibilityLiveRegion},children),
-  TextField:({ref,value,onChangeText,accessibilityLabel}:{ref?:React.Ref<HTMLInputElement>;value:string;onChangeText:(s:string)=>void;accessibilityLabel:string})=>createElement('input',{ref,'aria-label':accessibilityLabel,value,onChange:(e:React.ChangeEvent<HTMLInputElement>)=>onChangeText(e.target.value)}),
+  TextField:({ref,value,onChangeText,accessibilityLabel,editable}:{ref?:React.Ref<HTMLInputElement>;editable?:boolean;value:string;onChangeText:(s:string)=>void;accessibilityLabel:string})=>createElement('input',{ref,'aria-label':accessibilityLabel,value,disabled:editable===false,onChange:(e:React.ChangeEvent<HTMLInputElement>)=>onChangeText(e.target.value)}),
   ActionButton:({title,onPress,disabled}:{title:string;onPress:()=>void;disabled?:boolean})=>createElement('button',{onClick:onPress,disabled},title),
   TouchTarget:({children,onPress,accessibilityLabel}:{children?:ReactNode;onPress:()=>void;accessibilityLabel?:string})=>createElement('button',{onClick:onPress,'aria-label':accessibilityLabel},children),
 }));
@@ -44,7 +44,20 @@ async function render(role:'employee'|'administrator'|'standortleitung',online=t
 }
 function button(text:string) {return [...container.querySelectorAll('button')].find(b=>b.textContent===text);}
 async function press(text:string) {expect(button(text),text).toBeDefined();await act(async()=>button(text)!.click());}
+function inputFor(label: string) {
+  return container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+}
+function requiredGroup(label: string) {
+  return label === 'Beginn' || label === 'Ende'
+    ? inputFor(label + ', Stunden').parentElement!.parentElement!
+    : inputFor(label).parentElement!;
+}
 async function fill(label:string,value:string) {
+  if (label === 'Beginn' || label === 'Ende') {
+    await fill(label + ', Stunden', value.slice(0, 2));
+    await fill(label + ', Minuten', value.slice(3));
+    return;
+  }
   const input=container.querySelector(`input[aria-label="${label}"]`) as HTMLInputElement;
   expect(input,label).toBeTruthy();
   await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));});
@@ -80,7 +93,7 @@ it('offline remains visibly disabled and sends nothing',async()=>{
   expect(container.textContent).toContain('Nur online möglich');await press('Zeit hinzufügen');expect(save).not.toHaveBeenCalled();
 });
 it('invalid dates are shown as a field problem even for overnight time',async()=>{
-  await render('employee');await press('Zeit hinzufügen');await press('Kunde');await fill('Datum (JJJJ-MM-TT)','falsch');await fill('Von (HH:MM)','22:00');await fill('Bis (HH:MM)','06:00');await press('Speichern');
+  await render('employee');await press('Zeit hinzufügen');await press('Kunde');await fill('Datum (JJJJ-MM-TT)','falsch');await fill('Beginn','22:00');await fill('Ende','06:00');await press('Speichern');
   expect(container.textContent).toContain('Datum und Uhrzeit in deutscher Ortszeit');expect(save).not.toHaveBeenCalled();
 });
 
@@ -111,8 +124,8 @@ it.each(['administrator','standortleitung'] as const)('T-069 lets an %s stop ano
   await render(role,true,active);
   expect(container.textContent).not.toContain('Läuft noch — erst beenden');
   await press('Beenden');
-  expect(container.querySelector('input[aria-label="Von (HH:MM)"]')).toBeNull();
-  await fill('Ende am (JJJJ-MM-TT)','2026-09-21');await fill('Bis (HH:MM)','14:00');
+  expect(container.querySelector('input[aria-label="Beginn, Stunden"]')).toBeNull();
+  await fill('Ende am (JJJJ-MM-TT)','2026-09-21');await fill('Ende','14:00');
   if(role==='standortleitung'){await press('Zeit beenden');expect(save).not.toHaveBeenCalled();expect(container.textContent).toContain('Grund');}
   await fill(role==='administrator'?'Grund (freiwillig)':'Grund der Änderung (Pflicht)','Pause vergessen');save.mockResolvedValueOnce({status:'end_before_break'} as never);
   await press('Zeit beenden');expect(container.textContent).toContain('Die Endzeit liegt vor einer erfassten Pause');
@@ -161,6 +174,8 @@ it('D-078 stops polling after three minutes, retains the command inputs and perm
     save.mockResolvedValue({status:'committed',timeRecordId:id,idempotentRetry:true,requiredWalFile:'000000010000000000000002',offsiteArchived:false} as never);
     await press('Zeit beenden');await act(async()=>{await vi.advanceTimersByTimeAsync(180000);});
     expect(container.textContent).toContain('Noch nicht extern gesichert — bitte später prüfen');expect(refresh).not.toHaveBeenCalled();
+    expect(inputFor('Ende, Stunden').disabled).toBe(true);
+    expect(inputFor('Ende, Minuten').disabled).toBe(true);
     const calls=save.mock.calls.length;await act(async()=>{await vi.advanceTimersByTimeAsync(60000);});expect(save).toHaveBeenCalledTimes(calls);
     save.mockResolvedValue({status:'committed',timeRecordId:id,idempotentRetry:true,requiredWalFile:'000000010000000000000002',offsiteArchived:true} as never);
     await press('Erneut prüfen');expect(refresh).toHaveBeenCalled();
@@ -186,15 +201,16 @@ it.each(['administrator','standortleitung'] as const)('D-092 %s uses the target 
 it('T079 splits dates and minute clocks while preserving exact unchanged values',async()=>{
  const precise={...record,startedAt:'2026-09-21T08:00:37.123Z',stoppedAt:'2026-09-21T09:00:48.987Z'};
  await render('administrator',true,precise);await press('Ändern');
- for(const [label,value] of [['Beginn am (JJJJ-MM-TT)','2026-09-21'],['Ende am (JJJJ-MM-TT)','2026-09-21'],['Von (HH:MM)','10:00'],['Bis (HH:MM)','11:00']])
+ for(const [label,value] of [['Beginn am (JJJJ-MM-TT)','2026-09-21'],['Ende am (JJJJ-MM-TT)','2026-09-21'],['Beginn, Stunden','10'],['Beginn, Minuten','00'],['Ende, Stunden','11'],['Ende, Minuten','00']])
   expect((container.querySelector(`input[aria-label="${label}"]`) as HTMLInputElement).value).toBe(value);
  await fill('Grund (freiwillig)','Nur Grund');await press('Speichern');
  expect(save).toHaveBeenCalledWith('correct',expect.objectContaining({startedAt:precise.startedAt,stoppedAt:precise.stoppedAt}));
 });
 it.each(['2026-10-25','2027-03-28'])('T079 rejects newly edited ambiguous or absent time on %s',async day=>{
- await render('administrator');await press('Ändern');await fill('Beginn am (JJJJ-MM-TT)',day);await fill('Von (HH:MM)','02:30');await fill('Grund (freiwillig)','Prüfung');await press('Speichern');
- expect(save).not.toHaveBeenCalled();expect(container.textContent).toContain('Zeitumstellung');
- expect((container.querySelector('input[aria-label="Von (HH:MM)"]') as HTMLInputElement).value).toBe('02:30');
+ await render('administrator');await press('Ändern');await fill('Beginn am (JJJJ-MM-TT)',day);await fill('Beginn','02:30');await fill('Grund (freiwillig)','Prüfung');await press('Speichern');
+ expect(save).not.toHaveBeenCalled();expect(requiredGroup('Beginn').querySelector('[role="alert"]')?.textContent).toContain('Zeitumstellung');
+ expect(inputFor('Beginn, Stunden').value).toBe('02');
+ expect(inputFor('Beginn, Minuten').value).toBe('30');
 });
 
 it.each(['employee','administrator','standortleitung'] as const)('T-088 %s validates a selected other reason and preserves the form until confirmed success',async role=>{
@@ -221,25 +237,25 @@ it.each(['backfill','correct','stop','comment'] as const)('T101 %s marks each re
  await render('administrator',true,kind==='stop'?{...record,status:'started',stoppedAt:null}:record,kind==='stop'?'10000000-0000-4000-8000-000000000002':id);
  await press(kind==='backfill'?'Zeit hinzufügen':kind==='correct'?'Ändern':kind==='stop'?'Beenden':'Kommentar schreiben');
  if(kind==='backfill')await press('Kunde');
- const labels=kind==='comment'?['Kommentar']:kind==='stop'?['Ende am (JJJJ-MM-TT)','Bis (HH:MM)']:kind==='correct'?['Beginn am (JJJJ-MM-TT)','Von (HH:MM)','Ende am (JJJJ-MM-TT)','Bis (HH:MM)']:['Datum (JJJJ-MM-TT)','Von (HH:MM)','Bis (HH:MM)'];
+ const labels=kind==='comment'?['Kommentar']:kind==='stop'?['Ende am (JJJJ-MM-TT)','Ende']:kind==='correct'?['Beginn am (JJJJ-MM-TT)','Beginn','Ende am (JJJJ-MM-TT)','Ende']:['Datum (JJJJ-MM-TT)','Beginn','Ende'];
  for(const label of labels)await fill(label,'');await press(kind==='stop'?'Zeit beenden':'Speichern');expect(save).not.toHaveBeenCalled();
  expect(document.activeElement).toBe(container.querySelector(`input[aria-label="${labels[0]}"]`));
- for(const label of labels){const input=container.querySelector(`input[aria-label="${label}"]`)!;expect(input.parentElement?.getAttribute('data-style')).toContain('#FF8F8F');expect(input.parentElement?.querySelector('[role="alert"]')?.getAttribute('aria-live')).toBe('polite');}
- for(const label of labels)await fill(label,label.includes('JJJJ')?'2026-09-21':label==='Von (HH:MM)'?'10:00':label==='Bis (HH:MM)'?'11:00':'Berichtigt');
- for(const label of labels)expect(container.querySelector(`input[aria-label="${label}"]`)?.parentElement?.querySelector('[role="alert"]')).toBeNull();
+ for(const label of labels){const group=requiredGroup(label);expect(group.getAttribute('data-style')).toContain('#FF8F8F');expect(group.querySelector('[role="alert"]')?.getAttribute('aria-live')).toBe('polite');}
+ for(const label of labels)await fill(label,label.includes('JJJJ')?'2026-09-21':label==='Beginn'?'10:00':label==='Ende'?'11:00':'Berichtigt');
+ for(const label of labels)expect(requiredGroup(label).querySelector('[role="alert"]')).toBeNull();
 });
 
 it('T101 review: an empty clock leaves the valid date alone and focuses Von',async()=>{
- await render('employee',true,record,id);await press('Zeit hinzufügen');await press('Kunde');await fill('Von (HH:MM)','');await press('Speichern');expect(save).not.toHaveBeenCalled();
- const date=container.querySelector('input[aria-label="Datum (JJJJ-MM-TT)"]')!,clock=container.querySelector('input[aria-label="Von (HH:MM)"]')!;
- expect(date.parentElement?.querySelector('[role="alert"]')).toBeNull();expect(clock.parentElement?.querySelector('[role="alert"]')).not.toBeNull();expect(document.activeElement).toBe(clock);
+ await render('employee',true,record,id);await press('Zeit hinzufügen');await press('Kunde');await fill('Beginn','');await press('Speichern');expect(save).not.toHaveBeenCalled();
+ const date=container.querySelector('input[aria-label="Datum (JJJJ-MM-TT)"]')!,clock=container.querySelector('input[aria-label="Beginn, Stunden"]')!;
+ expect(date.parentElement?.querySelector('[role="alert"]')).toBeNull();expect(requiredGroup('Beginn').querySelector('[role="alert"]')).not.toBeNull();expect(document.activeElement).toBe(clock);
 });
 it.each([
  ['2026-09-22','11:01','Höchstens 24 Stunden.'],
  ['2099-09-21','11:00','Das Ende liegt in der Zukunft.'],
 ])('T106: correction end %s %s is rejected at the field',async(date,time,message)=>{
  await render('administrator');await press('Ändern');
- await fill('Ende am (JJJJ-MM-TT)',date);await fill('Bis (HH:MM)',time);await fill('Grund (freiwillig)','Beleg geprüft');await press('Speichern');
+ await fill('Ende am (JJJJ-MM-TT)',date);await fill('Ende',time);await fill('Grund (freiwillig)','Beleg geprüft');await press('Speichern');
  expect(save).not.toHaveBeenCalled();expect(container.textContent).toContain(message);
 });
 it('T106: required reasons cannot consist only of controls and spaces',async()=>{
@@ -352,7 +368,7 @@ it.each(['into','out of'] as const)('T147b administrator moving a start %s the e
   await render('administrator',true,{...septemberStart,startedAt},id,true,'2026-09-01T04:00:00.000Z');
   await press('Ändern');
   await fill('Beginn am (JJJJ-MM-TT)',direction==='into'?'2026-08-31':'2026-09-01');
-  await fill('Von (HH:MM)',direction==='into'?'23:45':'00:15');
+  await fill('Beginn',direction==='into'?'23:45':'00:15');
   await press('Speichern');
   expect(save).not.toHaveBeenCalled();
   await fill('Grund der Änderung (Pflicht)','Beginn berichtigt');
@@ -460,7 +476,7 @@ it.each(['assigned', 'search'])('T158 deselects the %s target and posts the corr
     {capture:() => ({generation:1, session}), isCurrent:() => true, subscribe:() => () => {}},
     () => id, {get:async () => true, subscribe:() => () => {}});
   save.mockImplementationOnce(coordinator.save.bind(coordinator));
-  await fill('Bis (HH:MM)', '11:15');
+  await fill('Ende', '11:15');
   await press('Speichern');
   expect(post).toHaveBeenCalledTimes(1);
   const [url, body] = post.mock.calls[0]!;
@@ -508,4 +524,52 @@ it('T158 keeps the required backfill target selected after a second tap', async 
   await press('Kunde');
   await press('Speichern');
   expect(save).toHaveBeenCalledWith('backfill', expect.objectContaining({targetId:id, targetType:'customer'}));
+});
+
+it.each([
+  ['2026-09-20','22:00','06:00','2026-09-20T20:00:00.000Z','2026-09-21T04:00:00.000Z'],
+  ['2026-03-29','01:30','03:30','2026-03-29T00:30:00.000Z','2026-03-29T01:30:00.000Z'],
+  ['2025-10-26','01:30','03:30','2025-10-25T23:30:00.000Z','2025-10-26T02:30:00.000Z'],
+])('saves the Berlin instants of a backfill on %s', async (date, start, end, startedAt, stoppedAt) => {
+  await render('administrator');
+  await press('Zeit hinzufügen');
+  await press('Zielperson C2');
+  await fill('Datum (JJJJ-MM-TT)', date);
+  await fill('Beginn', start);
+  await fill('Ende', end);
+  await press('Speichern');
+  expect(save).toHaveBeenCalledWith('backfill', expect.objectContaining({ startedAt, stoppedAt }));
+});
+
+it('preserves both original instants when the repeated autumn minute is re-entered', async () => {
+  const startedAt = '2025-10-26T00:30:37.123Z', stoppedAt = '2025-10-26T01:30:48.987Z';
+  await render('administrator', true, { ...record, startedAt, stoppedAt }, 'other', true, '2025-10-26T12:00:00Z');
+  await press('Ändern');
+  await fill('Beginn', '02:31');
+  await fill('Beginn', '02:30');
+  await press('Speichern');
+  expect(save).toHaveBeenCalledWith('correct', expect.objectContaining({ startedAt, stoppedAt }));
+});
+
+it('T174 requests missing minutes on submit without showing a DST error', async () => {
+  await render('administrator');
+  await press('Ändern');
+  await fill('Beginn', '07:');
+  expect(container.textContent).not.toContain('Zeitumstellung');
+  expect(requiredGroup('Beginn').querySelector('[role="alert"]')).toBeNull();
+
+  await press('Speichern');
+  expect(requiredGroup('Beginn').querySelector('[role="alert"]')?.textContent).toBe('Bitte Beginn vollständig eingeben.');
+  expect(container.textContent).not.toContain('Zeitumstellung');
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('marks a nonexistent stop minute at the end field without sending', async () => {
+  await render('administrator', true, { ...record, status: 'started', stoppedAt: null });
+  await press('Beenden');
+  await fill('Ende am (JJJJ-MM-TT)', '2026-03-29');
+  await fill('Ende', '02:30');
+  await press('Zeit beenden');
+  expect(save).not.toHaveBeenCalled();
+  expect(requiredGroup('Ende').querySelector('[role="alert"]')?.textContent).toContain('Zeitumstellung');
 });

@@ -14,7 +14,9 @@ export async function verifyT055c(browser,web) {
         if(name==='Zeit nachtragen') {
           assert.equal(await page.getByLabel('Datum',{exact:true}).inputValue(),'2026-07-20');
           // Capture supplies one timestamp; an end is never guessed.
-          assert.equal(await page.getByLabel('Bis',{exact:true}).inputValue(),'');
+          for (const name of ['Bis, Stunden','Bis, Minuten']) {
+            assert.equal(await page.getByRole('spinbutton',{name}).inputValue(),'');
+          }
         }
         const measured=await measure(page);assert.deepEqual(measured.geometry,[]);assert.deepEqual(measured.axe,[]);
         if(name==='Keine Änderung'||name==='Vollständigkeit unbestätigt'){

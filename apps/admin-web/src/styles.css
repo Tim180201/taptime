@@ -679,7 +679,35 @@ button.warning-action:hover:not(:disabled) { background: var(--color-surface-rai
 .confirmation button.warning-action:hover:not(:disabled) { background: var(--color-notice); }
 
 /* T-113: time input is a single row on wide screens, in reading order on phones. */
-.time-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--space-4); }
+.time-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--space-4); align-items:start; }
+.clock-input {
+  display:grid;
+  grid-template-columns: minmax(0, 1fr) 1rem minmax(0, 1fr);
+  row-gap: var(--space-2);
+  width: min(100%, 12rem);
+  font-variant-numeric: tabular-nums;
+}
+.clock-label { grid-column:1 / -1; font-weight:600; }
+.clock-input input { grid-row:2; font-size:1.75rem; font-weight:700; padding:0; text-align:center; }
+.clock-input .hour { grid-column:1; }
+.clock-input .minute { grid-column:3; }
+.clock-separator { grid-area:2 / 2; place-self:center; font-size:1.5rem; }
+.clock-wheel {
+  grid-row:3;
+  color:var(--color-text-muted);
+  cursor:ns-resize;
+  user-select:none;
+  touch-action:none;
+  text-align:center;
+}
+.clock-wheel span { display:block; line-height:2.75rem; }
+.clock-wheel span:nth-child(2) {
+  border-radius:var(--radius-control);
+  background:var(--color-surface-raised);
+  color:var(--color-text);
+  font-weight:700;
+}
+.clock-input:has(:disabled) .clock-wheel { opacity:.56; cursor:not-allowed; touch-action:auto; }
 .time-edit-form { scroll-margin-top: 24px; }
 .time-edit-form h3 { margin:0; }
 .time-edit-form textarea { min-height:72px; }
