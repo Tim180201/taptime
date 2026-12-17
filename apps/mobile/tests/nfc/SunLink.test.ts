@@ -20,7 +20,7 @@ function fixture() {
   const notice = vi.fn();
   const start = () => new SunLinkReceiver(new URL('https://api.example.test'), { post }, store);
   const receiver = start();
-  return { values, post, notice, session, start, open: () => receiver.open(link,session,notice) };
+  return { values, store, post, notice, session, start, open: () => receiver.open(link,session,notice) };
 }
 afterEach(() => vi.useRealTimers());
 
@@ -89,6 +89,26 @@ it('serializes simultaneous openings and remembers only fingerprints across rest
   vi.advanceTimersByTime(60 * 60 * 1000);
   await h.open();
   expect(h.session.capture).toHaveBeenCalledTimes(2);
+});
+
+it('purges expired fingerprints on all pages while keeping a recent duplicate on another page', async () => {
+  vi.useFakeTimers();
+  const h = fixture();
+  const open = (key: number) => h.start().open(link.replace('k=1', 'k=' + key), h.session, h.notice);
+  const write = vi.spyOn(h.store, 'write');
+  for (let key = 1; key <= 81; key++) await open(key);
+  expect(write).toHaveBeenCalledTimes(81);
+  vi.advanceTimersByTime(23 * 60 * 60 * 1000);
+  await open(82);
+  vi.advanceTimersByTime(60 * 60 * 1000 + 1);
+  write.mockClear();
+  await open(83);
+  expect([...h.values.values()].flatMap(value => JSON.parse(value))).toHaveLength(2);
+  expect(write).toHaveBeenCalledTimes(h.values.size);
+  await open(82);
+  expect(h.notice).toHaveBeenCalledExactlyOnceWith('duplicate');
+  expect(h.post).toHaveBeenCalledTimes(83);
+  expect(write).toHaveBeenCalledTimes(h.values.size);
 });
 
 it('evicts the oldest fingerprint after 100 distinct openings and bounds each secure value', async () => {

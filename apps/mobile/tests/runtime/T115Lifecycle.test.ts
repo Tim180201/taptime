@@ -3,7 +3,7 @@ import type { AppStateStatus } from 'react-native';
 import { MobileAppActivity } from '../../src/runtime/MobileAppActivity';
 import { DefaultProductMobileRuntime } from '../../src/runtime/DefaultProductMobileRuntime';
 import { MobileSessionCoordinator } from '../../src/auth/MobileSessionCoordinator';
-import type { ProviderAuthEvent, RefreshTokenStore, ProviderAuthPort } from '../../src/auth/contracts';
+import type { BackendSessionResolution, ProviderAuthEvent, RefreshTokenStore, ProviderAuthPort } from '../../src/auth/contracts';
 import type { ProductScanState } from '../../src/scan/contracts';
 import type { ProductServerTransport } from '../../src/transport/contracts';
 
@@ -22,7 +22,7 @@ function harness(initial:AppStateStatus='active', platform='ios') {
   let listener:((event:ProviderAuthEvent)=>void)|null=null;
   const provider:ProviderAuthPort={signInWithPassword:vi.fn(async()=>({status:'authenticated' as const,tokens:token})),refreshSession:vi.fn(async()=>({status:'refreshed' as const,tokens:token})),signOutLocal:vi.fn(async()=>{}),subscribe:l=>{listener=l;return()=>{listener=null;};},startAutoRefresh:vi.fn(async()=>{}),stopAutoRefresh:vi.fn(async()=>{})};
   const store:RefreshTokenStore={isAvailable:vi.fn(async()=>true),read:vi.fn(async()=>{if(activity.isBackground())throw new Error('locked');return 'r';}),readIdentity:vi.fn(async()=>identity),writeIdentity:vi.fn(async()=>{}),write:vi.fn(async()=>{}),clear:vi.fn(async()=>{})};
-  const backend={resolve:vi.fn(async()=>({status:'resolved' as const,session:{userId:'A',membershipId:'M',organizationId:'O',role:'employee' as const,nfcSetupAvailable:false}})),recordPasswordReset:vi.fn(async()=>({status:'recorded' as const}))};
+  const backend={resolve:vi.fn(async(_accessToken: string): Promise<BackendSessionResolution> => ({status:'resolved' as const,session:{userId:'A',membershipId:'M',organizationId:'O',role:'employee' as const,nfcSetupAvailable:false}})),recordPasswordReset:vi.fn(async()=>({status:'recorded' as const}))};
   const session=new MobileSessionCoordinator(provider,store,backend,activity);
   let scanState:ProductScanState={status:'inactive'};
   const scan={getState:()=>scanState,subscribe:()=>()=>{},start:vi.fn(async()=>{scanState={status:'ready',outcome:null};}),stop:vi.fn(async()=>{}),scan:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),retry:vi.fn(async()=>{})};
@@ -31,6 +31,45 @@ function harness(initial:AppStateStatus='active', platform='ios') {
   return {runtime,session,store,provider,backend,activity,appState,scan,setScan:(s:ProductScanState)=>{scanState=s;},emit:(event:ProviderAuthEvent)=>listener?.(event)};
 }
 const settle=()=>new Promise(r=>setTimeout(r,0));
+describe('membership name during the session lifecycle', () => {
+  const named = (displayName: string): BackendSessionResolution => ({
+    status: 'resolved', session: { userId: 'A', membershipId: 'M', organizationId: 'O',
+      role: 'employee', nfcSetupAvailable: false, displayName },
+  });
+
+  it.each(['ios', 'android'])('keeps the authenticated session and name on an offline return on %s', async platform => {
+    const h = harness('active', platform);
+    h.backend.resolve.mockResolvedValueOnce(named('Before')).mockResolvedValue({ status: 'unavailable' });
+    await h.runtime.start();
+    try {
+      expect(h.runtime.session.getState()).toMatchObject({ status: 'authenticated', identityLabel: 'Before' });
+      h.appState.emit('background');
+      if (platform === 'ios') h.appState.emit('inactive');
+      h.appState.emit('active');
+      await settle();
+      expect(h.runtime.session.getState()).toMatchObject({ status: 'authenticated', identityLabel: 'Before' });
+      expect(h.backend.resolve).toHaveBeenCalledOnce();
+      expect(h.provider.refreshSession).toHaveBeenCalledOnce();
+    } finally { h.runtime.stop(); }
+  });
+
+  it('updates the membership name on a provider token refresh', async () => {
+    const h = harness();
+    h.backend.resolve.mockResolvedValueOnce(named('Before')).mockResolvedValue(named('After'));
+    await h.runtime.start();
+    try {
+      expect(h.runtime.session.getState()).toMatchObject({ identityLabel: 'Before' });
+      h.emit({ type: 'token_refreshed', tokens: {
+        accessToken: 'renewed', refreshToken: 'next', identity: { providerUserId: 'A', email: 'a@example.invalid' },
+      } });
+      await vi.waitFor(() => expect(h.runtime.session.getState()).toMatchObject({
+        status: 'authenticated', identityLabel: 'After',
+      }));
+      expect(h.backend.resolve).toHaveBeenLastCalledWith('renewed');
+    } finally { h.runtime.stop(); }
+  });
+});
+
 describe('T-115 lifecycle',()=>{
   it('waits for the active change after an iOS background launch, including inactive',async()=>{
     const h=harness('background');const start=h.runtime.start();await settle();

@@ -1280,6 +1280,14 @@ Mit dem App-Build zu T-158 zusätzlich auf beiden Geräten prüfen:
 4. Unter „Übertragung“ bei mehr als 50 offenen Wiederaufnahme-Fällen prüfen, für wie viele offene Fälle der Server keine Details liefert. Bei einem Fall erscheint der Hinweis in der Einzahl, bei mehreren mit ihrer Anzahl in der Mehrzahl.
 5. Im App-Kopf ein quadratisches und ein breites Markenlogo prüfen. Das quadratische steht linksbündig, das breite passt vollständig in den Kopf.
 
+## Geräteprüfung des Namens in der App (T-177, gemeinsamer Test-Build nach dem Deploy)
+
+Der Product Owner prüft auf iPhone und Android mit Testkonten und bestehender Netzverbindung.
+
+1. Anmelden und prüfen, ob oben in der App der im Portal hinterlegte Name steht.
+2. Den Namen im Portal ändern, die App vollständig beenden und neu öffnen. Oben steht der neue Name.
+3. Zu einem Konto ohne hinterlegten Namen wechseln. Oben steht die E-Mail-Adresse dieses Kontos.
+
 ## Geräteprüfung der Zeiteingabe (T-174, gemeinsamer Test-Build und Portal)
 
 Der Product Owner prüft mit Testdaten auf iPhone und Android sowie im Portal.

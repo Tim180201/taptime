@@ -1154,11 +1154,30 @@ describe('T-065 confirmed identity lifecycle', () => {
     expect(coordinator.getState()).not.toHaveProperty('identityLabel');
   });
 
+  it('uses the renamed membership on reopening and retains only the provider identity in storage', async () => {
+    const { coordinator, provider, backend, store } = setup();
+    provider.signInImplementation = async () => ({ status: 'authenticated', tokens });
+    provider.refreshImplementation = async () => ({ status: 'refreshed', tokens });
+    backend.implementation = async () => ({ status: 'resolved', session: { ...productSession, displayName: 'Test A' } });
+    await coordinator.start();
+    await coordinator.signIn(identity.email, 'password');
+    expect(coordinator.getState()).toMatchObject({ identityLabel: 'Test A' });
+    coordinator.stop();
+    backend.implementation = async () => ({ status: 'resolved', session: { ...productSession, displayName: 'Test B' } });
+    await coordinator.start();
+    expect(coordinator.getState()).toMatchObject({ identityLabel: 'Test B' });
+    expect(store.identity).toEqual(identity);
+    coordinator.stop();
+  });
+
   it('clears the previous identity before an account switch and rejects its late confirmation', async () => {
     const { coordinator, provider, backend, store } = setup();
     provider.signInImplementation = async () => ({ status: 'authenticated', tokens });
+    backend.implementation = async () => ({ status: 'resolved', session: { ...productSession, displayName: 'Test A' } });
     await coordinator.start();
     await coordinator.signIn('a@example.invalid', 'password');
+    expect(coordinator.getState()).toMatchObject({ identityLabel: 'Test A' });
+    expect(store.identity).toEqual(identity);
     const oldConfirmation = deferred<BackendSessionResolution>();
     backend.implementation = () => oldConfirmation.promise;
     provider.emit({ type: 'token_refreshed', tokens: { ...tokens, accessToken: 'old-late' } });
@@ -1168,13 +1187,17 @@ describe('T-065 confirmed identity lifecycle', () => {
     const switching = coordinator.signIn('b@example.invalid', 'password');
     await vi.waitFor(() => expect(store.identity).toBeNull());
     expect(coordinator.getState()).not.toHaveProperty('identityLabel');
-    oldConfirmation.resolve({ status: 'resolved', session: productSession });
+    oldConfirmation.resolve({ status: 'resolved', session: { ...productSession, displayName: 'Test A' } });
     const identityB = { providerUserId: 'provider-b', email: 'server-b@example.invalid' };
-    backend.implementation = async () => ({ status: 'resolved', session: { ...productSession, userId: 'user-b' } });
+    backend.implementation = async () => ({ status: 'resolved', session: { ...productSession, userId: 'user-b', displayName: 'Test B' } });
     newSignIn.resolve({ status: 'authenticated', tokens: { ...tokens, identity: identityB } });
     await switching;
     expect(store.identity).toEqual(identityB);
-    expect(coordinator.getState()).toMatchObject({ identityLabel: identityB.email });
+    expect(coordinator.getState()).toMatchObject({ identityLabel: 'Test B' });
+    backend.implementation = async () => ({ status: 'unavailable' });
+    provider.refreshImplementation = async () => ({ status: 'refreshed', tokens: { ...tokens, identity: identityB } });
+    await coordinator.refresh();
+    expect(coordinator.getState()).toEqual({ status: 'context_unavailable', identityLabel: identityB.email });
     coordinator.stop();
   });
 

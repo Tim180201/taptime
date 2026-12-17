@@ -14,7 +14,7 @@ import { isTargetAssignmentChangeRequest, parseTargetAssignmentQuery, parseQuota
 import { isIsoTimestamp } from '@taptime/core';
 import {isInspectTagRequest,isRemoveNfcTagRequest} from '@taptime/mobile-work-contract';
 import {isManageCustomerRequest} from '@taptime/mobile-work-contract';
-import { APP_VERSION_HEADER, APP_UPDATE_MESSAGE, MOBILE_SESSION_V2, MOBILE_SESSION_V3, MOBILE_SESSION_V4, WEB_SESSION_V3, parseAppVersion } from '@taptime/mobile-work-contract';
+import { APP_VERSION_HEADER, APP_UPDATE_MESSAGE, MOBILE_SESSION_V2, MOBILE_SESSION_V3, MOBILE_SESSION_V4, MOBILE_SESSION_V5, WEB_SESSION_V3, parseAppVersion } from '@taptime/mobile-work-contract';
 import minimumAppBuilds from './minimumAppBuilds.json';
 import { SUN_OFFLINE_LIFECYCLE_PATH, isOfflineSequenceSkipCommand } from '@taptime/offline-sync-contract';
 import {isVoidTimeRequest,isVoidedTimeQuery} from '@taptime/mobile-work-contract';
@@ -562,7 +562,7 @@ async function handleRequest(
       options,
       correlationId,
       timeoutMilliseconds,
-      request.headers.accept === MOBILE_SESSION_V4 ? 4 : request.headers.accept === MOBILE_SESSION_V3 ? 3 : request.headers.accept === MOBILE_SESSION_V2 ? 2 : 1,
+      mobileSessionTypes.find(type => type === request.headers.accept),
     );
     return;
   }
@@ -1538,6 +1538,8 @@ async function recordSessionSignIn(
   }
 }
 
+const mobileSessionTypes = [MOBILE_SESSION_V2, MOBILE_SESSION_V3, MOBILE_SESSION_V4, MOBILE_SESSION_V5] as const;
+
 async function handleSession(
   response: ServerResponse,
   accessToken: string,
@@ -1545,11 +1547,12 @@ async function handleSession(
   options: BackendHttpServerOptions,
   correlationId: string,
   timeoutMilliseconds: number,
-  representation: 1 | 2 | 3 | 4,
+  representation: typeof mobileSessionTypes[number] | undefined,
 ): Promise<void> {
   try {
+    const includeDisplayName = representation === MOBILE_SESSION_V5;
     const resolution = await withTimeout(
-      dependencies.sessionAuthority.resolve(accessToken, ...(representation === 4 ? [true] as const : [])),
+      dependencies.sessionAuthority.resolve(accessToken, representation === MOBILE_SESSION_V4 || includeDisplayName, includeDisplayName),
       timeoutMilliseconds,
     );
     if (resolution.status === 'rejected') {
@@ -1560,9 +1563,11 @@ async function handleSession(
     // Installed Mobile clients reject extra JSON fields. Representation opt-in
     // must never be used as authority; the capability always comes from SQL.
     response.setHeader('Vary', 'Accept');
-    if (representation !== 1) {
-      response.setHeader('Content-Type', `${representation === 4 ? MOBILE_SESSION_V4 : representation === 3 ? MOBILE_SESSION_V3 : MOBILE_SESSION_V2}; charset=utf-8`);
-      respondJson(response, 200, resolution.session);
+    if (representation !== undefined) {
+      response.setHeader('Content-Type', `${representation}; charset=utf-8`);
+      respondJson(response, 200, includeDisplayName
+        ? { ...resolution.session, displayName: resolution.displayName ?? null }
+        : resolution.session);
     } else {
       const { userId, membershipId, organizationId, role } = resolution.session;
       respondJson(response, 200, { userId, membershipId, organizationId, role });

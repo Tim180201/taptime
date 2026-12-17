@@ -1062,8 +1062,12 @@ export class MobileSessionCoordinator implements
       this.pendingPersistence.resume = state;
       if (this.pendingPersistence.failures >= 3) state = {status:'recovery_required', reason:'token_persistence'};
     }
-    this.state = Object.freeze((state.status === 'authenticated' || state.status === 'context_unavailable')
-      && this.confirmedIdentity !== null ? { ...state, identityLabel: this.confirmedIdentity.email } : state);
+    if (state.status === 'authenticated' || state.status === 'context_unavailable') {
+      const name = state.status === 'authenticated' ? state.session.displayName : null;
+      const identityLabel = name ?? this.confirmedIdentity?.email;
+      if (identityLabel !== undefined) state = { ...state, identityLabel };
+    }
+    this.state = Object.freeze(state);
     for (const listener of this.listeners) {
       try { listener(); } catch { /* Observers cannot invalidate session authority. */ }
     }

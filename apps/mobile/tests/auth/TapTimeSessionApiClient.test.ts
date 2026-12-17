@@ -9,7 +9,49 @@ const session = {
   nfcSetupAvailable: false,
 };
 
+const v5Type = 'application/vnd.taptime.mobile-session.v5+json';
+const v4Type = 'application/vnd.taptime.mobile-session.v4+json';
+const v4 = { ...session, locationsEnabled: false, managementScope: null, workModeEnabled: true };
+const v5 = { ...v4, displayName: 'Test Nord' };
+
 describe('TapTimeSessionApiClient', () => {
+  it.each(['Test Nord', '𐐀'.repeat(120), null])('accepts a canonical v5 name or null', async displayName => {
+    const body = { ...v5, displayName };
+    const client = new TapTimeSessionApiClient('https://api.example/', async () =>
+      Response.json(body, { headers: { 'Content-Type': v5Type + '; charset=utf-8' } }));
+    expect(await client.resolve('token')).toEqual({ status: 'resolved', session: body });
+  });
+
+  it.each([
+    { ...v5, extra: true }, { ...v5, displayName: false }, { ...v5, displayName: '𐐀'.repeat(121) },
+    { ...v5, displayName: ' Untrimmed' }, { ...v5, displayName: '' }, { ...v5, workModeEnabled: 'yes' },
+    { ...session, displayName: 'Test Nord' }, v4,
+    { userId: session.userId, membershipId: session.membershipId, organizationId: session.organizationId, role: session.role },
+  ])('rejects malformed v5 without downgrading', async body => {
+    const send = vi.fn(async () => Response.json(body, { headers: { 'Content-Type': v5Type } }));
+    const client = new TapTimeSessionApiClient('https://api.example/', send);
+    expect(await client.resolve('token')).toEqual({ status: 'unavailable' });
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it('rejects an incomplete name-bearing response even without a v5 content type', async () => {
+    const client = new TapTimeSessionApiClient('https://api.example/', async () =>
+      Response.json({ ...session, displayName: 'Test Nord' }));
+    expect(await client.resolve('token')).toEqual({ status: 'unavailable' });
+  });
+
+  it('retries v4 only after a valid four-field legacy response and retains work mode', async () => {
+    const { nfcSetupAvailable: _, ...v1 } = session;
+    const accepts: string[] = [];
+    const client = new TapTimeSessionApiClient('https://api.example/', async (_url, init) => {
+      const accept = new Headers(init?.headers).get('Accept')!;
+      accepts.push(accept);
+      return Response.json(accept === v4Type ? v4 : v1);
+    });
+    expect(await client.resolve('token')).toEqual({ status: 'resolved', session: v4 });
+    expect(accepts).toEqual([v5Type, v4Type]);
+  });
+
   it.each([true, false])('reads the work mode switch from a v4 session (%s)', async workModeEnabled => {
     const body = { ...session, locationsEnabled: false, managementScope: null, workModeEnabled };
     const client = new TapTimeSessionApiClient('https://api.example/', async () => Response.json(body));
@@ -26,7 +68,7 @@ describe('TapTimeSessionApiClient', () => {
       return Response.json(accept === 'application/vnd.taptime.mobile-session.v3+json' ? v3 : v1);
     });
     expect(await client.resolve('token')).toEqual({status:'resolved',session:v3});
-    expect(accepts).toEqual(['application/vnd.taptime.mobile-session.v4+json','application/vnd.taptime.mobile-session.v3+json']);
+    expect(accepts).toEqual([v5Type, v4Type, 'application/vnd.taptime.mobile-session.v3+json']);
   });
 
   it('T-096 reports update required without rejecting authority', async () => {
@@ -115,7 +157,7 @@ describe('TapTimeSessionApiClient', () => {
     expect(String(url)).toBe('https://api.taptime.example/base/v1/session');
     expect(init).toEqual({
       method: 'GET',
-      headers: { Accept: 'application/vnd.taptime.mobile-session.v4+json', Authorization: 'Bearer memory-only-access' },
+      headers: { Accept: v5Type, Authorization: 'Bearer memory-only-access' },
       cache: 'no-store',
       credentials: 'omit',
       redirect: 'error',

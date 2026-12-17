@@ -171,7 +171,7 @@ export async function postgresErrorCode(operation: Promise<unknown>): Promise<st
   }
 }
 
-async function normalizeRuntimeLogin(
+export async function normalizeRuntimeLogin(
   installerPool: Pool,
   login: keyof typeof C2_RUNTIME_ROLE_GRAPH,
   password: string,

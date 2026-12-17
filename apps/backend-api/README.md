@@ -46,6 +46,14 @@ POST /v1/employee-enrollment/redeem
 Authorization: Bearer <Supabase access token>
 ```
 
+On `GET /v1/session`, send `Accept: application/vnd.taptime.mobile-session.v5+json` for the
+v4 fields plus `displayName`. It is the current membership's name (up to 120 Unicode code points)
+or `null`. Only v5 uses the read-model pool for the session projection. After the identity resolver
+sets the transaction-local actor, the employee role reads that membership by ID under self-only RLS.
+Keep the name out of logs. Responses vary by `Accept` and are never cached. Versions 1–4 retain
+their exact response shapes. An unknown media type returns v1. The app retries v4 and then v3
+on a v1 response and uses the confirmed email when the name is unavailable.
+
 Scan context v3 accepts a positive integer version and uppercase hex strings of 32 and 16
 characters. Inside the authenticated read session it decrypts the card ID and returns the same
 assignment, tag and subject as v2, scoped to the current organization. Missing or inaccessible

@@ -77,11 +77,11 @@ export interface ResolvedProductSession {
 }
 
 export type SessionAuthorityResolution =
-  | { readonly status: 'resolved'; readonly session: ResolvedProductSession }
+  | { readonly status: 'resolved'; readonly session: ResolvedProductSession; readonly displayName?: string | null }
   | { readonly status: 'rejected' };
 
 export interface SessionAuthorityResolver {
-  resolve(accessToken: string, includeWorkMode?: boolean): Promise<SessionAuthorityResolution>;
+  resolve(accessToken: string, includeWorkMode?: boolean, includeDisplayName?: boolean): Promise<SessionAuthorityResolution>;
 }
 
 export interface ResolvedAdministrationSession {
