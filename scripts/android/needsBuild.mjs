@@ -1,5 +1,5 @@
-import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
+import { changedInputs } from '../changedInputs.mjs';
 
 // Keep in sync with the production validation build's source pathspec.
 const inputs = [
@@ -16,19 +16,7 @@ const inputs = [
 ];
 
 export function needsBuild(event, payload, cwd) {
-  const pr = event === 'pull_request';
-  if (!pr && event !== 'push') return true;
-  const before = pr ? payload.pull_request?.base?.sha : payload.before;
-  const after = pr ? payload.pull_request?.head?.sha : payload.after;
-  if (![before, after].every(sha => /^[0-9a-f]{40}$/u.test(sha))) return true;
-
-  // Compare the entire PR from its fork point, or the entire push from its old tip.
-  // Only a successful, empty diff can skip the build (including on shallow clones).
-  const diff = spawnSync('git', [
-    'diff', '--quiet', '--no-renames', ...(pr ? ['--merge-base'] : []),
-    before, after, '--', ...inputs,
-  ], { cwd, stdio: 'ignore' });
-  return diff.status !== 0;
+  return changedInputs(inputs, event, payload, cwd);
 }
 
 if (import.meta.main) {

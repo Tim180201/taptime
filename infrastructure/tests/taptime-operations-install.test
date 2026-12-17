@@ -54,6 +54,7 @@ infrastructure/operations/taptime-operator-grant|usr/local/sbin/taptime-operator
 infrastructure/operations/taptime-operator-db-login|usr/local/sbin/taptime-operator-db-login|700
 infrastructure/operations/taptime-runtime-rotate|usr/local/sbin/taptime-runtime-rotate|700
 infrastructure/operations/taptime-sun-keys|usr/local/sbin/taptime-sun-keys|700
+infrastructure/operations/taptime-setting|usr/local/sbin/taptime-setting|700
 infrastructure/postgres/server-runtime-logins.sql|opt/taptime/source/infrastructure/postgres/server-runtime-logins.sql|644
 infrastructure/backup/taptime-backup-workspace|usr/local/sbin/taptime-backup-workspace|700
 infrastructure/backup/taptime-backup.tmpfiles.conf|etc/tmpfiles.d/taptime-backup.conf|644
@@ -88,11 +89,13 @@ EOF_RELEASE_FILES
 }
 
 make_release bbbbbbb selected
-# A shipped secret-changing tool must fail inventory/mode validation before activation.
-chmod 755 "$OPERATIONS_ROOT/releases/bbbbbbb/usr/local/sbin/taptime-runtime-rotate"
-if (validate_operations_release "$OPERATIONS_ROOT/releases/bbbbbbb" bbbbbbb) > "$TEST_ROOT/mode-error" 2>&1; then exit 1; fi
-grep -q 'wrong mode.*taptime-runtime-rotate' "$TEST_ROOT/mode-error"
-chmod 700 "$OPERATIONS_ROOT/releases/bbbbbbb/usr/local/sbin/taptime-runtime-rotate"
+# Root-only tools must fail mode validation before activation.
+for tool in taptime-runtime-rotate taptime-setting; do
+  chmod 755 "$OPERATIONS_ROOT/releases/bbbbbbb/usr/local/sbin/$tool"
+  if (validate_operations_release "$OPERATIONS_ROOT/releases/bbbbbbb" bbbbbbb) > "$TEST_ROOT/mode-error" 2>&1; then exit 1; fi
+  grep -q "wrong mode.*$tool" "$TEST_ROOT/mode-error"
+  chmod 700 "$OPERATIONS_ROOT/releases/bbbbbbb/usr/local/sbin/$tool"
+done
 mv "$OPERATIONS_ROOT/releases/bbbbbbb/opt/taptime/source/infrastructure/postgres/server-runtime-logins.sql" "$TEST_ROOT/logins.sql"
 if (validate_operations_release "$OPERATIONS_ROOT/releases/bbbbbbb" bbbbbbb) > "$TEST_ROOT/inventory-error" 2>&1; then exit 1; fi
 grep -q 'inventory' "$TEST_ROOT/inventory-error"

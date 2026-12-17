@@ -137,6 +137,41 @@ jobs:
           node apps/mobile/scripts/verifyOfflineStorageAndroidBoundary.mjs
           node scripts/android/verifyTagFilters.mjs
 
+  operations-ubuntu-26:
+    name: Operations scripts on Ubuntu 26.04
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository with comparison history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.17.0
+          package-manager-cache: false
+
+      - name: Check operations inputs
+        id: changes
+        run: node infrastructure/tests/needsOperationsTests.mjs
+
+      - name: Show timeout implementations
+        run: |
+          for name in timeout gnutimeout; do
+            if command -v "$name" >/dev/null; then
+              echo "$name: $("$name" --version | sed -n '1p')"
+            else
+              echo "$name: unavailable"
+            fi
+          done
+
+      - name: Verify operational monitoring scripts
+        if: steps.changes.outputs.test != 'false'
+        run: bash infrastructure/tests/run-operations-tests.sh
+
   quality:
     name: Typecheck, test, and build
     runs-on: ubuntu-24.04
@@ -159,7 +194,7 @@ jobs:
         run: npm ci
 
       - name: Verify CI workspace build dependencies
-        run: node --test infrastructure/tests/taptime-ci-workspace-dependencies.test.mjs scripts/browser/sharding.test.mjs
+        run: node --test infrastructure/tests/taptime-ci-workspace-dependencies.test.mjs infrastructure/tests/needsOperationsTests.test.mjs scripts/browser/sharding.test.mjs
 
       - name: Test Android build selection, retries and intent filters
         run: node --test scripts/android/*.test.mjs
@@ -181,8 +216,10 @@ jobs:
             infrastructure/operations/taptime-operator-db-login \
             infrastructure/operations/taptime-runtime-rotate \
             infrastructure/operations/taptime-sun-keys \
+            infrastructure/operations/taptime-setting \
             infrastructure/tests/taptime-runtime-rotate.test \
             infrastructure/tests/taptime-sun-keys.test \
+            infrastructure/tests/taptime-setting.test \
             infrastructure/tests/taptime-operator-tools.test \
             infrastructure/tests/taptime-deploy.test \
             infrastructure/tests/taptime-deploy-hardening.test \
@@ -193,6 +230,8 @@ jobs:
             infrastructure/tests/taptime-operator-web-image.test \
             infrastructure/tests/taptime-operator-deploy.test \
             infrastructure/tests/taptime-restore-verify.test \
+            infrastructure/tests/run-operations-tests.sh \
+            infrastructure/tests/taptime-retention-blocks.test \
             infrastructure/tests/taptime-restore-retention.test \
             infrastructure/tests/taptime-restore-activate.test \
             infrastructure/tests/taptime-wal-archiver.test \
@@ -219,28 +258,8 @@ jobs:
           bash -n infrastructure/backup/taptime-wal-archiver
           bash -n infrastructure/deploy
           bash -n infrastructure/operations/taptime-bootstrap
-          docker pull node:24.17.0-bookworm-slim
-          bash infrastructure/tests/taptime-deploy.test
-          bash infrastructure/tests/taptime-deploy-hardening.test
-          bash infrastructure/tests/taptime-caddy-recovery.test
-          bash infrastructure/tests/taptime-landing-deploy.test
-          bash infrastructure/tests/taptime-status.test
-          bash infrastructure/tests/taptime-admin-web-image.test
-          bash infrastructure/tests/taptime-operator-web-image.test
-          bash infrastructure/tests/taptime-operator-deploy.test
-          bash infrastructure/tests/taptime-restore-verify.test
-          bash infrastructure/tests/taptime-restore-retention.test
-          bash infrastructure/tests/taptime-restore-activate.test
-          bash infrastructure/tests/taptime-wal-archiver.test
-          bash infrastructure/tests/taptime-operator-tools.test
-          bash infrastructure/tests/taptime-runtime-rotate.test
-          bash infrastructure/tests/taptime-sun-keys.test
-          bash infrastructure/tests/taptime-operations-install.test
-          bash infrastructure/tests/taptime-bootstrap.test
-          bash infrastructure/tests/taptime-backup-workspace.test
-          node --test infrastructure/tests/taptime-backup-contract.test.mjs
-          bash infrastructure/tests/taptime-backup.test
-          bash infrastructure/monitoring/tests/taptime-monitor.test
+          bash -n infrastructure/operations/taptime-setting
+          bash infrastructure/tests/run-operations-tests.sh
 
       - name: Verify GHCR retention protects deployed versions
         run: |

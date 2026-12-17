@@ -619,6 +619,22 @@ retention_remaining_seconds() {
   printf '%s\n' "$remaining"
 }
 
+# Only GNU timeout gives Borg the full grace period after SIGINT.
+retention_timeout_path() {
+  local name path version
+  for name in timeout gnutimeout; do
+    path="$(command -v "$name")" || continue
+    [[ "$path" == /* ]] || continue
+    version="$("$path" --version 2>/dev/null)" || continue
+    if [[ "${version%%$'\n'*}" == *'(GNU coreutils)'* ]]; then
+      printf '%s\n' "$path"
+      return 0
+    fi
+  done
+  printf 'Retention requires GNU timeout (GNU coreutils). No archives removed.\n' >&2
+  return 1
+}
+
 # The deadline includes the SIGINT grace. Borg finishes the current archive and
 # commits its manifest/index/cache on SIGINT; periodic checkpoints also bound lost
 # work if that final commit cannot finish. Timeout is partial, never block success.
@@ -626,7 +642,7 @@ retention_command() {
   local remaining="$1" grace="${RETENTION_INTERRUPT_GRACE_SECONDS:-5}" began=$SECONDS result=0
   shift
   (( remaining > grace )) || return 124
-  timeout --signal=INT --kill-after="$grace" "$((remaining - grace))" "$@" || result=$?
+  "$retention_timeout" --signal=INT --kill-after="$grace" "$((remaining - grace))" "$@" || result=$?
   # GNU timeout returns 137 if its grace expires. An early SIGKILL (e.g. OOM)
   # remains a genuine failure rather than being mislabeled as a budget stop.
   if (( result == 137 && SECONDS - began >= remaining )); then return 124; fi
@@ -894,7 +910,8 @@ prune_retention_archives() {
 }
 
 prune_after_verified_restore() {
-  local budget reserve deadline result
+  local budget reserve deadline result retention_timeout
+  retention_timeout="$(retention_timeout_path)" || return 1
   budget="$(retention_budget_seconds)" || return 1
   deadline=$((SECONDS + budget))
   RETENTION_INTERRUPT_GRACE_SECONDS=$((budget / 4))
