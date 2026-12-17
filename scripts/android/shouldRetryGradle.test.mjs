@@ -14,7 +14,7 @@ const kotlin = 'e: file:///src/CompileProbe.kt:4:33 Initializer type mismatch: e
 
 test('retry failed artifact and network resolution, including the default Gradle plugin report', () => {
   for (const log of [
-    rateLimit, 'Received status code 429 from server', 'HTTP/1.1 429',
+    rateLimit, '429 Too Many Requests', 'Received status code 429 from server', 'HTTP/1.1 429',
     '* What went wrong:\nPlugin not found\n- Plugin Repositories (could not resolve plugin artifact example:plugin:1.0)',
     "Could not resolve all files for configuration ':app:releaseRuntimeClasspath'.",
     "Could not GET 'https://repo.maven.apache.org/maven2/example.pom'.",
