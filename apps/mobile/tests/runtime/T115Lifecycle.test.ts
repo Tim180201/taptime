@@ -31,177 +31,41 @@ function harness(initial:AppStateStatus='active', platform='ios') {
   return {runtime,session,store,provider,backend,activity,appState,scan,setScan:(s:ProductScanState)=>{scanState=s;},emit:(event:ProviderAuthEvent)=>listener?.(event)};
 }
 const settle=()=>new Promise(r=>setTimeout(r,0));
-describe('membership name on reopening', () => {
-  const named = (displayName: string | null, userId = 'A') => ({
-    status: 'resolved' as const, session: { userId, membershipId: 'M' + userId, organizationId: 'O',
-      role: 'employee' as const, nfcSetupAvailable: false, displayName },
+describe('membership name during the session lifecycle', () => {
+  const named = (displayName: string): BackendSessionResolution => ({
+    status: 'resolved', session: { userId: 'A', membershipId: 'M', organizationId: 'O',
+      role: 'employee', nfcSetupAvailable: false, displayName },
   });
 
-  it.each(['ios', 'android'])('reads a rename on %s using the existing token only after a background return', async platform => {
+  it.each(['ios', 'android'])('keeps the authenticated session and name on an offline return on %s', async platform => {
     const h = harness('active', platform);
-    h.backend.resolve.mockResolvedValueOnce(named('Before')).mockResolvedValue(named('After'));
-    await h.runtime.start();
-    try {
-      expect(h.session.getState()).toMatchObject({ identityLabel: 'Before' });
-      vi.mocked(h.store.write).mockClear();
-      h.appState.emit('inactive');
-      h.appState.emit('active');
-      await settle();
-      expect(h.backend.resolve).toHaveBeenCalledOnce();
-      h.appState.emit('background');
-      if (platform === 'ios') h.appState.emit('inactive');
-      h.appState.emit('active');
-      await vi.waitFor(() => expect(h.session.getState()).toMatchObject({ identityLabel: 'After' }));
-      expect(h.backend.resolve.mock.calls).toEqual([['a'], ['a']]);
-      expect(h.provider.refreshSession).toHaveBeenCalledOnce();
-      expect(h.store.write).not.toHaveBeenCalled();
-      expect(h.store.writeIdentity).not.toHaveBeenCalled();
-    } finally { h.runtime.stop(); }
-  });
-
-  it('does not re-read a session already renewed by deferred work', async () => {
-    const h = harness();
-    h.backend.resolve.mockResolvedValueOnce(named('Before')).mockResolvedValue(named('After'));
-    await h.runtime.start();
-    try {
-      h.appState.emit('background');
-      await h.session.refresh();
-      h.appState.emit('active');
-      await vi.waitFor(() => expect(h.session.getState()).toMatchObject({ identityLabel: 'After' }));
-      expect(h.backend.resolve).toHaveBeenCalledTimes(2);
-    } finally { h.runtime.stop(); }
-  });
-
-  it('does not issue a request after stopping during a background return', async () => {
-    const h = harness();
-    h.backend.resolve.mockResolvedValue(named('Before'));
-    await h.runtime.start();
-    h.appState.emit('background');
-    h.appState.emit('active');
-    h.runtime.stop();
-    await settle();
-    expect(h.backend.resolve).toHaveBeenCalledOnce();
-  });
-
-  it('keeps older sessions on the existing refresh schedule', async () => {
-    const h = harness();
-    await h.runtime.start();
-    h.appState.emit('background');
-    h.appState.emit('active');
-    await settle();
-    expect(h.backend.resolve).toHaveBeenCalledOnce();
-    h.runtime.stop();
-  });
-
-  it('renews an expired token once when a previously unnamed membership is opened again', async () => {
-    const h = harness();
-    h.backend.resolve.mockResolvedValueOnce(named(null)).mockResolvedValueOnce({ status: 'authority_rejected' })
-      .mockResolvedValue(named('New name'));
-    await h.runtime.start();
-    try {
-      vi.mocked(h.provider.refreshSession).mockResolvedValueOnce({ status: 'refreshed', tokens: {
-        accessToken: 'renewed', refreshToken: 'next', identity: { providerUserId: 'A', email: 'a@example.invalid' },
-      } });
-      h.appState.emit('background');
-      h.appState.emit('active');
-      await vi.waitFor(() => expect(h.session.getState()).toMatchObject({ identityLabel: 'New name' }));
-      expect(h.backend.resolve.mock.calls).toEqual([['a'], ['a'], ['renewed']]);
-      expect(h.provider.signOutLocal).not.toHaveBeenCalled();
-    } finally { h.runtime.stop(); }
-  });
-
-  it('still renews after a return interrupted by another lock', async () => {
-    const h = harness();
-    let finish!: (value: BackendSessionResolution) => void;
-    h.backend.resolve.mockResolvedValueOnce(named('Before'))
-      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
-      .mockResolvedValueOnce({ status: 'authority_rejected' }).mockResolvedValue(named('After'));
-    await h.runtime.start();
-    try {
-      h.appState.emit('background');
-      h.appState.emit('active');
-      await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
-      h.appState.emit('background');
-      finish({ status: 'authority_rejected' });
-      await settle();
-      h.appState.emit('active');
-      await vi.waitFor(() => expect(h.session.getState()).toMatchObject({ identityLabel: 'After' }));
-      expect(h.provider.signOutLocal).not.toHaveBeenCalled();
-    } finally { h.runtime.stop(); }
-  });
-
-  it('uses the confirmed email when the server is unreachable on reopen', async () => {
-    const h = harness();
     h.backend.resolve.mockResolvedValueOnce(named('Before')).mockResolvedValue({ status: 'unavailable' });
     await h.runtime.start();
     try {
+      expect(h.runtime.session.getState()).toMatchObject({ status: 'authenticated', identityLabel: 'Before' });
       h.appState.emit('background');
+      if (platform === 'ios') h.appState.emit('inactive');
       h.appState.emit('active');
-      await vi.waitFor(() => expect(h.session.getState()).toEqual({
-        status: 'context_unavailable', identityLabel: 'a@example.invalid',
-      }));
-      expect(h.session.isOfflineCaptureRestorationAllowed()).toBe(true);
-      expect(h.store.clear).not.toHaveBeenCalled();
+      await settle();
+      expect(h.runtime.session.getState()).toMatchObject({ status: 'authenticated', identityLabel: 'Before' });
+      expect(h.backend.resolve).toHaveBeenCalledOnce();
+      expect(h.provider.refreshSession).toHaveBeenCalledOnce();
     } finally { h.runtime.stop(); }
   });
 
-  it.each(['unavailable', 'exception'])('renews on reconnect after an offline reopen (%s)', async failure => {
+  it('updates the membership name on a provider token refresh', async () => {
     const h = harness();
-    h.backend.resolve.mockResolvedValueOnce(named('Before')).mockImplementationOnce(async () => {
-      if (failure === 'exception') throw new Error('offline');
-      return { status: 'unavailable' };
-    }).mockImplementation(async token => token === 'renewed' ? named('After') : { status: 'authority_rejected' });
+    h.backend.resolve.mockResolvedValueOnce(named('Before')).mockResolvedValue(named('After'));
     await h.runtime.start();
     try {
-      vi.mocked(h.provider.refreshSession).mockResolvedValueOnce({ status: 'refreshed', tokens: {
+      expect(h.runtime.session.getState()).toMatchObject({ identityLabel: 'Before' });
+      h.emit({ type: 'token_refreshed', tokens: {
         accessToken: 'renewed', refreshToken: 'next', identity: { providerUserId: 'A', email: 'a@example.invalid' },
       } });
-      h.appState.emit('background');
-      h.appState.emit('active');
-      await vi.waitFor(() => expect(h.session.getState()).toMatchObject({
-        status: 'context_unavailable', identityLabel: 'a@example.invalid',
+      await vi.waitFor(() => expect(h.runtime.session.getState()).toMatchObject({
+        status: 'authenticated', identityLabel: 'After',
       }));
-      await h.runtime.session.retryContext();
-      expect(h.session.getState()).toMatchObject({ status: 'authenticated', identityLabel: 'After' });
-      expect(h.store.clear).not.toHaveBeenCalled();
-      expect(h.provider.signOutLocal).not.toHaveBeenCalled();
-    } finally { h.runtime.stop(); }
-  });
-
-  it('honors rejection of the fresh session after an offline reopen', async () => {
-    const h = harness();
-    h.backend.resolve.mockResolvedValueOnce(named('Before')).mockResolvedValueOnce({ status: 'unavailable' })
-      .mockResolvedValue({ status: 'authority_rejected' });
-    await h.runtime.start();
-    try {
-      h.appState.emit('background');
-      h.appState.emit('active');
-      await vi.waitFor(() => expect(h.session.getState().status).toBe('context_unavailable'));
-      await h.runtime.session.retryContext();
-      expect(h.provider.refreshSession).toHaveBeenCalledTimes(2);
-      expect(h.session.getState()).toEqual({ status: 'unauthenticated', reason: 'authority_rejected' });
-      expect(h.store.clear).toHaveBeenCalledOnce();
-    } finally { h.runtime.stop(); }
-  });
-
-  it('never restores a delayed name over a different account', async () => {
-    const h = harness();
-    let finish!: (value: BackendSessionResolution) => void;
-    h.backend.resolve.mockResolvedValueOnce(named('Before'))
-      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
-      .mockResolvedValue(named('Other account', 'B'));
-    await h.runtime.start();
-    try {
-      h.appState.emit('background');
-      h.appState.emit('active');
-      await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
-      vi.mocked(h.provider.signInWithPassword).mockResolvedValueOnce({ status: 'authenticated', tokens: {
-        accessToken: 'b', refreshToken: 'refresh-b', identity: { providerUserId: 'B', email: 'b@example.invalid' },
-      } });
-      await h.runtime.session.signIn('b@example.invalid', 'password');
-      finish(named('Late'));
-      await settle();
-      expect(h.session.getState()).toMatchObject({ identityLabel: 'Other account', session: { userId: 'B' } });
+      expect(h.backend.resolve).toHaveBeenLastCalledWith('renewed');
     } finally { h.runtime.stop(); }
   });
 });

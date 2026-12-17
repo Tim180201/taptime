@@ -37,7 +37,7 @@ export interface ProductMobileRuntime {
 export interface ProductSessionRuntimeOwner extends MobileSessionCapability {
   start(): Promise<void>;
   stop(): void;
-  onActive?(reopened?: boolean): Promise<void>;
+  onActive?(): Promise<void>;
   canAutoRefresh?(): boolean;
   requestPasswordReset(email: string): Promise<'requested' | 'unavailable' | 'rate_limited'>;
 }
@@ -302,16 +302,10 @@ export class DefaultProductMobileRuntime implements ProductMobileRuntime {
     this.cards?.start();
     if (this.activity !== undefined) {
       let previous = this.activity.appState.currentState;
-      let backgrounded = false;
       this.activitySubscription = this.activity.appState.addEventListener('change', state => {
         const returning = state === 'active' && previous !== 'active';
         previous = state;
-        // iOS passes through inactive on return. A brief interruption alone is not a reopen.
-        if (state === 'background') backgrounded = true;
-        if (returning) {
-          void this.retryRecovery(false, backgrounded).catch(() => undefined);
-          backgrounded = false;
-        }
+        if (returning) void this.retryRecovery(false).catch(() => undefined);
       });
       if (this.activity.isBackground()) await this.activity.waitForForeground();
     }
@@ -388,7 +382,7 @@ export class DefaultProductMobileRuntime implements ProductMobileRuntime {
     this.coordinator.stop();
   }
 
-  private retryRecovery(explicit: boolean, reopened = false): Promise<void> {
+  private retryRecovery(explicit: boolean): Promise<void> {
     if (this.recoveryFlight !== null) return this.recoveryFlight;
     if (this.activity?.isBackground()) return Promise.resolve();
     const operation = async () => {
@@ -413,7 +407,7 @@ export class DefaultProductMobileRuntime implements ProductMobileRuntime {
       } else if (explicit) {
         await this.coordinator.retryContext();
       } else {
-        await this.coordinator.onActive?.(reopened);
+        await this.coordinator.onActive?.();
       }
     };
     const flight = operation().finally(() => {

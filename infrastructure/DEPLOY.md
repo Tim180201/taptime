@@ -1251,8 +1251,7 @@ Mit dem App-Build zu T-158 zusätzlich auf beiden Geräten prüfen:
 Der Product Owner prüft auf iPhone und Android mit Testkonten und bestehender Netzverbindung.
 
 1. Anmelden und prüfen, ob oben in der App der im Portal hinterlegte Name steht.
-2. Die App in den Hintergrund legen, den Namen im Portal ändern und die App wieder öffnen.
-   Oben steht der neue Name. Die App vollständig schließen und erneut öffnen. Der neue Name bleibt sichtbar.
+2. Den Namen im Portal ändern, die App vollständig beenden und neu öffnen. Oben steht der neue Name.
 3. Zu einem Konto ohne hinterlegten Namen wechseln. Oben steht die E-Mail-Adresse dieses Kontos.
 
 ## Geräteprüfung der Zeiteingabe (T-174, gemeinsamer Test-Build und Portal)

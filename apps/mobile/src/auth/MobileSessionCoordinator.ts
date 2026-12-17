@@ -89,18 +89,12 @@ export class MobileSessionCoordinator implements
     private readonly branding?: Pick<MobileBranding,'refresh'|'signOut'>,
   ) {}
 
-  async onActive(reopened = false): Promise<void> {
-    const previous = this.state;
+  async onActive(): Promise<void> {
     if (this.pendingPersistence !== null || this.cleanupTarget !== null
       || this.state.status === 'runtime_unavailable') await this.retryContext();
     if (this.pendingPersistence !== null || this.cleanupTarget !== null) return;
     if (this.deferredRefresh) { this.deferredRefresh = false; await this.refresh(); }
     await this.resumeDeferredContext();
-    // Only re-read v5 if recovery did not already replace this session.
-    if (reopened && previous === this.state && previous.status === 'authenticated'
-      && previous.session.displayName !== undefined && this.accessToken !== null) {
-      await this.resolveBackendContext(this.accessToken, this.generation, this.tokenRevision, true);
-    }
   }
 
   canAutoRefresh(): boolean {
@@ -726,7 +720,6 @@ export class MobileSessionCoordinator implements
     accessToken: string,
     generation: number,
     tokenRevision: number,
-    renewOnRejection = false,
   ): Promise<SignInResult> {
     const pauseRevision = this.pauseRevision;
     const contextIsCurrent = () => generation === this.generation
@@ -741,7 +734,7 @@ export class MobileSessionCoordinator implements
       result = await this.backendSession.resolve(accessToken);
     } catch {
       if (contextIsCurrent()) {
-        this.publishBackendContextUnavailable(renewOnRejection);
+        this.publishBackendContextUnavailable();
       }
       return { status: 'context_unavailable' };
     }
@@ -749,8 +742,7 @@ export class MobileSessionCoordinator implements
       return { status: 'infrastructure_error' };
     }
     if (this.activity.isBackground()) {
-      // A reopened app will retry with 401 renewal on its next foreground transition.
-      if (!renewOnRejection) this.deferredContext = true;
+      this.deferredContext = true;
       return { status: 'context_unavailable' };
     }
     if (result.status === 'resolved') {
@@ -799,14 +791,8 @@ export class MobileSessionCoordinator implements
       return { status: 'context_unavailable' };
     }
     if (result.status === 'unavailable') {
-      this.publishBackendContextUnavailable(renewOnRejection);
+      this.publishBackendContextUnavailable();
       return { status: 'context_unavailable' };
-    }
-    if (renewOnRejection) {
-      // The token may have expired in the background. Renewal already resolves
-      // the session and handles rejection of the fresh token.
-      const renewal = await this.renewAfterUnauthorized({ accessToken, generation, tokenRevision });
-      return { status: renewal.status === 'ready' ? 'authenticated' : 'context_unavailable' };
     }
     await this.clearRejectedSession('authority_rejected');
     return { status: 'authority_rejected' };
@@ -919,10 +905,7 @@ export class MobileSessionCoordinator implements
     return this.generation;
   }
 
-  private publishBackendContextUnavailable(renewBeforeRetry: boolean): void {
-    // A token reused on reopen may expire while offline. Keep the provider
-    // subscription and refresh token so either recovery path can renew it.
-    if (renewBeforeRetry) this.accessToken = null;
+  private publishBackendContextUnavailable(): void {
     if (this.offlineCredentialsChanged || this.contextUnavailableSource !== 'backend_context_unavailable') {
       this.offlineRestorationRevision += 1;
     }
