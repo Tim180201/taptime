@@ -55,7 +55,9 @@ Besondere Kategorien personenbezogener Daten sind fachlich nicht vorgesehen. Nam
 und Gründe sind aber Freitext und können sensible Angaben enthalten; eine automatische
 Inhaltskontrolle oder Anonymisierung ist nicht implementiert. Kein GPS und keine laufende Ortung:
 Standort- und Kartenzuordnungen können gleichwohl Rückschlüsse auf Einsatzorte ermöglichen.
-Die heutige Kartenkennung liefert keinen kryptografischen Anwesenheitsnachweis.
+Karten NTAG 424 DNA (D-200) liefern je Berührung einen Echtheitsnachweis (SUN). Er belegt die
+Berührung einer echten, nicht kopierten Karte, nicht den Aufenthalt am Einsatzort. Gewöhnliche
+UID-Karten liefern keinen.
 
 **Zugriff innerhalb des Betriebs:** Mitarbeiter lesen eigene Zeiten und die für sie sichtbaren
 Arbeitsziele. Administratoren verwalten den Betrieb, Standortleitungen ihren zugewiesenen Bereich;

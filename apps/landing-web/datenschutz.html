@@ -70,7 +70,8 @@
       <li>Name, E-Mail-Adresse, Rolle und, falls der Betrieb sie pflegt, die Personalnummer;</li>
       <li>die Zuordnung zu Standorten;</li>
       <li>Beginn, Ende und Pausen Ihrer Arbeit sowie den Kunden oder das Projekt, für das Sie arbeiten;</li>
-      <li>die Kennung der Karte, die Sie antippen;</li>
+      <li>die Kennung der Karte, die Sie antippen, und bei Karten mit Echtheitsnachweis, ob die Prüfung bestanden hat,
+      samt Zähler der Karte;</li>
       <li>Kommentare, Änderungen samt Grund und offene Prüffälle;</li>
       <li>technische Angaben für das Erfassen ohne Netz, etwa die Kennung der Installation und die Uhr des Geräts.</li>
     </ul>
@@ -87,8 +88,14 @@
     <ul>
       <li>Die App speichert erfasste Zeiten verschlüsselt auf dem Gerät, damit Sie auch ohne Netz erfassen können. Die
       Anmeldung liegt im geschützten Speicher des Geräts.</li>
-      <li>Beim Antippen einer Karte liest die App deren Seriennummer, beim Einrichten einer Karte zusätzlich die darauf
-      gespeicherte Adresse und technische Angaben zur Karte, sonst nichts.</li>
+      <li>Beim Antippen einer Karte liest die App deren Seriennummer und die auf der Karte gespeicherte Adresse. Bei
+      Karten mit Echtheitsnachweis enthält die Adresse einen Code, den die Karte bei jeder Berührung neu bildet; die
+      App schickt ihn mit der Erfassung an unseren Server, der damit die Echtheit der Karte prüft. Beim Einrichten
+      einer Karte liest die App zusätzlich technische Angaben zur Karte, sonst nichts.</li>
+      <li>Auf dem iPhone kann das System die Adresse einer Karte auch ohne geöffnete App lesen und eine Mitteilung
+      zeigen. Tippen Sie darauf, öffnet sich Taptura mit dieser Adresse; mit Netz erkennt unser Server daraus die
+      Karte. Damit dieselbe Mitteilung nur einmal zählt, merkt sich die App auf dem Gerät einen nicht umkehrbaren
+      Fingerabdruck der Adresse.</li>
       <li>Während eine Zeit läuft, zeigt die App auf dem Sperrbildschirm eine Mitteilung mit Zustand und Dauer. Kunden
       erscheinen dort nur mit ihren Initialen. Auf Android lassen sich Pause und Ende dort ohne Entsperren auslösen,
       auf dem iPhone nur bei entsperrtem Gerät.</li>
