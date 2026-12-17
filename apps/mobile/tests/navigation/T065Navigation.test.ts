@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { TapMomentPresenter } from '../../src/screens/tapMoment';
+import { CardOpening } from '../../src/nfc/CardOpening';
+import { SunLinkReceiver } from '../../src/nfc/SunLink';
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,7 +32,7 @@ vi.mock('react-native', () => {
   };
   const Switch = ({accessibilityLabel,value,onValueChange}:{accessibilityLabel:string;value:boolean;onValueChange:(value:boolean)=>void}) =>
     createElement('button',{'aria-label':accessibilityLabel,role:'switch','aria-checked':value,onClick:()=>onValueChange(!value)});
-  return { Switch, Animated: {View:element, Value:class {setValue() {}}}, View: element, Text: element, Pressable: element, ScrollView: element, TextInput: element,
+  return { Switch, RefreshControl: element, Animated: {View:element, Value:class {setValue() {}}}, View: element, Text: element, Pressable: element, ScrollView: element, TextInput: element,
     AccessibilityInfo: { announceForAccessibility: vi.fn(), isReduceMotionEnabled: async () => true, addEventListener: () => ({ remove() {} }) },
     Keyboard: { dismiss: vi.fn() }, StyleSheet: { create: (value: unknown) => value, flatten }, Platform: { OS: 'android' },
     Linking: { getInitialURL: async () => null, addEventListener: () => ({ remove() {} }) },
@@ -94,6 +96,44 @@ function harness(role: 'employee' | 'administrator' | 'standortleitung' | 'offli
 }
 
 describe('T-065 rendered navigation and manual lifecycle', () => {
+  it('keeps the setup form open, then navigates from Karten to Erfassen on the next Stempeln tap', async () => {
+    const h = harness('administrator');
+    const setup = {status:'ready' as const,projection:{organization:{id:'org',name:'Betrieb'},customers:[],nfcTags:[],nextCursor:null},outcome:null};
+    const cancel = vi.fn(async () => {});
+    h.props.administration = {...h.props.administration, getState:() => setup, cancel};
+    const store = {read:async () => '0',write:async () => {}};
+    const scan = vi.fn(async () => {});
+    const url = 'taptime://lock-screen/stempeln';
+    let pressControl!: () => void;
+    const service = new CardOpening('ios',{currentState:'active',addEventListener:() => ({remove(){}})},
+      {getInitialURL:async () => null,addEventListener:() => ({remove(){}})}, store,
+      new SunLinkReceiver(new URL('https://api.example.test'),{post:vi.fn()},store),{
+        cardOwner:() => ({userId:'user',organizationId:'org',role:'administrator'}),
+        linkSession:() => ({organizationId:'org',offline:false,current:() => true,readAgain:vi.fn(),capture:vi.fn()}),
+        canReadCard:() => true,waitForCaptureGrant:async () => {},scan,getState:h.props.scan.getState,
+        subscribe:() => () => {},listenForCards:vi.fn(),stopListening:vi.fn(),
+      },{matches:value => value === url,setupActive:() => false,
+        subscribe(receive) { pressControl = () => receive(url); return () => {}; }});
+    h.props.scan = {...h.props.scan,cards:service.capability,scan};
+    service.start();
+    await service.restored();
+    await act(async () => root.render(createElement(AppNavigator,h.props)));
+    await press('Karten');
+    await press('Karte einrichten');
+    await act(async () => pressControl());
+    expect(container.textContent).toContain('NFC-Karte einrichten');
+    expect(cancel).not.toHaveBeenCalled();
+    expect(scan).not.toHaveBeenCalled();
+    await press('Abbrechen');
+    await act(async () => pressControl());
+    expect(button('Karte scannen')).toBeDefined();
+    expect(scan).toHaveBeenCalledOnce();
+    await press('Übertragung: alles bestätigt');
+    expect(container.textContent).toMatch(/Letzter Tipp auf „Stempeln“: .* · Aufruf angekommen: ja · Ergebnis: Leser gestartet/);
+    expect(container.textContent).not.toContain(url);
+    service.stop();
+  });
+
   it('activates the reader only on Erfassen, exposes the personal switch and returns there for card links', async () => {
     const h = harness('administrator');
     const listeners = new Set<() => void>();
@@ -101,7 +141,7 @@ describe('T-065 rendered navigation and manual lifecycle', () => {
     const publish = (next:Partial<typeof state>) => { state = {...state,...next}; for (const notify of listeners) notify(); };
     const setVisible = vi.fn();
     const cards = {getState:() => state,subscribe:(listener:()=>void) => {listeners.add(listener);return () => {listeners.delete(listener);};},
-      setVisible,setEnabled:vi.fn(async (enabled:boolean) => publish({enabled}))};
+      setVisible,setSetupVisible:vi.fn(),setEnabled:vi.fn(async (enabled:boolean) => publish({enabled}))};
     h.props.scan = {...h.props.scan,cards};
     await act(async () => root.render(createElement(AppNavigator,h.props)));
     expect(setVisible).toHaveBeenLastCalledWith(true);

@@ -93,6 +93,18 @@ als vorhanden angezeigt werden. Die Karten werden dauerhaft an diesen Betrieb ge
     bestehender Verbindung über die Mitteilung öffnen. Es darf sich kein zusätzlicher Leser öffnen.
 11. Im Portal unter „Zeiten prüfen“ kontrollieren, dass die normalen Erfassungen mit beiden
     Kartentypen keinen Prüffall ausgelöst haben.
+12. Auf einem iPhone ab iOS 18 „Beim Öffnen direkt scannen“ ausschalten. Die Taptura-Steuerung
+    „Stempeln“ ins Kontrollzentrum und auf den Sperrbildschirm legen. Falls vorhanden, auch der
+    Aktionstaste zuweisen. Jede Variante einmal drücken, bei Bedarf entsperren und die Karte
+    anhalten. Die App öffnet „Erfassen“ mit dem Leser und bestätigt genau eine Erfassung.
+    Dabei einmal mit beendeter App und einmal aus einer anderen Ansicht starten.
+13. „Stempeln“ erneut drücken und das Lesefenster abbrechen. Es darf sich kein zweites öffnen.
+    Unter „Übertragung“ den Zeitpunkt des letzten Tipps, den angekommenen Aufruf und das Ergebnis
+    prüfen. Während „Karte einrichten“ muss die Einrichtung offen bleiben, ohne einen Zeitleser zu starten.
+14. Ohne Netz „Stempeln“ drücken und die Karte anhalten. Die App bestätigt die Erfassung sofort.
+    Die Anzeige oben rechts wird erst nach zehn Sekunden gelb. Das Netz wieder einschalten und
+    die Übertragung abwarten. Abmelden und erneut „Stempeln“ drücken. Die Anmeldung erscheint,
+    das Lesefenster bleibt geschlossen.
 
 ## Monatliche Nutzung nach Migration 076 (T-156)
 
