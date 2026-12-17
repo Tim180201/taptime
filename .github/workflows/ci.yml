@@ -100,7 +100,8 @@ jobs:
         working-directory: apps/mobile/android
         run: |
           java -version
-          ./gradlew --no-daemon --no-build-cache :app:assembleRelease
+          # Include repository lookups when Gradle cannot resolve a build plugin.
+          ./gradlew --no-daemon --no-build-cache --info :app:assembleRelease
 
       - name: Verify offline storage and tag filters in the merged release manifest
         if: steps.changes.outputs.build != 'false'
