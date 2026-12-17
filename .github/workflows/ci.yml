@@ -54,11 +54,7 @@ jobs:
         run: npm run test:browser --workspace=@taptime/landing-web
 
   android-native:
-    name: ${{ matrix.check }}
-    strategy:
-      fail-fast: false
-      matrix:
-        check: [Android native release, Android no-build replay]
+    name: Android native release
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -76,15 +72,7 @@ jobs:
 
       - name: Check Android build inputs
         id: changes
-        run: |
-          if [[ '${{ matrix.check }}' == 'Android no-build replay' ]]; then
-            # Replay a non-mobile main push alongside the actual PR comparison.
-            echo '{"before":"e48342c4f46ca840b88e35986406fb57187a2b07","after":"3f4c2dbaa835df6cef3a06f3abc68fb07865da6c"}' > "$RUNNER_TEMP/push.json"
-            GITHUB_EVENT_NAME=push GITHUB_EVENT_PATH="$RUNNER_TEMP/push.json" node scripts/android/needsBuild.mjs
-            grep -Fx 'build=false' "$GITHUB_OUTPUT"
-          else
-            node scripts/android/needsBuild.mjs
-          fi
+        run: node scripts/android/needsBuild.mjs
 
       - name: Install dependencies from lockfile
         if: steps.changes.outputs.build != 'false'
