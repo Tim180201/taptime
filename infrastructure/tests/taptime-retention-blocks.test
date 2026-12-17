@@ -88,7 +88,10 @@ printf 'Deletion: exact names, empty/invalid selection, byte boundaries, failed 
 )
 
 # Test the actual subprocess timeout, independently of the in-process Borg double.
-(
+check_deadlines() (
+  local retention_timeout
+  retention_timeout="$(retention_timeout_path)"
+  [[ "$retention_timeout" == "$1" ]] || fail "wrong timeout: $retention_timeout"
   eval "$original_transport"
   began=$SECONDS; result=0
   retention_command 6 bash -c 'sleep 60' || result=$?
@@ -101,7 +104,57 @@ printf 'Deletion: exact names, empty/invalid selection, byte boundaries, failed 
   retention_command 10 bash -c 'kill -KILL $$' || result=$?
   (( result == 137 )) || fail 'early SIGKILL was mislabeled as budget stop'
 )
-printf 'Real external deadline: graceful/forced budget stop distinguished from early SIGKILL.\n'
+gnu="$(retention_timeout_path)"
+check_deadlines "$gnu"
+printf 'Real external deadline (%s): graceful/forced budget stop distinguished from early SIGKILL.\n' "$gnu"
+
+# Hide the runner's gnutimeout even when it is installed. No real Borg on PATH.
+mkdir "$root/bin"
+ln -s "$(command -v bash)" "$root/bin/bash"
+ln -s "$(command -v sleep)" "$root/bin/sleep"
+cat > "$root/bin/timeout" <<'STUB'
+#!/bin/bash
+if [[ "$1" == --version ]]; then
+  printf 'timeout (uutils coreutils)\nnot (GNU coreutils)\n'
+  exit 0
+fi
+echo 'Unexpected uutils timeout invocation' >&2
+exit 137
+STUB
+cat > "$root/bin/borg" <<'STUB'
+#!/bin/bash
+: > "$FIXTURE/borg-called"
+if [[ "$1" == delete ]]; then /bin/rm -f "$FIXTURE/archive"; fi
+exit 1
+STUB
+chmod +x "$root/bin/timeout" "$root/bin/borg"
+touch "$root/archive"
+(
+  export PATH="$root/bin" FIXTURE="$root"
+  eval "$original_transport"
+  BASE_BACKUP_KEEP_HOURLY=1 BASE_BACKUP_KEEP_DAILY=1 BASE_BACKUP_KEEP_WEEKLY=1 BASE_BACKUP_KEEP_MONTHLY=1
+  result=0
+  prune_after_verified_restore 2> "$root/error" || result=$?
+  (( result == 1 )) || fail "missing GNU timeout did not fail retention (rc=$result)"
+  [[ "$(< "$root/error")" == *'requires GNU timeout'* && ! -e "$root/borg-called" && -e "$root/archive" ]] ||
+    fail 'missing diagnostic or unsafe Borg call without GNU timeout'
+)
+ln -s "$gnu" "$root/bin/gnutimeout"
+PATH="$root/bin" check_deadlines "$root/bin/gnutimeout"
+# Prefer the unprefixed program if both qualify. Ignore relative candidates
+# and failed probes, even if they print an apparently valid version.
+rm "$root/bin/timeout"
+ln -s "$gnu" "$root/bin/timeout"
+[[ "$(PATH="$root/bin" retention_timeout_path)" == "$root/bin/timeout" ]] || fail 'wrong GNU timeout preference'
+(
+  cd "$root"
+  if PATH=bin retention_timeout_path 2>/dev/null; then fail 'accepted a relative timeout path'; fi
+)
+rm "$root/bin/timeout"
+printf '%s\n' '#!/bin/bash' 'echo "timeout (GNU coreutils)"' 'exit 1' > "$root/bin/timeout"
+chmod +x "$root/bin/timeout"
+[[ "$(PATH="$root/bin" retention_timeout_path)" == "$root/bin/gnutimeout" ]] || fail 'accepted a failed version probe'
+printf 'uutils alone refused before Borg. Real gnutimeout fallback passed all three deadline checks.\n'
 
 # Partial prune/checkpoints must still get one bounded compact, and compact may
 # not erase partial or turn a budget stop into the 24-hour failure backoff.

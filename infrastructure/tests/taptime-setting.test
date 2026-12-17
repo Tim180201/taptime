@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-}" != --inside ]]; then
+  exec docker run --pull never --rm --network none --volume "$PWD:/repo:ro" postgres:17.10-bookworm \
+    bash /repo/infrastructure/tests/taptime-setting.test --inside
+fi
+cd /repo
+root="$(mktemp -d)"
+trap 'rm -rf -- "$root"' EXIT
+file="$root/environment"
+tool=infrastructure/operations/taptime-setting
+key=TAPTIME_EMPLOYEE_INVITATION_REDIRECT_URL
+host=portal.taptura.de
+url="https://$host/willkommen"
+old=https://old.invalid/willkommen
+export TAPTIME_RUNTIME_ENV_FILE="$file" TAPTIME_OPERATOR_LOCK_FILE="$root/operator.lock" TAPTIME_DEPLOY_LOCK_FILE="$root/deploy.lock"
+export COMPOSE_PROJECT_NAME=untrusted SUPABASE_SERVICE_ROLE_KEY=untrusted TAPTIME_VERSION=7654321
+mkdir "$root/bin"
+cat > "$root/bin/docker" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+file="$TAPTIME_RUNTIME_ENV_FILE"
+[[ -z "${SUPABASE_SERVICE_ROLE_KEY+x}${COMPOSE_PROJECT_NAME+x}" ]]
+echo "$1" >> "$file.calls"
+# Even diagnostics from failed Docker commands must not reach the console.
+echo 'geheim-fixture' >&2
+case "$1" in
+  ps)
+    [[ "$*" == 'ps -q --filter label=com.docker.compose.project=taptime-prod --filter label=com.docker.compose.service=backend-api' ]]
+    if [[ -f "$file.multiple" ]]; then echo def456; fi
+    echo abc123;;
+  inspect)
+    [[ "$*" == 'inspect --format {{.Config.Image}} abc123' ]]
+    if [[ -f "$file.edit" ]]; then printf '\nFOREIGN=edit\n' >> "$file"; fi
+    if [[ -f "$file.bad" ]]; then echo ghcrXio/tim180201/taptime-backend-api:abc1234
+    else echo ghcr.io/tim180201/taptime-backend-api:abc1234; fi;;
+  compose)
+    [[ "$*" == "compose --project-name taptime-prod --env-file $file --file /opt/taptime/source/infrastructure/docker-compose.server.yml up -d --wait --wait-timeout 60 --no-deps --pull never --force-recreate backend-api" ]]
+    [[ "$TAPTIME_VERSION" == abc1234 && "$(stat -c '%u:%g:%a' "$file")" == 0:0:600 ]]
+    if [[ ! -e "$file.first" ]]; then
+      cp "$file" "$file.first"
+      [[ ! -e "$file.fail" ]]
+    else
+      cp "$file" "$file.second"
+      [[ ! -e "$file.fail-again" ]]
+    fi;;
+  *) exit 1;;
+esac
+STUB
+cat > "$root/bin/mv" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+/bin/mv "$@"
+file="$TAPTIME_RUNTIME_ENV_FILE"
+if [[ -f "$file.corrupt" ]]; then
+  rm "$file.corrupt"
+  printf '\nOTHER=changed\n' >> "$file"
+fi
+STUB
+chmod +x "$root/bin/"*
+export PATH="$root/bin:$PATH"
+fixture() {
+  printf '  # comment  \n\nSUPABASE_SERVICE_ROLE_KEY=geheim-fixture\n%s=%s\n \t\n' "$key" "$1"
+  printf '%s' "OTHER=\$(false) # literal, no final newline"
+}
+reset_fixture() {
+  rm -f "$file" "$file".*
+  fixture "$old" > "$file"
+  chmod 600 "$file"
+  cp "$file" "$root/before"
+  fixture "$url" > "$root/after"
+}
+run() {
+  local result=0
+  bash -x "$tool" "$@" > "$root/output" 2>&1 || result=$?
+  if grep -Eq 'geheim-fixture|SUPABASE_SERVICE_ROLE_KEY|old\.invalid' "$root/output"; then
+    echo 'Fixture data leaked' >&2; exit 1
+  fi
+  return "$result"
+}
+exact_output() {
+  printf '+ set +x\n%s\n' "$1" > "$root/expected"
+  cmp -s "$root/expected" "$root/output"
+}
+reject() {
+  cp "$file" "$root/before"
+  if run "$@"; then echo 'Invalid input accepted' >&2; exit 1; fi
+  cmp -s "$file" "$root/before"
+  [[ ! -e "$file.first" ]]
+}
+invalid_call() {
+  reject "$@"
+  exact_output 'Aufruf als root: taptime-setting einladung <host>'
+}
+reset_fixture
+invalid_call
+invalid_call einladung
+invalid_call einladung "$host" extra
+for name in SUPABASE_SERVICE_ROLE_KEY "$key" unknown; do
+  invalid_call "$name" x
+  invalid_call "$name" "$host"
+done
+if gosu nobody bash -x "$tool" einladung "$host" > "$root/output" 2>&1; then exit 1; fi
+exact_output 'Aufruf als root: taptime-setting einladung <host>'
+label="$(printf 'a%.0s' {1..63})"
+long="$label.$label.$label.${label:0:50}.taptura.de"
+too_long="$label.$label.$label.${label:0:51}.taptura.de"
+(( ${#long} == 253 && ${#too_long} == 254 ))
+for value in $'portal.taptura.de\nSUPABASE_SERVICE_ROLE_KEY=x' $'portal.taptura.de\nx.taptura.de' \
+  "\$(id)" "\$HOME" '"portal"' "p'ortal" 'portal test' 'p#' 'p/' 'p:' 'p?' "p\\" 'Portal' 'p.' '-p' 'p-' \
+  '' "${label}a" "$too_long" 'portal.taptura.de.evil.example' 'taptura.de.evil.example' \
+  '.taptura.de' 'foo..taptura.de' 'portal.taptura.de.'; do
+  invalid_call einladung "$value"
+  if [[ "$value" != *.*.* ]]; then invalid_call einladung "$value.taptura.de"; fi
+done
+invalid_call einladung taptura.de
+if bash -O nocasematch -x "$tool" einladung Portal.taptura.de > "$root/output" 2>&1; then exit 1; fi
+exact_output 'Aufruf als root: taptime-setting einladung <host>'
+[[ ! -e "$file.calls" ]]
+echo 'Only root, the short name and a valid host are accepted.'
+
+for lock in "$TAPTIME_OPERATOR_LOCK_FILE" "$TAPTIME_DEPLOY_LOCK_FILE"; do
+  exec {held}>"$lock"
+  flock "$held"
+  reject einladung "$host"
+  exec {held}>&-
+done
+ln -s "$file" "$root/link"
+for path in "$root/link" "$root"; do
+  TAPTIME_RUNTIME_ENV_FILE="$path" reject einladung "$host"
+  exact_output 'Die Konfiguration muss eine reguläre Datei ohne Verweis sein.'
+done
+chmod 644 "$file"
+reject einladung "$host"
+chmod 600 "$file"
+chown nobody:nogroup "$file"
+reject einladung "$host"
+reset_fixture
+sed -i "/^$key=/d" "$file"
+reject einladung "$host"
+for bad in "$key=$url" 'invalid line' 'export OTHER=x' 'OTHER=x\r' 'OTHER=x\000z'; do
+  reset_fixture
+  printf '\n%b\n' "$bad" >> "$file"
+  reject einladung "$host"
+done
+for quote in "'" '"'; do
+  reset_fixture
+  printf 'OTHER=  %sstart\n%s=%s\nEND=done%s\n' "$quote" "$key" "$old" "$quote" > "$file"
+  reject einladung "$host"
+  exact_output 'Mehrdeutiger oder mehrzeiliger Konfigurationswert.'
+  printf '%s=%sstart\nOTHER=done%s\n' "$key" "$quote" "$quote" > "$file"
+  reject einladung "$host"
+  printf '%s=%sstart\\%s\nOTHER=done%s\n' "$key" "$quote" "$quote" "$quote" > "$file"
+  reject einladung "$host"
+  printf 'OTHER=%sone line%s # comment\n%s=%s%s%s\n' "$quote" "$quote" "$key" "$quote" "$old" "$quote" > "$file"
+  run einladung "$host"
+  printf 'OTHER=%sone line%s # comment\n%s=%s\n' "$quote" "$quote" "$key" "$url" > "$root/after"
+  cmp -s "$file" "$root/after"
+done
+echo 'Both locks, file metadata, syntax and exact occurrence count checked.'
+
+for mode in multiple bad; do
+  reset_fixture
+  touch "$file.$mode"
+  reject einladung "$host"
+  if [[ "$mode" == multiple ]]; then
+    exact_output 'Genau ein laufendes Backend wird benötigt.'
+    [[ "$(cat "$file.calls")" == ps ]]
+  else
+    exact_output 'Unbekannte Backend-Version.'
+  fi
+done
+reset_fixture
+touch "$file.edit"
+if run einladung "$host"; then exit 1; fi
+printf '\nFOREIGN=edit\n' >> "$root/before"
+cmp -s "$file" "$root/before"
+[[ ! -e "$file.first" ]]
+echo 'Ambiguous backend, invalid image and concurrent edit rejected.'
+
+reset_fixture
+run einladung "$host"
+exact_output "Einladungsadresse geändert: $url (Backend abc1234 neu gestartet)"
+cmp -s "$file" "$root/after"
+cmp -s "$file.first" "$root/after"
+[[ "$(stat -c '%u:%g:%a' "$file")" == 0:0:600 ]]
+[[ "$(cat "$file.calls")" == $'ps\ninspect\ncompose' ]]
+rm "$file.calls" "$file.first"
+before="$(stat -c '%i:%y:%z' "$file")"
+run einladung "$host"
+exact_output "Einladungsadresse unverändert: $url"
+cmp -s "$file" "$root/after"
+[[ "$(stat -c '%i:%y:%z' "$file")" == "$before" && "$(cat "$file.calls")" == $'ps\ninspect' ]]
+touch "$file.bad"
+reject einladung "$host"
+for valid in 1.a-b.taptura.de "$long"; do
+  reset_fixture
+  printf '%s=%s' "$key" "$old" > "$file"
+  run einladung "$valid"
+  printf '%s=https://%s/willkommen' "$key" "$valid" > "$root/after"
+  cmp -s "$file" "$root/after"
+done
+echo 'Success, exact output, byte preservation, no-op and host boundaries passed.'
+
+reset_fixture
+touch "$file.corrupt"
+if run einladung "$host"; then exit 1; fi
+cmp -s "$file" "$root/before"
+cmp -s "$file.first" "$root/before"
+exact_output 'Kontrolle der Einladungsadresse fehlgeschlagen.'
+for rollback in success failure; do
+  reset_fixture
+  touch "$file.fail"
+  if [[ "$rollback" == failure ]]; then touch "$file.fail-again"; fi
+  if run einladung "$host"; then exit 1; fi
+  cmp -s "$file" "$root/before"
+  cmp -s "$file.first" "$root/after"
+  cmp -s "$file.second" "$root/before"
+  [[ "$(cat "$file.calls")" == $'ps\ninspect\ncompose\ncompose' ]]
+  if [[ "$rollback" == success ]]; then
+    exact_output 'Backend-Neustart fehlgeschlagen.'
+    [[ -z "$(find "$root" -name '.setting.*')" ]]
+  else
+    backup="$(find "$root" -name '.setting.*')"
+    [[ "$(stat -c '%u:%g:%a' "$backup")" == 0:0:700 ]]
+    cmp -s "$backup/original" "$root/before"
+    grep -Fxq "Rückweg fehlgeschlagen. Geschützte Sicherung unter $backup behalten." "$root/output"
+  fi
+done
+echo 'Installed corruption, restart failure and failed recovery handled safely.'

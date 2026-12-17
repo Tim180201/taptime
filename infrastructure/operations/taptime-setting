@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+set +x
+set +a
+set -euo pipefail
+shopt -u nocasematch
+umask 077
+ulimit -c 0
+fail() { printf '%s\n' "$1" >&2; exit 1; }
+usage() { fail 'Aufruf als root: taptime-setting einladung <host>'; }
+[[ "$EUID" == 0 && "$#" == 2 && "$1" == einladung ]] || usage
+while IFS= read -r name; do
+  case "$name" in
+    PATH|HOME|TAPTIME_RUNTIME_ENV_FILE|TAPTIME_RUNTIME_PROJECT|TAPTIME_RUNTIME_COMPOSE_FILE|TAPTIME_OPERATOR_LOCK_FILE|TAPTIME_DEPLOY_LOCK_FILE) ;;
+    *) export -n "${name?}" ;;
+  esac
+done < <(compgen -e)
+export LC_ALL=C
+readonly ENV_FILE="${TAPTIME_RUNTIME_ENV_FILE:-/opt/taptime/.env}"
+readonly PROJECT="${TAPTIME_RUNTIME_PROJECT:-taptime-prod}"
+readonly COMPOSE_FILE="${TAPTIME_RUNTIME_COMPOSE_FILE:-/opt/taptime/source/infrastructure/docker-compose.server.yml}"
+readonly KEY=TAPTIME_EMPLOYEE_INVITATION_REDIRECT_URL
+# read consumes only the first line. Reject any additional input before splitting.
+[[ "$2" != *$'\n'* && "$2" == *.taptura.de && ${#2} -le 253 ]] || usage
+IFS=. read -r -a labels <<< "$2"
+for label in "${labels[@]}"; do
+  [[ "$label" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || usage
+done
+readonly URL="https://$2/willkommen"
+
+exec {deploy_lock}>"${TAPTIME_DEPLOY_LOCK_FILE:-/run/lock/taptime-deploy.lock}"
+flock -n "$deploy_lock" || fail 'Ein Deploy läuft bereits.'
+exec {operator_lock}>"${TAPTIME_OPERATOR_LOCK_FILE:-/run/lock/taptime-operator.lock}"
+flock -n "$operator_lock" || fail 'Ein Betreiber-Werkzeug läuft bereits.'
+check_file() {
+  [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || fail 'Die Konfiguration muss eine reguläre Datei ohne Verweis sein.'
+  [[ "$(stat -c '%u:%g:%a' "$ENV_FILE")" == 0:0:600 ]] ||
+    fail 'Die Konfiguration benötigt root:root und 0600.'
+}
+restart_backend() {
+  TAPTIME_VERSION="$VERSION" docker compose --project-name "$PROJECT" --env-file "$ENV_FILE" --file "$COMPOSE_FILE" \
+    up -d --wait --wait-timeout 60 --no-deps --pull never --force-recreate backend-api >/dev/null 2>&1
+}
+check_file
+stage="$(mktemp -d "${ENV_FILE%/*}/.setting.XXXXXX")"
+restore=false
+cleanup() {
+  local status=$?
+  trap - EXIT
+  trap '' HUP INT TERM
+  if [[ "$restore" == true ]]; then
+    if ! cp --preserve=mode,ownership -- "$stage/original" "$stage/environment" ||
+      ! mv -fT -- "$stage/environment" "$ENV_FILE" || ! restart_backend; then
+      fail "Rückweg fehlgeschlagen. Geschützte Sicherung unter $stage behalten."
+    fi
+  fi
+  rm -rf -- "$stage"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+cp --preserve=mode,ownership -- "$ENV_FILE" "$stage/original"
+
+# Bash read skips NULs. Reject them before counting literal NAME=value lines.
+if IFS= read -r -d '' _ < "$stage/original"; then fail 'Ungültige Konfigurationszeile.'; fi
+# Keep the original line terminators, including an unterminated last line.
+mapfile lines < "$stage/original"
+count=0
+for index in "${!lines[@]}"; do
+  line="${lines[index]%$'\n'}"
+  [[ "$line" =~ ^[[:blank:]]*(#|$) ]] && continue
+  [[ "$line" =~ ^[A-Z_][A-Z_0-9]*= && "$line" != *$'\r'* ]] || fail 'Ungültige Konfigurationszeile.'
+  # Compose allows quoted values to span lines. Never mistake their contents for keys.
+  value="${line#*=}"
+  if [[ "$value" =~ ^[[:blank:]]*([\"\']) ]]; then
+    quote="${BASH_REMATCH[1]}"
+    literal="^[[:blank:]]*${quote}[^$quote\\\\]*${quote}[[:blank:]]*(#.*)?$"
+    [[ "$value" =~ $literal ]] || fail 'Mehrdeutiger oder mehrzeiliger Konfigurationswert.'
+  fi
+  if [[ "$line" == "$KEY="* ]]; then
+    count=$((count + 1))
+    lines[index]="$KEY=$URL${lines[index]#"$line"}"
+  fi
+done
+unset line value BASH_REMATCH
+(( count == 1 )) || fail 'Die Einladungsadresse muss genau einmal vorhanden sein.'
+
+container="$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" \
+  --filter "label=com.docker.compose.service=backend-api" 2>/dev/null)" || fail 'Backend-Abfrage fehlgeschlagen.'
+[[ "$container" =~ ^[a-z0-9]+$ ]] || fail 'Genau ein laufendes Backend wird benötigt.'
+image="$(docker inspect --format '{{.Config.Image}}' "$container" 2>/dev/null)" || fail 'Versionsabfrage fehlgeschlagen.'
+[[ "$image" =~ ^ghcr\.io/tim180201/taptime-backend-api:([0-9a-f]{7})$ ]] || fail 'Unbekannte Backend-Version.'
+readonly VERSION="${BASH_REMATCH[1]}"
+
+printf '%s' "${lines[@]}" > "$stage/environment"
+unset lines
+check_file
+cmp -s "$ENV_FILE" "$stage/original" || fail 'Konfiguration zwischenzeitlich geändert.'
+if cmp -s "$stage/environment" "$stage/original"; then
+  printf 'Einladungsadresse unverändert: %s\n' "$URL"
+  exit 0
+fi
+restore=true
+mv -fT -- "$stage/environment" "$ENV_FILE"
+check_file
+# Check the installed bytes independently, including position and all line endings.
+if ! sed "s|^$KEY=.*|$KEY=$URL|" "$stage/original" | cmp -s - "$ENV_FILE"; then
+  fail 'Kontrolle der Einladungsadresse fehlgeschlagen.'
+fi
+restart_backend || fail 'Backend-Neustart fehlgeschlagen.'
+restore=false
+printf 'Einladungsadresse geändert: %s (Backend %s neu gestartet)\n' "$URL" "$VERSION"

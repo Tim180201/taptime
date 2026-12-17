@@ -28,6 +28,22 @@ Die Veröffentlichungen laufen nacheinander, damit Bau und Aufräumen verschiede
 überschneiden. Actions sind auf vollständige Commit-SHAs festgelegt; Dependabot schlägt wöchentlich
 Aktualisierungen vor. Diese durchlaufen die übliche Prüfung, keine automatische Übernahme.
 
+## Betriebspaket ausliefern (T-162 und T-153)
+
+Erst nach dem gemeinsamen Deploy von T-073 und T-177 und nach gesonderter Produktionsfreigabe.
+
+1. **Hetzner-Konsole als root.** Den [Deploy-Controller installieren oder aktualisieren](#deploy-controller-installieren-oder-aktualisieren).
+   Das Operations-Abbild des freigegebenen Commits verwenden, damit der Controller das neue Werkzeug kennt.
+   Die letzte Zeile des Installers muss `ERFOLG: Deploy-Controller <revision> installiert.` lauten.
+   Die Revision mit der Freigabe und der danach abgefragten Betriebsversion vergleichen. Bei Abweichung stoppen.
+2. **Mac-Terminal.** Den freigegebenen Stand nach [Ausliefern](#ausliefern) ausliefern.
+3. **Hetzner-Konsole als root.** `taptime-setting einladung portal.taptura.de` ausführen.
+   Erwartet wird `Einladungsadresse unverändert: https://portal.taptura.de/willkommen`.
+   Die Einstellung ist bereits gesetzt, das Backend läuft weiter. Bei anderer Ausgabe nach
+   [Nicht geheime Einstellung ändern](#nicht-geheime-einstellung-ändern-taptime-setting) vorgehen und die Abweichung melden.
+4. T-153 braucht keinen eigenen Eingriff. Mit `taptime-status` prüfen, dass die nächste Wochenprüfung
+   der Sicherung erfolgreich ist.
+
 ## Erneuten Einladungsversand im Betreiber-Web prüfen (T-173)
 
 Nach dem Deploy legt der PO im Betreiber-Web einen Testbetrieb mit Testpostfach an und bestätigt
@@ -275,11 +291,42 @@ als Foto sichern. **Nie Strg+Alt+Entf drücken.** Auf einer deutschen Tastatur g
 
 Dieser Weg umgeht SSH und wurde vor dem Sperren des Root-SSH-Logins praktisch geprüft.
 
+## Nicht geheime Einstellung ändern (`taptime-setting`)
+
+Nach Produktionsfreigabe führt der PO an der Hetzner-Konsole als root diesen Befehl aus.
+
+```sh
+taptime-setting einladung portal.taptura.de
+```
+
+Nur den Host unter `taptura.de` angeben. Die vollständige Zieladresse muss in Supabase als Redirect
+erlaubt sein. Das Werkzeug ändert ausschließlich die vorhandene, eindeutige Zeile der Einladungsadresse.
+
+- `Einladungsadresse geändert: https://portal.taptura.de/willkommen (Backend <version> neu gestartet)`
+  bestätigt die Änderung und den Neustart mit der laufenden Version. Danach zieht der PO in der sicheren
+  Notiz **„Taptura .env (Produktion)“** im Passwortmanager genau diese Zeile von Hand nach
+  (`TAPTIME_EMPLOYEE_INVITATION_REDIRECT_URL=https://portal.taptura.de/willkommen`, mit dem gewählten Host).
+- `Einladungsadresse unverändert: https://portal.taptura.de/willkommen` bedeutet, dass die Datei und das
+  laufende Backend unverändert geblieben sind. An der Notiz ist nichts zu ändern.
+- Bei `Aufruf als root: taptime-setting einladung <host>` den Aufruf prüfen. Bei einem anderen Fehler
+  stoppen und die Meldung dem TL geben. Nach dem Ersetzen stellt das Werkzeug bei Fehlern die alte
+  Datei wieder her und startet das Backend damit neu. Scheitert der Rückweg, den gemeldeten geschützten
+  Ordner belassen. Keine Dateiinhalte weitergeben. Root entfernt den Ordner erst nach geprüfter Wiederherstellung.
+
+Nur die mit diesem Befehl geänderte Zeile darf ohne verschlüsselten Transport nachgezogen werden.
+Für alle anderen Änderungen, auch für geheime Werte sowie neue oder entfernte Zeilen, gilt der
+[verschlüsselte Ablauf](#env-verschlüsselt-im-passwortmanager-verwahren).
+Der Deploy-Controller richtet das Werkzeug unter `/usr/local/sbin/taptime-setting` ein und aktualisiert
+es mit dem Betriebsstand. Zur Stilllegung entfernt root nach Freigabe den Verweis, sobald der Controller
+und das Operations-Abbild das Werkzeug nicht mehr enthalten.
+
 ## `.env` verschlüsselt im Passwortmanager verwahren
 
 Diesen Ablauf führt ausschließlich der PO nach separater Freigabe aus, vor einer Rotation und
-nach jeder Änderung der vollständigen `/opt/taptime/.env`. Root liest die Datei nur zur
-Verschlüsselung; über SSH wird allein die verschlüsselte Transportdatei übertragen. Keine Werte
+nach jeder Änderung der `/opt/taptime/.env` außer der
+[einzelnen Einladungsadresse mit `taptime-setting`](#nicht-geheime-einstellung-ändern-taptime-setting).
+Root liest die Datei nur zur Verschlüsselung. Über SSH wird allein die verschlüsselte Transportdatei
+übertragen. Keine Werte
 in Chat, Fotos, Befehlsargumente oder Protokolle übernehmen. Bei einem Befehlsfehler stoppen.
 
 1. **Root an der Hetzner-Konsole.** Die Transport-Passphrase im Passwortmanager unter
@@ -310,7 +357,8 @@ in Chat, Fotos, Befehlsargumente oder Protokolle übernehmen. Bei einem Befehlsf
    ```
 
    Die Passphrase nur in die `openssl`-Abfrage eingeben. Nach erfolgreichem Entschlüsseln
-   **sofort** in den Passwortmanager einfügen und speichern; dazwischen nichts anderes kopieren.
+   **sofort** in die sichere Notiz **„Taptura .env (Produktion)“** im Passwortmanager einfügen und speichern.
+   Dazwischen nichts anderes kopieren.
    Die verwahrte Kopie nur anhand der Schlüsselnamen auf Vollständigkeit prüfen, nie Werte
    ausgeben. Danach Zwischenablage leeren und die lokale Transportdatei entfernen:
 
@@ -327,8 +375,8 @@ in Chat, Fotos, Befehlsargumente oder Protokolle übernehmen. Bei einem Befehlsf
    ```
 
 Der PO erzeugt die Transportdateien bei jeder erneuten Verwahrung neu und entfernt sie danach
-auf beiden Rechnern. Die vollständige Kopie im Passwortmanager ersetzt er nach jeder Änderung;
-bei endgültiger Stilllegung entfernt er Kopie und Transport-Passphrase nach Freigabe.
+auf beiden Rechnern. Bei diesem Ablauf ersetzt er die vollständige Kopie im Passwortmanager.
+Bei endgültiger Stilllegung entfernt er Kopie und Transport-Passphrase nach Freigabe.
 
 ## Umzug auf taptura.de, Stufe 1
 
@@ -372,22 +420,8 @@ Der Product Owner führt die Schritte in dieser Reihenfolge aus.
 2. **Supabase.** Unter *Authentication → URL Configuration* die genaue Adresse
    `https://portal.taptura.de/willkommen` zusätzlich als Redirect erlauben. Den bisherigen
    Eintrag für bereits verschickte Einladungen beibehalten.
-3. **Hetzner-Konsole als root.** Zuerst den Deploy-Controller aus dem Operations-Abbild des
-   freigegebenen Commits [installieren](#deploy-controller-installieren-oder-aktualisieren).
-   Nach erfolgreicher Versionsprüfung die Einladungsadresse ändern. Der Befehl ersetzt
-   die Zeile nur, wenn der Schlüssel genau einmal vorhanden ist.
-
-   ```sh
-   f=/opt/taptime/.env
-   k=TAPTIME_EMPLOYEE_INVITATION_REDIRECT_URL
-   ziel=https://portal.taptura.de/willkommen
-   test "$(grep -c "^$k=" "$f")" = 1 &&
-     sed -i "s|^$k=.*$|$k=$ziel|" "$f" &&
-     grep -Fxc "$k=$ziel" "$f"
-   ```
-
-   Nur bei erfolgreichem Ersetzen und der Ausgabe `1` weitergehen. Anschließend die
-   [aktualisierte Datei verschlüsselt im Passwortmanager verwahren](#env-verschlüsselt-im-passwortmanager-verwahren).
+3. **Hetzner-Konsole als root.** Nach [Nicht geheime Einstellung ändern](#nicht-geheime-einstellung-ändern-taptime-setting)
+   die Einladungsadresse auf `portal.taptura.de` setzen und bei einer Änderung die sichere Notiz nachziehen.
 4. **Deploy.** Den freigegebenen Commit nach dem Abschnitt [Ausliefern](#ausliefern)
    aus der interaktiven Terminalsitzung ausliefern und prüfen.
 5. **Supabase nach dem Deploy.** Die Site URL auf `https://portal.taptura.de` setzen.
