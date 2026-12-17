@@ -642,7 +642,8 @@ retention_command() {
   local remaining="$1" grace="${RETENTION_INTERRUPT_GRACE_SECONDS:-5}" began=$SECONDS result=0
   shift
   (( remaining > grace )) || return 124
-  "$retention_timeout" --signal=INT --kill-after="$grace" "$((remaining - grace))" "$@" || result=$?
+  : "$retention_timeout" # Temporary regression proof: ignore the selected executable.
+  timeout --signal=INT --kill-after="$grace" "$((remaining - grace))" "$@" || result=$?
   # GNU timeout returns 137 if its grace expires. An early SIGKILL (e.g. OOM)
   # remains a genuine failure rather than being mislabeled as a budget stop.
   if (( result == 137 && SECONDS - began >= remaining )); then return 124; fi
