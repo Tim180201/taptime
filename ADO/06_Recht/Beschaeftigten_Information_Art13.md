@@ -2,6 +2,7 @@
 >
 > **Entwurf des Technical Lead, keine Rechtsberatung.** Vor Ausgabe fachanwaltlich prüfen lassen.
 > **Stand 22.10.2026 · Systemstand: Migration 062, bis T-104c**
+> Nachtrag 17.12.2026: Karten mit Echtheitsnachweis (T-073), vom PO freigegeben.
 >
 > Die Vorlage umfasst noch auszuliefernde Funktionen von Deploy 8 und neuen App-Builds.
 > Vor Ausgabe mit dem tatsächlich eingesetzten Stand abgleichen und nur den Aushang unterhalb
@@ -78,8 +79,9 @@ Es gibt keine automatische Rangliste oder Benotung deiner Arbeit.
 - Wann du dich zuerst und zuletzt angemeldet hast. Auch das erneute Öffnen der App kann
   diesen Stand aktualisieren. Nicht jede Passworteingabe wird einzeln aufgezeichnet.
 - Angaben deines Handys, damit Zeiten auch ohne Internet richtig ankommen: eine zufällige
-  Gerätekennung, Reihenfolge und Uhrzeit der Erfassungen, Neustarts, die verwendete Karte
-  und ob die Angaben angekommen und gesichert sind.
+  Gerätekennung, Reihenfolge und Uhrzeit der Erfassungen, Neustarts, die verwendete Karte,
+  bei Karten mit Echtheitsnachweis deren Zähler und Prüfergebnis, und ob die Angaben
+  angekommen und gesichert sind.
 
 Für Kunden speichern wir Namen, vereinbarte Stunden, zuständige Mitarbeiter und geleistete
 Zeiten. Kunden können auch Schüler und Minderjährige sein. Schreibe in Kommentare und Gründe
@@ -102,8 +104,10 @@ mit Face ID oder Code entsperrt sein. Die App öffnet sich dabei nicht.** Die He
 wird gespeichert.
 
 Die App verfolgt deinen Standort nicht laufend und nutzt kein GPS. Aus Karte, Arbeitsziel und
-betrieblichem Standort kann sich trotzdem dein Einsatzort ergeben. Eine Kartenkennung allein
-ist kein sicherer Beweis, dass du vor Ort warst.
+betrieblichem Standort kann sich trotzdem dein Einsatzort ergeben. Bei Karten mit Echtheitsnachweis
+prüft der Server bei jeder Erfassung, ob die Karte echt ist und ihr Code noch nicht benutzt wurde;
+bei Abweichungen entsteht ein Prüffall für die Verwaltung. Auch das ist kein sicherer Beweis, dass
+du vor Ort warst.
 
 ## Wer was sehen darf
 
