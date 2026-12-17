@@ -89,12 +89,18 @@ export class MobileSessionCoordinator implements
     private readonly branding?: Pick<MobileBranding,'refresh'|'signOut'>,
   ) {}
 
-  async onActive(): Promise<void> {
+  async onActive(reopened = false): Promise<void> {
+    const previous = this.state;
     if (this.pendingPersistence !== null || this.cleanupTarget !== null
       || this.state.status === 'runtime_unavailable') await this.retryContext();
     if (this.pendingPersistence !== null || this.cleanupTarget !== null) return;
     if (this.deferredRefresh) { this.deferredRefresh = false; await this.refresh(); }
     await this.resumeDeferredContext();
+    // Only re-read v5 if recovery did not already replace this session.
+    if (reopened && previous === this.state && previous.status === 'authenticated'
+      && previous.session.displayName !== undefined && this.accessToken !== null) {
+      await this.resolveBackendContext(this.accessToken, this.generation, this.tokenRevision, true);
+    }
   }
 
   canAutoRefresh(): boolean {
@@ -720,6 +726,7 @@ export class MobileSessionCoordinator implements
     accessToken: string,
     generation: number,
     tokenRevision: number,
+    renewOnRejection = false,
   ): Promise<SignInResult> {
     const pauseRevision = this.pauseRevision;
     const contextIsCurrent = () => generation === this.generation
@@ -742,7 +749,8 @@ export class MobileSessionCoordinator implements
       return { status: 'infrastructure_error' };
     }
     if (this.activity.isBackground()) {
-      this.deferredContext = true;
+      // A reopened app will retry with 401 renewal on its next foreground transition.
+      if (!renewOnRejection) this.deferredContext = true;
       return { status: 'context_unavailable' };
     }
     if (result.status === 'resolved') {
@@ -793,6 +801,12 @@ export class MobileSessionCoordinator implements
     if (result.status === 'unavailable') {
       this.publishBackendContextUnavailable();
       return { status: 'context_unavailable' };
+    }
+    if (renewOnRejection) {
+      // The token may have expired in the background. Renewal already resolves
+      // the session and handles rejection of the fresh token.
+      const renewal = await this.renewAfterUnauthorized({ accessToken, generation, tokenRevision });
+      return { status: renewal.status === 'ready' ? 'authenticated' : 'context_unavailable' };
     }
     await this.clearRejectedSession('authority_rejected');
     return { status: 'authority_rejected' };

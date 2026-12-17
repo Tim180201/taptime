@@ -3,7 +3,7 @@ import type { AppStateStatus } from 'react-native';
 import { MobileAppActivity } from '../../src/runtime/MobileAppActivity';
 import { DefaultProductMobileRuntime } from '../../src/runtime/DefaultProductMobileRuntime';
 import { MobileSessionCoordinator } from '../../src/auth/MobileSessionCoordinator';
-import type { ProviderAuthEvent, RefreshTokenStore, ProviderAuthPort } from '../../src/auth/contracts';
+import type { BackendSessionResolution, ProviderAuthEvent, RefreshTokenStore, ProviderAuthPort } from '../../src/auth/contracts';
 import type { ProductScanState } from '../../src/scan/contracts';
 import type { ProductServerTransport } from '../../src/transport/contracts';
 
@@ -22,7 +22,7 @@ function harness(initial:AppStateStatus='active', platform='ios') {
   let listener:((event:ProviderAuthEvent)=>void)|null=null;
   const provider:ProviderAuthPort={signInWithPassword:vi.fn(async()=>({status:'authenticated' as const,tokens:token})),refreshSession:vi.fn(async()=>({status:'refreshed' as const,tokens:token})),signOutLocal:vi.fn(async()=>{}),subscribe:l=>{listener=l;return()=>{listener=null;};},startAutoRefresh:vi.fn(async()=>{}),stopAutoRefresh:vi.fn(async()=>{})};
   const store:RefreshTokenStore={isAvailable:vi.fn(async()=>true),read:vi.fn(async()=>{if(activity.isBackground())throw new Error('locked');return 'r';}),readIdentity:vi.fn(async()=>identity),writeIdentity:vi.fn(async()=>{}),write:vi.fn(async()=>{}),clear:vi.fn(async()=>{})};
-  const backend={resolve:vi.fn(async()=>({status:'resolved' as const,session:{userId:'A',membershipId:'M',organizationId:'O',role:'employee' as const,nfcSetupAvailable:false}})),recordPasswordReset:vi.fn(async()=>({status:'recorded' as const}))};
+  const backend={resolve:vi.fn(async(_accessToken: string): Promise<BackendSessionResolution> => ({status:'resolved' as const,session:{userId:'A',membershipId:'M',organizationId:'O',role:'employee' as const,nfcSetupAvailable:false}})),recordPasswordReset:vi.fn(async()=>({status:'recorded' as const}))};
   const session=new MobileSessionCoordinator(provider,store,backend,activity);
   let scanState:ProductScanState={status:'inactive'};
   const scan={getState:()=>scanState,subscribe:()=>()=>{},start:vi.fn(async()=>{scanState={status:'ready',outcome:null};}),stop:vi.fn(async()=>{}),scan:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),retry:vi.fn(async()=>{})};
@@ -31,6 +31,142 @@ function harness(initial:AppStateStatus='active', platform='ios') {
   return {runtime,session,store,provider,backend,activity,appState,scan,setScan:(s:ProductScanState)=>{scanState=s;},emit:(event:ProviderAuthEvent)=>listener?.(event)};
 }
 const settle=()=>new Promise(r=>setTimeout(r,0));
+describe('membership name on reopening', () => {
+  const named = (displayName: string | null, userId = 'A') => ({
+    status: 'resolved' as const, session: { userId, membershipId: 'M' + userId, organizationId: 'O',
+      role: 'employee' as const, nfcSetupAvailable: false, displayName },
+  });
+
+  it.each(['ios', 'android'])('reads a rename on %s using the existing token only after a background return', async platform => {
+    const h = harness('active', platform);
+    h.backend.resolve.mockResolvedValueOnce(named('Before')).mockResolvedValue(named('After'));
+    await h.runtime.start();
+    try {
+      expect(h.session.getState()).toMatchObject({ identityLabel: 'Before' });
+      vi.mocked(h.store.write).mockClear();
+      h.appState.emit('inactive');
+      h.appState.emit('active');
+      await settle();
+      expect(h.backend.resolve).toHaveBeenCalledOnce();
+      h.appState.emit('background');
+      if (platform === 'ios') h.appState.emit('inactive');
+      h.appState.emit('active');
+      await vi.waitFor(() => expect(h.session.getState()).toMatchObject({ identityLabel: 'After' }));
+      expect(h.backend.resolve.mock.calls).toEqual([['a'], ['a']]);
+      expect(h.provider.refreshSession).toHaveBeenCalledOnce();
+      expect(h.store.write).not.toHaveBeenCalled();
+      expect(h.store.writeIdentity).not.toHaveBeenCalled();
+    } finally { h.runtime.stop(); }
+  });
+
+  it('does not re-read a session already renewed by deferred work', async () => {
+    const h = harness();
+    h.backend.resolve.mockResolvedValueOnce(named('Before')).mockResolvedValue(named('After'));
+    await h.runtime.start();
+    try {
+      h.appState.emit('background');
+      await h.session.refresh();
+      h.appState.emit('active');
+      await vi.waitFor(() => expect(h.session.getState()).toMatchObject({ identityLabel: 'After' }));
+      expect(h.backend.resolve).toHaveBeenCalledTimes(2);
+    } finally { h.runtime.stop(); }
+  });
+
+  it('does not issue a request after stopping during a background return', async () => {
+    const h = harness();
+    h.backend.resolve.mockResolvedValue(named('Before'));
+    await h.runtime.start();
+    h.appState.emit('background');
+    h.appState.emit('active');
+    h.runtime.stop();
+    await settle();
+    expect(h.backend.resolve).toHaveBeenCalledOnce();
+  });
+
+  it('keeps older sessions on the existing refresh schedule', async () => {
+    const h = harness();
+    await h.runtime.start();
+    h.appState.emit('background');
+    h.appState.emit('active');
+    await settle();
+    expect(h.backend.resolve).toHaveBeenCalledOnce();
+    h.runtime.stop();
+  });
+
+  it('renews an expired token once when a previously unnamed membership is opened again', async () => {
+    const h = harness();
+    h.backend.resolve.mockResolvedValueOnce(named(null)).mockResolvedValueOnce({ status: 'authority_rejected' })
+      .mockResolvedValue(named('New name'));
+    await h.runtime.start();
+    try {
+      vi.mocked(h.provider.refreshSession).mockResolvedValueOnce({ status: 'refreshed', tokens: {
+        accessToken: 'renewed', refreshToken: 'next', identity: { providerUserId: 'A', email: 'a@example.invalid' },
+      } });
+      h.appState.emit('background');
+      h.appState.emit('active');
+      await vi.waitFor(() => expect(h.session.getState()).toMatchObject({ identityLabel: 'New name' }));
+      expect(h.backend.resolve.mock.calls).toEqual([['a'], ['a'], ['renewed']]);
+      expect(h.provider.signOutLocal).not.toHaveBeenCalled();
+    } finally { h.runtime.stop(); }
+  });
+
+  it('still renews after a return interrupted by another lock', async () => {
+    const h = harness();
+    let finish!: (value: BackendSessionResolution) => void;
+    h.backend.resolve.mockResolvedValueOnce(named('Before'))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce({ status: 'authority_rejected' }).mockResolvedValue(named('After'));
+    await h.runtime.start();
+    try {
+      h.appState.emit('background');
+      h.appState.emit('active');
+      await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+      h.appState.emit('background');
+      finish({ status: 'authority_rejected' });
+      await settle();
+      h.appState.emit('active');
+      await vi.waitFor(() => expect(h.session.getState()).toMatchObject({ identityLabel: 'After' }));
+      expect(h.provider.signOutLocal).not.toHaveBeenCalled();
+    } finally { h.runtime.stop(); }
+  });
+
+  it('uses the confirmed email when the server is unreachable on reopen', async () => {
+    const h = harness();
+    h.backend.resolve.mockResolvedValueOnce(named('Before')).mockResolvedValue({ status: 'unavailable' });
+    await h.runtime.start();
+    try {
+      h.appState.emit('background');
+      h.appState.emit('active');
+      await vi.waitFor(() => expect(h.session.getState()).toEqual({
+        status: 'context_unavailable', identityLabel: 'a@example.invalid',
+      }));
+      expect(h.session.isOfflineCaptureRestorationAllowed()).toBe(true);
+      expect(h.store.clear).not.toHaveBeenCalled();
+    } finally { h.runtime.stop(); }
+  });
+
+  it('never restores a delayed name over a different account', async () => {
+    const h = harness();
+    let finish!: (value: BackendSessionResolution) => void;
+    h.backend.resolve.mockResolvedValueOnce(named('Before'))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValue(named('Other account', 'B'));
+    await h.runtime.start();
+    try {
+      h.appState.emit('background');
+      h.appState.emit('active');
+      await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+      vi.mocked(h.provider.signInWithPassword).mockResolvedValueOnce({ status: 'authenticated', tokens: {
+        accessToken: 'b', refreshToken: 'refresh-b', identity: { providerUserId: 'B', email: 'b@example.invalid' },
+      } });
+      await h.runtime.session.signIn('b@example.invalid', 'password');
+      finish(named('Late'));
+      await settle();
+      expect(h.session.getState()).toMatchObject({ identityLabel: 'Other account', session: { userId: 'B' } });
+    } finally { h.runtime.stop(); }
+  });
+});
+
 describe('T-115 lifecycle',()=>{
   it('waits for the active change after an iOS background launch, including inactive',async()=>{
     const h=harness('background');const start=h.runtime.start();await settle();
