@@ -18,6 +18,7 @@ COPY --chmod=0700 infrastructure/operations/taptime-operator-grant /operations/u
 COPY --chmod=0700 infrastructure/operations/taptime-operator-db-login /operations/usr/local/sbin/taptime-operator-db-login
 COPY --chmod=0700 infrastructure/operations/taptime-runtime-rotate /operations/usr/local/sbin/taptime-runtime-rotate
 COPY --chmod=0700 infrastructure/operations/taptime-sun-keys /operations/usr/local/sbin/taptime-sun-keys
+COPY --chmod=0700 infrastructure/operations/taptime-setting /operations/usr/local/sbin/taptime-setting
 COPY --chmod=0700 infrastructure/backup/taptime-backup-workspace /operations/usr/local/sbin/taptime-backup-workspace
 COPY --chmod=0644 infrastructure/backup/taptime-backup.tmpfiles.conf /operations/etc/tmpfiles.d/taptime-backup.conf
 COPY --chmod=0700 infrastructure/backup/taptime-backup /operations/usr/local/sbin/taptime-backup
