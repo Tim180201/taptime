@@ -172,44 +172,6 @@ jobs:
         if: steps.changes.outputs.test != 'false'
         run: bash infrastructure/tests/run-operations-tests.sh
 
-  operations-skip-control:
-    name: Operations skip control on Ubuntu 26.04
-    runs-on: ubuntu-26.04
-    timeout-minutes: 30
-    steps:
-      - name: Check out repository with comparison history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: Set up Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 24.17.0
-          package-manager-cache: false
-
-      - name: Check operations inputs
-        id: changes
-        run: |
-          echo 'Replaying the unrelated main push for the privacy notice.'
-          printf '%s\n' '{"before":"d064c2d3a2619c7315e0153b50a2e2de7dc9d528","after":"1773f999b4f21e90281adfcc31af7b5d5e31871a"}' > "$RUNNER_TEMP/push.json"
-          GITHUB_EVENT_NAME=push GITHUB_EVENT_PATH="$RUNNER_TEMP/push.json" node infrastructure/tests/needsOperationsTests.mjs
-
-      - name: Show timeout implementations
-        run: |
-          for name in timeout gnutimeout; do
-            if command -v "$name" >/dev/null; then
-              echo "$name: $("$name" --version | sed -n '1p')"
-            else
-              echo "$name: unavailable"
-            fi
-          done
-
-      - name: Verify operational monitoring scripts
-        if: steps.changes.outputs.test != 'false'
-        run: bash infrastructure/tests/run-operations-tests.sh
-
   quality:
     name: Typecheck, test, and build
     runs-on: ubuntu-24.04
