@@ -7,6 +7,7 @@ import { after, before, test } from 'node:test';
 import { launchBrowser, measure } from '../../../scripts/browser/harness.mjs';
 import { build } from 'vite';
 import axe from 'axe-core';
+import { checkCopy, checkAutoplay, checkLanding } from './landing.browser.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const output = mkdtempSync(join(tmpdir(), 't031-browser-'));
@@ -32,7 +33,9 @@ for (const width of [390, 1440]) for (const route of ['/', '/app', '/tag', '/imp
       elements.forEach((el, index) => { el.style.fontSize = `${sizes[index] * 2}px`; });
     });
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth ? [] : [...document.querySelectorAll('body *')].filter(el => el.getBoundingClientRect().right > innerWidth + 1).map(el => [el.tagName, String(el.className), Math.round(el.getBoundingClientRect().right)]));
-    if (screenshots) { mkdirSync(screenshots, { recursive: true }); await page.screenshot({ path: join(screenshots, `t120-landing-${route.slice(1) || 'home'}-${width}-2x.png`), fullPage: true }); }
+    if (process.env.T161_SCREENSHOTS && route === '/') {
+      await page.screenshot({ fullPage: true, path: join(process.env.T161_SCREENSHOTS, width + '-text-2x.png') });
+    }
     assert.deepEqual(overflow, []);
     assert.deepEqual((await measure(page)).axe, []);
     if (screenshots) { mkdirSync(screenshots, { recursive: true }); await page.screenshot({ path: join(screenshots, `t120-landing-${route.slice(1) || 'home'}-${width}-2x.png`), fullPage: true }); }
@@ -144,6 +147,27 @@ for (const width of [390, 768, 1024, 1440]) test(`landing at ${width}px: content
     assert.equal(await page.locator('#preise tfoot td').innerText(), 'Auf Anfrage');
     assert.ok(await page.getByText('Was passiert ohne Empfang?', { exact: true }).isVisible());
     assert.match(await page.locator('.invitation').innerText(), /kontakt@taptura\.de/);
+    if (process.env.T161_SCREENSHOTS) {
+      await page.screenshot({ fullPage: true, path: join(process.env.T161_SCREENSHOTS, width + '-ohne-skript.png') });
+    }
+    const question = page.locator('#fragen details').last();
+    await question.locator('summary').click();
+    assert.ok(await question.locator('p').isVisible());
+    for (const link of await page.locator('.feature-links a').all()) {
+      const hash = await link.getAttribute('href');
+      await link.click();
+      await page.waitForURL(origin + '/' + hash);
+      assert.ok(await page.locator(hash + ' h3').evaluate(el => el.getBoundingClientRect().top < innerHeight));
+    }
+    if (width === 390) {
+      await page.locator('.menu summary').click();
+      await page.locator('.menu a[href="#preise"]').click();
+      await page.waitForURL(origin + '/#preise');
+      assert.ok(await page.locator('#preise h2').evaluate(el => {
+        const top = el.getBoundingClientRect().top;
+        return top > document.querySelector('.menu nav').getBoundingClientRect().bottom && top < innerHeight;
+      }));
+    }
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     assert.deepEqual(await page.context().cookies(), []);
     assert.deepEqual(errors, []);
@@ -268,4 +292,40 @@ for (const width of [320, 1440]) test(`legal pages at ${width}px are readable wi
     }
     assert.deepEqual(foreign, []);
   } finally { await contactPage.close(); await page.close(); }
+});
+
+test('T161: every approved heading, paragraph, feature, link and question in the built HTML', async () => {
+  const page = await browser.newPage({ javaScriptEnabled: false });
+  try {
+    await page.goto(origin);
+    await checkCopy(page);
+  } finally { await page.close(); }
+});
+test('T161: one automatic example, pause, replay, double click, takeover and reduced motion', () => checkAutoplay(browser, origin));
+for (const width of [390, 768, 1024, 1440]) {
+  test(`T161: landing at ${width}px under the production CSP`, () => checkLanding(browser, origin, width));
+}
+
+test('T161: incomplete feature targets keep the readable sections instead of installing broken tabs', async () => {
+  for (const replacement of ['missing-target', 'no-links']) {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    try {
+      await page.route(origin + '/', async route => {
+        const response = await route.fetch();
+        const html = await response.text();
+        const body = replacement === 'missing-target'
+          ? html.replace('href="#pruefen"', 'href="#absent"')
+          : html.replace(/(<nav class="feature-links"[^>]*>)[\s\S]*?<\/nav>/, '$1</nav>');
+        assert.notEqual(body, html);
+        await route.fulfill({ response, body });
+      });
+      await page.goto(origin);
+      assert.ok(await page.getByRole('slider').isVisible());
+      assert.equal(await page.getByRole('tablist').count(), 0);
+      for (const heading of await page.locator('.feature h3').all()) assert.ok(await heading.isVisible());
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  }
 });

@@ -8,6 +8,7 @@
   <meta name="description" content="Arbeitszeiten am Einsatzort mit dem Handy erfassen, auch ohne Empfang. Zeiten im Portal prüfen und als CSV exportieren. Bis fünf aktive Zugänge kostenlos.">
   <link rel="stylesheet" href="%BASE_URL%tag-assets/fonts.css">
   <link rel="stylesheet" href="/src/style.css">
+  <script type="module" src="/src/main.ts"></script>
 </head>
 <body>
   <a class="skip" href="#inhalt">Zum Inhalt</a>
@@ -58,18 +59,24 @@
             <figcaption class="eyebrow">Beispiel</figcaption>
             <div class="card-scene">
               <div class="nfc-card">
-                <div class="row">
+                <span class="row">
                   %BRAND_MARK%
                   <svg class="icon" viewBox="0 0 32 32" aria-hidden="true">
                     <path d="M6 12q2.5 4 0 8M11 9q4.5 7 0 14M16 6q6.5 10 0 20M21 3q8.5 13 0 26"/>
                   </svg>
-                </div>
-                <div><strong>Kunde Müller</strong><small>Eingang Hauptstraße</small></div>
+                </span>
+                <span><strong>Kunde Müller</strong><small>Eingang Hauptstraße</small></span>
               </div>
-              <ol class="results">
-                <li>Zeit läuft · <time>07:58</time></li>
-                <li>Zeit beendet · <time>12:04</time> · <span class="mono">4:06 h</span></li>
-              </ol>
+              <div class="feedback" aria-live="polite" aria-atomic="true">
+                <span class="hint" hidden>Tippen Sie auf die Karte</span>
+                <ol class="results">
+                  <li>Zeit läuft · <time>07:58</time></li>
+                  <li>Zeit beendet · <time>12:04</time> · <span class="mono">4:06 h</span></li>
+                </ol>
+              </div>
+              <button type="button" class="playback" hidden>
+                <span>Anhalten</span><span>Ablauf abspielen</span>
+              </button>
             </div>
 
             <div class="phone">
@@ -78,10 +85,22 @@
                   <span class="brand">%BRAND_MARK% %APP_NAME%</span>
                   <span class="status">Erfasst</span>
                 </div>
-                <div class="reading">
-                  <strong>Zeit beendet</strong>
-                  <time>12:04</time>
-                  <small>4:06 h bei Kunde Müller</small>
+                <div class="readings">
+                  <div class="reading" data-state="ready" data-chip="Bereit" data-period="–" data-duration="–" hidden>
+                    <strong>Bereit zum Erfassen</strong>
+                    <span class="clock">––:––</span>
+                    <small>Handy an die Karte halten</small>
+                  </div>
+                  <div class="reading" data-state="running" data-chip="Erfasst" data-period="07:58 –" data-duration="läuft" hidden>
+                    <strong>Zeit läuft</strong>
+                    <time>07:58</time>
+                    <small>seit 07:58 bei Kunde Müller</small>
+                  </div>
+                  <div class="reading" data-state="ended" data-chip="Erfasst">
+                    <strong>Zeit beendet</strong>
+                    <time>12:04</time>
+                    <small>4:06 h bei Kunde Müller</small>
+                  </div>
                 </div>
                 <div class="location">
                   <small>Karte</small><strong>Kunde Müller</strong><small>Eingang Hauptstraße</small>
@@ -285,7 +304,7 @@
             <li class="lilac"><span class="sr-only">Flieder</span></li>
             <li class="yellow"><span class="sr-only">Sonnengelb</span></li>
           </ul>
-          <p class="selection">Gewählt: Koralle</p>
+          <p class="selection" aria-live="polite">Gewählt: <span>Koralle</span></p>
         </div>
         <div class="comparison">
           <figure>
@@ -382,6 +401,20 @@
         </div>
         <div class="pricing split">
           <div class="rates">
+            <template id="calculator">
+              <div class="row">
+                <label for="team"></label>
+                <span class="team-size mono"></span>
+              </div>
+              <input id="team" type="range" min="1" step="1">
+              <output for="team" class="quote" aria-atomic="true">
+                <span class="package-name"></span>
+                <strong></strong>
+                <span class="price-note"></span>
+              </output>
+              <div class="packages" role="group" aria-label="Paket wählen"></div>
+              <p class="note">Paketpreise pro Monat zzgl. 19 % USt.</p>
+            </template>
             <table>
               <caption>Wie viele aktive Zugänge brauchen Sie?</caption>
               <thead><tr><th scope="col">Aktive Zugänge</th><th scope="col">Pro Monat zzgl. 19 % USt.</th></tr></thead>

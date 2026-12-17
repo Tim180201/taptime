@@ -30,10 +30,14 @@
   --gutter: clamp(20px, 5vw, 56px);
   --section: clamp(64px, 7.5vw, 108px);
   --header: 80px;
+  --menu-height: min(19rem, 40dvh);
   scroll-padding-top: calc(var(--header) + 1.5rem);
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
+button, input { color: inherit; font: inherit; cursor: pointer; }
+button { min-height: 44px; padding: 0; border: 0; background: none; }
 body, h1, h2, h3, p, ul, ol, figure { margin: 0; }
 body {
   background: var(--color-ground);
@@ -123,10 +127,12 @@ main > section { padding-block: var(--section); border-bottom: 1px solid var(--c
 .brand-mark { flex: none; }
 .navigation, footer nav { display: flex; align-items: center; gap: clamp(16px, 2vw, 32px); font-weight: 700; font-size: .9375rem; }
 .navigation { margin-left: auto; flex-wrap: wrap; justify-content: center; }
+.navigation a { min-width: 44px; justify-content: center; }
 .portal-link { margin-left: clamp(0px, 4vw - 42px, 20px); }
-.portal-link::after { content: "↗"; margin-left: .35rem; font-size: 1.1em; }
+.portal-link::after { content: "↗" / ""; margin-left: .35rem; font-size: 1.1em; }
 .masthead .btn { font-size: .9375rem; padding: .7rem 1.125rem; flex: none; max-width: 55%; }
 .menu { display: none; }
+.menu[open] summary { color: var(--color-accent); background: var(--color-surface-raised); border-radius: 9px; }
 .menu summary { width: 44px; justify-content: center; color: var(--color-text); }
 .menu nav {
   position: absolute;
@@ -134,10 +140,14 @@ main > section { padding-block: var(--section); border-bottom: 1px solid var(--c
   background: var(--color-surface);
   border-block: 1px solid var(--edge);
   padding: .625rem var(--gutter);
-  max-height: calc(100dvh - var(--header));
+  max-height: var(--menu-height);
   overflow: auto;
 }
 .menu nav a { display: flex; padding-block: .625rem; font-weight: 700; }
+/* Native details stays open after a jump if the script is unavailable. */
+:root:has(.menu[open]) {
+  scroll-padding-top: calc(var(--header) + var(--menu-height) + 1rem);
+}
 
 /* The rings are a static echo of the card's contactless symbol. */
 .hero {
@@ -173,7 +183,7 @@ main > section { padding-block: var(--section); border-bottom: 1px solid var(--c
 .highlights li { display: flex; align-items: center; gap: .625rem; }
 .highlights .icon { width: 20px; height: 20px; color: var(--color-accent); }
 
-/* Static example. The two scans and the resulting entry stay readable without script. */
+/* Card and phone. Without script, the timeline shows both scans. */
 .example {
   display: grid;
   grid-template-columns: 44% 49%;
@@ -190,6 +200,8 @@ main > section { padding-block: var(--section); border-bottom: 1px solid var(--c
   justify-content: space-between;
   gap: .75rem;
   aspect-ratio: 1.59;
+  text-align: left;
+  width: 100%;
   padding: 3.4cqi;
   color: var(--color-text);
   border-radius: 3cqi;
@@ -203,7 +215,28 @@ main > section { padding-block: var(--section); border-bottom: 1px solid var(--c
 .nfc-card .icon { color: var(--color-accent); stroke-width: 2.2; }
 .nfc-card strong, .location strong { display: block; font-size: clamp(.875rem, 3.2cqi, 1.125rem); }
 .nfc-card small, .screen small { font-size: clamp(.75rem, 2.5cqi, .875rem); color: var(--color-copy); }
-.results { margin-top: 1.375rem; font-size: clamp(.75rem, 2.5cqi, .875rem); }
+button.nfc-card:hover { border-color: var(--color-accent); }
+.feedback { margin-top: 1rem; font-size: clamp(.75rem, 2.5cqi, .875rem); }
+.hint { color: var(--color-accent); font-weight: 700; }
+.playback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-text-muted);
+  border-radius: 9px;
+  color: var(--color-text);
+  margin-top: .75rem;
+  font-size: clamp(.75rem, 2.5cqi, .875rem);
+  font-weight: 700;
+  padding: .5rem .75rem;
+}
+.playback:hover { color: var(--color-accent); }
+.playback span { display: inline-flex; gap: .5rem; align-items: center; }
+.playback span::before { content: ""; height: .85em; width: .3em; border-inline: .2em solid; }
+.playback span + span::before { width: 0; height: 0; border: .425em solid transparent; border-left: .65em solid; border-right: 0; }
+button.nfc-card + .feedback { min-height: 3.2em; }
+button.nfc-card + .feedback li { padding: 0; color: var(--color-accent); }
+button.nfc-card + .feedback li::before, button.nfc-card + .feedback li::after { content: none; }
 .results li { position: relative; padding-left: 1rem; }
 .results li::before {
   content: "";
@@ -263,7 +296,7 @@ main > section { padding-block: var(--section); border-bottom: 1px solid var(--c
 .screen .status { font-size: clamp(.6875rem, 2cqi, .8125rem); }
 .reading { padding-block: 5cqi 5.5cqi; text-align: center; }
 .reading strong { color: var(--color-accent); font-size: clamp(.875rem, 2.8cqi, 1rem); }
-.reading time { display: block; color: var(--color-text); font-size: 10.5cqi; letter-spacing: -.06em; line-height: 1.2; margin-block: .05em .12em; }
+.reading :is(time, .clock) { font-family: var(--mono); display: block; color: var(--color-text); font-size: 10.5cqi; letter-spacing: -.06em; line-height: 1.2; margin-block: .05em .12em; }
 .location { padding: 2cqi 2.6cqi; border-radius: 2.2cqi; background: var(--color-surface-raised); }
 .location small:first-child { color: var(--color-text-muted); }
 .portal {
@@ -322,21 +355,27 @@ main > section { padding-block: var(--section); border-bottom: 1px solid var(--c
 
 /* Product examples */
 .feature-links { display: flex; flex-wrap: wrap; gap: .75rem; }
-.feature-links a {
+.feature-links :is(a, button) {
   justify-content: center;
   font-weight: 700;
   padding: .625rem 1.5rem;
-  border: 1px solid var(--edge);
-  border-radius: 2rem;
+  border: 1px solid var(--color-text-muted);
+  border-radius: 9px;
 }
-.feature-links a:hover { border-color: var(--color-accent); }
+.feature-links :is(a, button):hover { border-color: var(--color-accent); color: var(--color-accent); }
+.feature-links [aria-selected="true"], .packages [aria-pressed="true"] {
+  background: var(--color-surface-raised);
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
 .feature { margin-top: clamp(36px, 4vw, 56px); }
-.feature + .feature { border-top: 1px solid var(--color-line); padding-top: clamp(36px, 4vw, 56px); }
+.feature + .feature:not([role="tabpanel"]) { border-top: 1px solid var(--color-line); padding-top: clamp(36px, 4vw, 56px); }
 .feature h3, .demo h3 { font-size: clamp(1.5rem, 2.25vw, 1.875rem); letter-spacing: -.03em; line-height: 1.2; }
 .checks { display: grid; gap: 1rem; }
 h3 + .checks { margin-top: 1.5rem; }
 .checks li, .sectors li { display: flex; align-items: flex-start; gap: .875rem; }
-.checks li::before, .palette .coral::before {
+.checks li::before, .palette :is(.coral:not(:has(button)), [aria-pressed="true"])::before {
   content: "";
   width: .75rem;
   height: .375rem;
@@ -369,8 +408,10 @@ h3 + .checks { margin-top: 1.5rem; }
   display: grid;
   place-items: center;
 }
-.palette .coral { outline: 2px solid var(--color-text); outline-offset: 4px; }
-.palette .coral::before { border-color: var(--color-deep); margin-bottom: .2rem; }
+.palette button { width: 100%; border-radius: inherit; display: grid; place-items: center; }
+.palette :is(.coral:not(:has(button)), [aria-pressed="true"]) { outline: 2px solid var(--color-text); outline-offset: 4px; }
+.palette :is(.coral:not(:has(button)), [aria-pressed="true"])::before { border-color: var(--color-deep); margin-bottom: .2rem; }
+.palette button:focus-visible { outline: 3px dashed var(--color-accent); outline-offset: 7px; }
 .selection { font-size: .9375rem; font-weight: 700; }
 .comparison { grid-area: 1 / 2 / 3; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .comparison figure { padding: clamp(14px, 1.4vw, 22px); }
@@ -408,6 +449,19 @@ thead { font-size: .875rem; color: var(--color-text-muted); }
 td { font-weight: 700; color: var(--color-text); }
 tbody tr:first-child :is(th, td) { color: var(--color-accent); font-weight: 800; }
 tfoot :is(th, td) { padding-top: .875rem; border: 0; }
+.rates label { font-size: 1.125rem; font-weight: 800; color: var(--color-text); flex: 1 1 12rem; }
+.team-size { font-size: 1.375rem; color: var(--color-accent); }
+.rates input { display: block; width: 100%; height: 44px; margin: .625rem 0; accent-color: var(--color-accent); }
+.quote { display: grid; gap: .375rem; margin-bottom: 1.375rem; border-block: 1px solid var(--color-line); padding-block: 1.25rem; }
+.package-name:empty { min-height: 1.6em; }
+.quote strong { font-size: clamp(2rem, 3vw, 2.5rem); letter-spacing: -.04em; line-height: 1.2; color: var(--color-accent); }
+.price-note, .package-name { font-size: .9375rem; }
+.packages { display: grid; gap: .625rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
+.packages button { padding: .5rem; border-radius: 9px; border: 1px solid var(--color-text-muted); font-weight: 700; font-size: .875rem; }
+@media (hover: hover) {
+  .packages button:hover { color: var(--color-accent); border-color: currentColor; }
+}
+.packages + .note { margin-top: 1rem; }
 .pricing .btn { margin-top: 1.5rem; }
 .pricing .btn + .note { margin-top: .75rem; }
 #starten .steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -473,7 +527,7 @@ footer small { width: 100%; font-size: .8125rem; }
   .grid:not(.steps) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .steps { gap: 1.5rem; }
   .comparison { gap: .75rem; }
-  .results { margin-top: 1rem; }
+  .card-scene { padding-bottom: .5rem; }
 }
 
 @container masthead (width < 58em) {
@@ -528,6 +582,9 @@ footer small { width: 100%; font-size: .8125rem; }
   .example { grid-template-columns: 45% 51%; column-gap: 4%; }
   .example .eyebrow { margin-bottom: .625rem; font-size: .6875rem; }
   .results li { text-wrap: balance; }
+  .playback { padding-inline: .5rem; width: 100%; }
+  .reading strong, .reading small { min-height: 3.2em; display: grid; align-items: center; }
+  .screen .row { justify-content: center; }
   .entry, .window-title { gap: .5rem; padding: .875rem; }
   .entry { font-size: .8125rem; }
   .entry .mono { font-size: .75rem; }
@@ -540,7 +597,7 @@ footer small { width: 100%; font-size: .8125rem; }
   .reasons .icon { margin-bottom: .75rem; }
   .steps > li { padding-left: 3.375rem; }
   .feature-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .625rem; }
-  .feature-links a { padding-inline: .5rem; }
+  .feature-links :is(a, button) { padding-inline: .5rem; }
   .preview .row { gap: .375rem .75rem; }
   .comparison figure { padding: .875rem; }
   .comparison .eyebrow { letter-spacing: .06em; font-size: .6875rem; }
