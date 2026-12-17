@@ -95,20 +95,6 @@ jobs:
         working-directory: apps/mobile
         run: npx expo prebuild --platform android --no-install
 
-      - name: Temporarily remove the external NFC filter before manifest merging
-        if: steps.changes.outputs.build != 'false'
-        working-directory: apps/mobile
-        run: |
-          node <<'JS'
-          const fs = require('node:fs');
-          const file = 'android/app/src/main/AndroidManifest.xml';
-          const xml = fs.readFileSync(file, 'utf8');
-          const filter = xml.match(/<intent-filter\b[^>]*>[\s\S]*?<\/intent-filter>/gu)
-            .find(entry => entry.includes('android:scheme="vnd.android.nfc"'));
-          if (!filter) throw new Error('Cannot remove the generated NFC filter');
-          fs.writeFileSync(file, xml.replace(filter, ''));
-          JS
-
       - name: Assemble release APK with the template debug key
         if: steps.changes.outputs.build != 'false'
         working-directory: apps/mobile/android
