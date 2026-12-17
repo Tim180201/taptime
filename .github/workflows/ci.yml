@@ -53,6 +53,61 @@ jobs:
         if: matrix.shard == 1
         run: npm run test:browser --workspace=@taptime/landing-web
 
+  android-native:
+    name: Android native release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository with comparison history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.17.0
+          package-manager-cache: false
+
+      - name: Check Android build inputs
+        id: changes
+        run: node scripts/android/needsBuild.mjs
+
+      - name: Install dependencies from lockfile
+        if: steps.changes.outputs.build != 'false'
+        run: npm ci
+
+      - name: Build mobile contracts as on EAS
+        if: steps.changes.outputs.build != 'false'
+        run: npm run eas-build-post-install --workspace=@taptime/mobile
+
+      - name: Load the production validation profile for Expo and Gradle
+        if: steps.changes.outputs.build != 'false'
+        working-directory: apps/mobile
+        run: |
+          jq -er '.build["production-validation"].env | to_entries[] | "\(.key)=\(.value)"' eas.json >> "$GITHUB_ENV"
+          echo "EAS_BUILD_GIT_COMMIT_HASH=$GITHUB_SHA" >> "$GITHUB_ENV"
+          echo "NODE_ENV=production" >> "$GITHUB_ENV"
+
+      - name: Generate the Android project
+        if: steps.changes.outputs.build != 'false'
+        working-directory: apps/mobile
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Assemble release APK with the template debug key
+        if: steps.changes.outputs.build != 'false'
+        working-directory: apps/mobile/android
+        run: |
+          java -version
+          ./gradlew --no-daemon --no-build-cache :app:assembleRelease
+
+      - name: Verify offline storage and tag filters in the merged release manifest
+        if: steps.changes.outputs.build != 'false'
+        run: |
+          node apps/mobile/scripts/verifyOfflineStorageAndroidBoundary.mjs
+          node scripts/android/verifyTagFilters.mjs
+
   quality:
     name: Typecheck, test, and build
     runs-on: ubuntu-24.04
@@ -76,6 +131,9 @@ jobs:
 
       - name: Verify CI workspace build dependencies
         run: node --test infrastructure/tests/taptime-ci-workspace-dependencies.test.mjs scripts/browser/sharding.test.mjs
+
+      - name: Test Android build selection and intent filters
+        run: node --test scripts/android/*.test.mjs
 
       - name: Verify product name in tracked texts
         run: node --test scripts/productName.test.mjs
