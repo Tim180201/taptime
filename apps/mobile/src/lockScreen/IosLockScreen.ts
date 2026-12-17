@@ -3,6 +3,33 @@ import { requireOptionalNativeModule } from 'expo-modules-core';
 import { isLockScreenState, isLockScreenActionRequest } from '@taptime/mobile-work-contract';
 import type { IssueStatus, LockScreenNativePort, LockScreenStand, LockScreenTapDiagnostic } from './contracts';
 import { isLockScreenCaptureLink } from './captureLink';
+import type { StampControl } from '../nfc/CardOpening';
+
+interface StampModule {
+  takeStampRequest(): string | null;
+  addListener(event: 'onStampRequest', listener: () => void): {remove(): void};
+}
+
+export function createIosStampControl(scheme: string | string[] | undefined, setupActive: () => boolean): StampControl | undefined {
+  if (Platform.OS !== 'ios') return;
+  const native = requireOptionalNativeModule<StampModule>('TapTimeIosLockScreen');
+  if (!native?.takeStampRequest) return;
+  const schemes = typeof scheme === 'string' ? [scheme] : scheme ?? [];
+  return {
+    setupActive,
+    matches: url => schemes.some(value => url === `${value}://lock-screen/stempeln`),
+    subscribe(receive) {
+      const drain = () => {
+        const url = native.takeStampRequest();
+        if (url) receive(url);
+      };
+      // Subscribe first so a tap during startup cannot slip between poll and subscription.
+      const subscription = native.addListener('onStampRequest', drain);
+      drain();
+      return () => subscription.remove();
+    },
+  };
+}
 
 function readLastTap(value:unknown):LockScreenTapDiagnostic|undefined {
   if(!value||typeof value!=='object')return undefined;

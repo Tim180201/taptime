@@ -38,6 +38,9 @@ it('applies repeatably to the actual Expo template with per-target files, early 
     const grouped=new Set(group.children.map((ref:any)=>ref.value));
     const visited=new Set<string>();
     for(const target of nativeTargets){
+      const sourceFiles = target.buildPhases.flatMap((ref:any) =>
+        objects.PBXSourcesBuildPhase[ref.value]?.files.map((file:any) => objects.PBXBuildFile[file.value].fileRef_comment) ?? []);
+      expect(sourceFiles.filter((file:string) => file === 'StampControl.swift')).toEqual(['StampControl.swift']);
       for(const ref of target.buildPhases){
         const phase=objects.PBXSourcesBuildPhase[ref.value]??objects.PBXResourcesBuildPhase[ref.value];
         for(const file of phase?.files??[]){
@@ -49,6 +52,8 @@ it('applies repeatably to the actual Expo template with per-target files, early 
         const settings=objects.XCBuildConfiguration[ref.value].buildSettings;
         expect(settings).not.toHaveProperty('CURRENT_PROJECT_VERSION');
         expect(settings).not.toHaveProperty('MARKETING_VERSION');
+        expect(settings.IPHONEOS_DEPLOYMENT_TARGET).toBe('16.4');
+        if (target === extension) expect(settings.SWIFT_ACTIVE_COMPILATION_CONDITIONS).toContain('TAPTIME_WIDGET');
       }
     }
     const projectSettings=objects.XCConfigurationList[project.getFirstProject().firstProject.buildConfigurationList].buildConfigurations;
@@ -69,5 +74,20 @@ it('applies repeatably to the actual Expo template with per-target files, early 
     const info=await config.mods.ios.infoPlist({...config,modRequest,modResults:{}});
     expect(info.modResults).toMatchObject({CFBundleVersion:'$(CURRENT_PROJECT_VERSION)',CFBundleShortVersionString:'$(MARKETING_VERSION)',TapTimeLockScreenScheme:'taptime-validation'});
     expect(readFileSync(join(temporary,'TapTimeLiveActivity/Info.plist'),'utf8')).toContain('$(CURRENT_PROJECT_VERSION)');
+    const widget = (name:string) => readFileSync(join(temporary, 'TapTimeLiveActivity', name), 'utf8');
+    expect(widget('TapTimeLiveActivity.swift').split('@main')[1]).toMatch(
+      /TapTimeLiveActivity\(\)\s*if #available\(iOS 18\.0, \*\) \{ StampControl\(\) \}\s*\}\s*\}\s*$/);
+    const control = widget('StampControl.swift');
+    expect(control).toContain('@available(iOS 18.0, *)\nstruct StampControl: ControlWidget');
+    expect(control).toContain('ControlWidgetButton(action: StampIntent())');
+    expect(control).toContain('.displayName("Stempeln")');
+    expect(control).toContain('openAppWhenRun = true');
+    expect(control).toContain('IntentModes { .foreground(.immediate) }');
+    expect(control).toContain('IntentAuthenticationPolicy = .requiresAuthentication');
+    expect(control).toMatch(/#if !TAPTIME_WIDGET\s+StampRequest\.post\(\)/);
+    const request = readFileSync(join(projectRoot, 'modules/taptime-lock-screen/ios/StampRequest.swift'), 'utf8');
+    expect(request).toContain('object(forInfoDictionaryKey: "TapTimeLockScreenScheme")');
+    expect(request).toContain('pending = "\\(scheme)://lock-screen/stempeln"');
+    expect(request).toContain('UIApplication.didEnterBackgroundNotification');
   }finally{rmSync(temporary,{recursive:true,force:true});}
 });

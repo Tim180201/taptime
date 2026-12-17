@@ -6,7 +6,7 @@ import {nfcTagRemovalMessage,NFC_TAG_REMOVAL_EXPLANATION} from '@taptime/mobile-
 import { APP_NAME } from '../../../../shared/product';
 import {SubviewBack, useSubviewBack} from '../navigation/SubviewBack';
 import { useRequiredForm, RequiredField, RequiredTextField } from '../design/RequiredField';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { RefreshControl, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import type { AdminSetupCapability, AdminSetupState } from '../administration/contracts';
 import { ActionButton, AppText as Text, TouchTarget, Card, Screen } from '../design/primitives';
@@ -14,7 +14,10 @@ import { LineIcon } from '../design/LineIcon';
 import { useMobileTokens, useThemedStyles } from '../design/useMobileTheme';
 import type { MobileTokens } from '../design/tokens';
 
-export function AdminSetupScreen({ administration }: { readonly administration: AdminSetupCapability }) {
+export function AdminSetupScreen({ administration, setSetupVisible }: {
+  readonly administration: AdminSetupCapability;
+  readonly setSetupVisible?: (visible: boolean) => void;
+}) {
   const [removalY,setRemovalY]=useState<number>();
   const mobileTokens = useMobileTokens();
   const styles = useThemedStyles(createStyles);
@@ -39,6 +42,11 @@ export function AdminSetupScreen({ administration }: { readonly administration: 
   const form = useRequiredForm();
   const [loadedAt,setLoadedAt]=useState<number|null>(null);
   const [assigning, setAssigning] = useState(state.pendingTag !== undefined);
+  useLayoutEffect(() => {
+    if (!assigning) return;
+    setSetupVisible?.(true);
+    return () => setSetupVisible?.(false);
+  }, [assigning, setSetupVisible]);
   const [customerId, setCustomerId] = useState(state.pendingTag?.customerId ?? '');
   const [tagName, setTagName] = useState(state.pendingTag?.displayName ?? '');
   const [nameEdited, setNameEdited] = useState(false);

@@ -44,7 +44,8 @@ module.exports = function withTaptimeLiveActivity(config) {
     const destination = path.join(nativeRoot, targetName);
     fs.mkdirSync(destination, { recursive: true });
     const shared = ['LockScreenModel.swift', 'LockScreenAttributes.swift'];
-    const widget = ['TapTimeLiveActivity.swift', 'LockScreenActionIntent.swift', 'TapTimeForegroundLaunch.swift'];
+    const intents = ['LockScreenActionIntent.swift', 'StampControl.swift'];
+    const widget = ['TapTimeLiveActivity.swift', ...intents, 'TapTimeForegroundLaunch.swift'];
     for (const name of shared) fs.copyFileSync(path.join(source, 'ios', name), path.join(destination, name));
     for (const name of widget) fs.copyFileSync(path.join(source, 'widget', name), path.join(destination, name));
     for (const font of fonts) fs.copyFileSync(require.resolve(`@expo-google-fonts/manrope/${font}`), path.join(destination, path.basename(font)));
@@ -83,9 +84,9 @@ module.exports = function withTaptimeLiveActivity(config) {
       phase.files.push({ value: uuid, comment });
     };
     const appSources = project.pbxSourcesBuildPhaseObj(app);
-    for (const name of ['LockScreenActionIntent.swift', 'TapTimeForegroundLaunch.swift']) addToPhase(appSources, name, 'Sources');
+    for (const name of [...intents, 'TapTimeForegroundLaunch.swift']) addToPhase(appSources, name, 'Sources');
     const sources = project.addBuildPhase([], 'PBXSourcesBuildPhase', 'Sources', target.uuid).buildPhase;
-    for (const name of [...shared, 'LockScreenActionIntent.swift', 'TapTimeLiveActivity.swift']) addToPhase(sources, name, 'Sources');
+    for (const name of [...shared, ...intents, 'TapTimeLiveActivity.swift']) addToPhase(sources, name, 'Sources');
     const resources = project.addBuildPhase([], 'PBXResourcesBuildPhase', 'Resources', target.uuid).buildPhase;
     for (const name of ['Assets.xcassets', ...fonts.map(font => path.basename(font))]) addToPhase(resources, name, 'Resources');
     project.addBuildPhase([], 'PBXFrameworksBuildPhase', 'Frameworks', target.uuid);

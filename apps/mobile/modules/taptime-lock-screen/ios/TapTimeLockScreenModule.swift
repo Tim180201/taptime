@@ -10,9 +10,13 @@ private func onLockMain<T>(_ body: @MainActor () -> T) -> T {
 public class TapTimeLockScreenModule: Module {
   public func definition() -> ModuleDefinition {
     Name("TapTimeIosLockScreen")
-    Events("onStandChanged")
-    OnCreate { onLockMain { TapTimeLockScreenRuntime.onChange = { [weak self] in self?.sendEvent("onStandChanged") } } }
-    OnDestroy { onLockMain { TapTimeLockScreenRuntime.onChange = nil } }
+    Events("onStandChanged", "onStampRequest")
+    OnCreate { onLockMain {
+      TapTimeLockScreenRuntime.onChange = { [weak self] in self?.sendEvent("onStandChanged") }
+      StampRequest.onRequest = { [weak self] in self?.sendEvent("onStampRequest") }
+    } }
+    OnDestroy { onLockMain { TapTimeLockScreenRuntime.onChange = nil; StampRequest.onRequest = nil } }
+    Function("takeStampRequest") { onLockMain { StampRequest.take() } }
     Function("preview") { (owner: String, json: String?, until: String?) in onLockMain { () -> Bool in
       let state = json.flatMap { LockState.parse(LockLogic.object(Data($0.utf8))) }
       if json != nil && state == nil { return false }
