@@ -145,6 +145,45 @@ describe('membership name on reopening', () => {
     } finally { h.runtime.stop(); }
   });
 
+  it.each(['unavailable', 'exception'])('renews on reconnect after an offline reopen (%s)', async failure => {
+    const h = harness();
+    h.backend.resolve.mockResolvedValueOnce(named('Before')).mockImplementationOnce(async () => {
+      if (failure === 'exception') throw new Error('offline');
+      return { status: 'unavailable' };
+    }).mockImplementation(async token => token === 'renewed' ? named('After') : { status: 'authority_rejected' });
+    await h.runtime.start();
+    try {
+      vi.mocked(h.provider.refreshSession).mockResolvedValueOnce({ status: 'refreshed', tokens: {
+        accessToken: 'renewed', refreshToken: 'next', identity: { providerUserId: 'A', email: 'a@example.invalid' },
+      } });
+      h.appState.emit('background');
+      h.appState.emit('active');
+      await vi.waitFor(() => expect(h.session.getState()).toMatchObject({
+        status: 'context_unavailable', identityLabel: 'a@example.invalid',
+      }));
+      await h.runtime.session.retryContext();
+      expect(h.session.getState()).toMatchObject({ status: 'authenticated', identityLabel: 'After' });
+      expect(h.store.clear).not.toHaveBeenCalled();
+      expect(h.provider.signOutLocal).not.toHaveBeenCalled();
+    } finally { h.runtime.stop(); }
+  });
+
+  it('honors rejection of the fresh session after an offline reopen', async () => {
+    const h = harness();
+    h.backend.resolve.mockResolvedValueOnce(named('Before')).mockResolvedValueOnce({ status: 'unavailable' })
+      .mockResolvedValue({ status: 'authority_rejected' });
+    await h.runtime.start();
+    try {
+      h.appState.emit('background');
+      h.appState.emit('active');
+      await vi.waitFor(() => expect(h.session.getState().status).toBe('context_unavailable'));
+      await h.runtime.session.retryContext();
+      expect(h.provider.refreshSession).toHaveBeenCalledTimes(2);
+      expect(h.session.getState()).toEqual({ status: 'unauthenticated', reason: 'authority_rejected' });
+      expect(h.store.clear).toHaveBeenCalledOnce();
+    } finally { h.runtime.stop(); }
+  });
+
   it('never restores a delayed name over a different account', async () => {
     const h = harness();
     let finish!: (value: BackendSessionResolution) => void;

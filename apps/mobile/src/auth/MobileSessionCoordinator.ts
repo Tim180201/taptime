@@ -741,7 +741,7 @@ export class MobileSessionCoordinator implements
       result = await this.backendSession.resolve(accessToken);
     } catch {
       if (contextIsCurrent()) {
-        this.publishBackendContextUnavailable();
+        this.publishBackendContextUnavailable(renewOnRejection);
       }
       return { status: 'context_unavailable' };
     }
@@ -799,7 +799,7 @@ export class MobileSessionCoordinator implements
       return { status: 'context_unavailable' };
     }
     if (result.status === 'unavailable') {
-      this.publishBackendContextUnavailable();
+      this.publishBackendContextUnavailable(renewOnRejection);
       return { status: 'context_unavailable' };
     }
     if (renewOnRejection) {
@@ -919,7 +919,10 @@ export class MobileSessionCoordinator implements
     return this.generation;
   }
 
-  private publishBackendContextUnavailable(): void {
+  private publishBackendContextUnavailable(renewBeforeRetry: boolean): void {
+    // A token reused on reopen may expire while offline. Keep the provider
+    // subscription and refresh token so either recovery path can renew it.
+    if (renewBeforeRetry) this.accessToken = null;
     if (this.offlineCredentialsChanged || this.contextUnavailableSource !== 'backend_context_unavailable') {
       this.offlineRestorationRevision += 1;
     }
