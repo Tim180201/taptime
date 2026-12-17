@@ -74,6 +74,23 @@ jobs:
         id: changes
         run: node scripts/android/needsBuild.mjs
 
+      - name: Cache Gradle dependencies and wrapper
+        if: steps.changes.outputs.build != 'false'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2/files-*
+            ~/.gradle/caches/modules-2/metadata-*
+            ~/.gradle/wrapper
+          key: >-
+            ${{ runner.os }}-android-gradle-${{ hashFiles(
+            'package-lock.json', 'package.json', 'apps/mobile/package.json',
+            'apps/mobile/app.config.js', 'apps/mobile/app.json', 'apps/mobile/eas.json',
+            'apps/mobile/plugins/**', 'apps/mobile/modules/**/build.gradle*',
+            'apps/mobile/modules/**/expo-module.config.json') }}
+          restore-keys: |
+            ${{ runner.os }}-android-gradle-
+
       - name: Install dependencies from lockfile
         if: steps.changes.outputs.build != 'false'
         run: npm ci
@@ -98,10 +115,21 @@ jobs:
       - name: Assemble release APK with the template debug key
         if: steps.changes.outputs.build != 'false'
         working-directory: apps/mobile/android
+        shell: bash
         run: |
           java -version
-          # Include repository lookups when Gradle cannot resolve a build plugin.
-          ./gradlew --no-daemon --no-build-cache --info :app:assembleRelease
+          log="$RUNNER_TEMP/gradle-release.log"
+          for delay in 0 60 120; do
+            if (( delay )); then
+              echo "::warning::Gradle dependency resolution failed. Retrying in $delay seconds."
+              sleep "$delay"
+            fi
+            if ./gradlew --no-daemon --no-build-cache :app:assembleRelease 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            node "$GITHUB_WORKSPACE/scripts/android/shouldRetryGradle.mjs" "$log" || exit 1
+          done
+          exit 1
 
       - name: Verify offline storage and tag filters in the merged release manifest
         if: steps.changes.outputs.build != 'false'
@@ -133,7 +161,7 @@ jobs:
       - name: Verify CI workspace build dependencies
         run: node --test infrastructure/tests/taptime-ci-workspace-dependencies.test.mjs scripts/browser/sharding.test.mjs
 
-      - name: Test Android build selection and intent filters
+      - name: Test Android build selection, retries and intent filters
         run: node --test scripts/android/*.test.mjs
 
       - name: Verify product name in tracked texts
