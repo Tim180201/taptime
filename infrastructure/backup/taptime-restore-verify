@@ -721,6 +721,10 @@ production_base_is_registered() {
   [[ "$archive_name" =~ ^base-[0-9a-f]{16}-[0-9]{8}T[0-9]{6}Z$ ]] || return 1
   if [[ -n "${RETENTION_DEADLINE_SECONDS:-}" ]]; then
     remaining="$(retention_remaining_seconds)" || return 4
+  else
+    # Standalone receipt checks have no enclosing retention run.
+    local retention_timeout
+    retention_timeout="$(retention_timeout_path)" || return 1
   fi
   capability="$(retention_command "$remaining" docker exec --user postgres "$DATABASE_CONTAINER" psql \
     --no-psqlrc --quiet --tuples-only --no-align --set ON_ERROR_STOP=on --dbname="$DATABASE_NAME" \
