@@ -89,6 +89,11 @@ EOF_RELEASE_FILES
 }
 
 make_release bbbbbbb selected
+setting="$OPERATIONS_ROOT/releases/bbbbbbb/usr/local/sbin/taptime-setting"
+printf '#!/usr/bin/env bash\nif (\n' > "$setting"
+if validate_operations_scripts "$OPERATIONS_ROOT/releases/bbbbbbb" > "$TEST_ROOT/syntax-error" 2>&1; then exit 1; fi
+grep -q 'taptime-setting' "$TEST_ROOT/syntax-error"
+cp infrastructure/operations/taptime-setting "$setting"
 # Root-only tools must fail mode validation before activation.
 for tool in taptime-runtime-rotate taptime-setting; do
   chmod 755 "$OPERATIONS_ROOT/releases/bbbbbbb/usr/local/sbin/$tool"
