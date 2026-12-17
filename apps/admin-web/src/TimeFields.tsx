@@ -1,4 +1,5 @@
-import {parseEditedZonedMinute, shiftDay, timeIntervalError, toZonedMinuteInput} from '@taptime/core';
+import {isClockComplete, parseEditedZonedMinute, shiftDay, timeIntervalError, toZonedMinuteInput} from '@taptime/core';
+import { ClockInput } from './ClockInput';
 import type {KeyboardEvent} from 'react';
 
 export const overnightHint='Liegt „bis“ vor oder gleich „von“, endet die Zeit am nächsten Tag.';
@@ -31,8 +32,10 @@ export function TimeFields(props:Values & {onDate:(v:string)=>void;onStart:(v:st
   const error=checkInterval && startedAt && stoppedAt?timeIntervalError(startedAt,stoppedAt):null;
   return <div className="time-fields full-field">
     <label>Datum<input required type="date" min={props.minDate} max={props.maxDate} value={date} disabled={disabled} onChange={e=>onDate(e.target.value)}/></label>
-    {!stopOnly?<label>Von<input required type="time" step="60" value={start} disabled={disabled} onChange={e=>onStart(e.target.value)} data-field-error={date && start && !startedAt?'Bitte Beginn in deutscher Ortszeit prüfen (Zeitumstellung).':undefined}/></label>:null}
-    <label>Bis<input required type="time" step="60" value={end} disabled={disabled} onChange={e=>onEnd(e.target.value)} data-field-error={error??(date && end && (stopOnly||start) && !stoppedAt?'Bitte Ende in deutscher Ortszeit prüfen (Zeitumstellung).':undefined)}/></label>
-    {!stopOnly && date && start && end && end<=start && stoppedAt ? <p className="supporting full-field">Endet am {toZonedMinuteInput(stoppedAt).slice(0,10).split('-').reverse().join('.')}.</p>:null}
+    {!stopOnly && <ClockInput label="Von" value={start} onChange={onStart} disabled={disabled}
+      error={date && !startedAt ? 'Bitte Beginn in deutscher Ortszeit prüfen (Zeitumstellung).' : undefined}/>}
+    <ClockInput label="Bis" value={end} onChange={onEnd} disabled={disabled}
+      error={error ?? (date && (stopOnly || isClockComplete(start)) && !stoppedAt ? 'Bitte Ende in deutscher Ortszeit prüfen (Zeitumstellung).' : undefined)}/>
+    {!stopOnly && date && startedAt && end && end<=start && stoppedAt ? <p className="supporting full-field">Endet am {toZonedMinuteInput(stoppedAt).slice(0,10).split('-').reverse().join('.')}.</p>:null}
   </div>;
 }

@@ -1,3 +1,4 @@
+import { ClockInput } from './ClockInput';
 import { WorkModeField } from '../screens/WorkModeField';
 import type { WorkMode } from '@taptime/core';
 import {useAssignedTargets,combineTargets,targetLabel,targetKey} from '../search/useAssignedTargets';
@@ -229,9 +230,11 @@ function TimeEditForm({kind,day,record:initialRecord,currentMonth,personMembersh
     {kind==='correct' && own ? <Text>{target?.displayName??record?.targetDisplayName}</Text> : null}
     {kind==='backfill'?field('Datum (JJJJ-MM-TT)',date,changeDate,false,!dateValue,monthError):null}
     {kind!=='comment'?<>{kind==='correct'?field('Beginn am (JJJJ-MM-TT)',date,changeDate,false,!dateValue,monthError):null}
-      {kind!=='stop'?field('Von (HH:MM)',start,setStart,false,!!dateValue&&!startValue):null}
+      {kind!=='stop'?<ClockInput form={form} label="Beginn" value={start} onChange={setStart}
+        disabled={saving||archivePending} error={dateValue&&!startValue?timeError:null}/>:null}
       {kind!=='backfill'?field('Ende am (JJJJ-MM-TT)',endDate,setEndDate,false,!endDateValue):null}
-      {field('Bis (HH:MM)',end,setEnd,false,(kind==='backfill'?!!dateValue&&!!startValue:!!endDateValue)&&!endValue,intervalError)}
+      <ClockInput form={form} label="Ende" value={end} onChange={setEnd} disabled={saving||archivePending}
+        error={intervalError??((kind==='backfill'?dateValue&&startValue:endDateValue)&&!endValue?timeError:null)}/>
       <Text>Deutsche Ortszeit{kind==='backfill'?' · Liegt „bis“ vor oder gleich „von“, endet die Zeit am nächsten Tag. Pausen bitte als Lücke zwischen zwei Einträgen lassen.':''}</Text></>:null}
     {context.workModeEnabled && (kind === 'correct' || kind === 'backfill') ?
       <WorkModeField value={choice ?? (kind === 'correct' ? record?.details?.workMode ?? undefined : undefined)}

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { fillClock } from './clockFields';
 import {afterEach,beforeAll,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,within,waitFor} from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
@@ -98,7 +99,7 @@ it('backfill uses one searchable list, no duplicate select',async()=>{
  expect(screen.queryByRole('combobox',{name:'Kunde oder Projekt'})).toBeNull();
  expect(screen.getByRole('searchbox')).toBeVisible();
  expect(screen.queryByText(/Liegt „bis“/)).toBeNull();
- fireEvent.change(screen.getByLabelText('Bis'),{target:{value:'07:00'}});
+ fillClock('Bis','07:00');
  expect(screen.getByText('Endet am 16.10.2026.')).toBeVisible();
 });
 it('discards a batch that finishes after the location changes, even if the case IDs stay equal',async()=>{

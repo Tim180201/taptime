@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { fillClock } from './clockFields';
 import { act,cleanup,fireEvent,render,screen,waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import axe from 'axe-core';
@@ -16,11 +17,11 @@ const page={activeRecord:null,records:[record],nextCursor:null,windowStartedAt:'
 beforeAll(()=>{HTMLDialogElement.prototype.showModal=function(){this.open=true;};HTMLDialogElement.prototype.close=function(){this.open=false;};});
 beforeEach(()=>{vi.spyOn(Date,'now').mockReturnValue(Date.parse(page.windowEndedAt));});
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
-function show(role:'employee'|'administrator'|'standortleitung',target=own,entry=record,scoped=true) {
+function show(role:'employee'|'administrator'|'standortleitung',target=own,entry=record,scoped=true,windowEndedAt=page.windowEndedAt) {
  const save=vi.fn(async()=>({status:'committed' as const,timeRecordId:other,idempotentRetry:false}));
  const state={role,membershipId:own,availableSections:scoped?['time_records','review_items']:[],timeEditBusy:false,workTargets:{status:'ready',value:[{targetType:'customer',targetId:own,displayName:'Werkstatt'}]}} as Pick<Extract<AdminWebState,{status:'ready'}>,'role'|'membershipId'|'timeEditBusy'|'workTargets'|'availableSections'>;
  const capability={querySearch:async(kind:string,request:{assignedOnly?:boolean})=>({status:'ready',value:{targets:request.assignedOnly?[]:kind==='backfill_targets'?[{targetType:'customer',targetId:other,displayName:'Zielperson C2'}]:[{targetType:'customer',targetId:own,displayName:'Werkstatt'}],nextCursor:null}}),saveTimeEdit:save,loadWorkTargets:vi.fn(async()=>{}),loadBackfillTargets:vi.fn(async()=>({status:"ready",targets:[{targetType:"customer",targetId:other,displayName:"Zielperson C2"}]}))} as unknown as AdminWebCapability;
- const view=render(<TimeEditingProvider state={state} administration={capability} targetMembershipId={target}><TimeCalendar value={{...page,activeRecord:entry.status==='started'?entry:null,records:entry.status==='stopped'?[entry]:[]}} month="2026-09" onMonthChange={()=>{}} onRefresh={()=>{}}/></TimeEditingProvider>);
+ const view=render(<TimeEditingProvider state={state} administration={capability} targetMembershipId={target}><TimeCalendar value={{...page,windowEndedAt,activeRecord:entry.status==='started'?entry:null,records:entry.status==='stopped'?[entry]:[]}} month={windowEndedAt.slice(0,7)} onMonthChange={()=>{}} onRefresh={()=>{}}/></TimeEditingProvider>);
  return {save,...view};
 }
 it('lets an employee save a backfill, keeps rejected inputs, and cancels',async()=>{
@@ -73,8 +74,8 @@ it.each(['comment','correct'] as const)('has no axe violations in the open %s fo
 });
 it('keeps Berlin DST gaps invalid and overnight dates explicit',async()=>{
  const {save}=show('administrator',other);fireEvent.click(screen.getByRole('button',{name:'Zeit hinzufügen'}));fireEvent.click(await screen.findByRole('button',{name:'Zielperson C2'}));
- fireEvent.change(screen.getByLabelText('Datum'),{target:{value:'2026-03-29'}});fireEvent.change(screen.getByLabelText('Von'),{target:{value:'02:30'}});fireEvent.click(screen.getByRole('button',{name:'Speichern'}));expect(screen.getAllByRole('alert').every(node=>node.textContent?.includes('Zeitumstellung'))).toBe(true);expect(save).not.toHaveBeenCalled();
- fireEvent.change(screen.getByLabelText('Datum'),{target:{value:'2026-09-20'}});fireEvent.change(screen.getByLabelText('Von'),{target:{value:'22:00'}});fireEvent.change(screen.getByLabelText('Bis'),{target:{value:'06:00'}});fireEvent.click(screen.getByRole('button',{name:'Speichern'}));
+ fireEvent.change(screen.getByLabelText('Datum'),{target:{value:'2026-03-29'}});fillClock('Von','02:30');fireEvent.click(screen.getByRole('button',{name:'Speichern'}));expect(screen.getByLabelText('Von, Stunden')).toHaveAccessibleDescription(/Zeitumstellung/);expect(save).not.toHaveBeenCalled();
+ fireEvent.change(screen.getByLabelText('Datum'),{target:{value:'2026-09-20'}});fillClock('Von','22:00');fillClock('Bis','06:00');fireEvent.click(screen.getByRole('button',{name:'Speichern'}));
  await waitFor(()=>expect(save).toHaveBeenCalledWith(expect.objectContaining({startedAt:'2026-09-20T20:00:00.000Z',stoppedAt:'2026-09-21T04:00:00.000Z'})));
 });
 it('posts a closed supplemental command, maps overlap and rejects extra request fields',async()=>{
@@ -90,9 +91,9 @@ it.each(['administrator','standortleitung'] as const)('T-069 %s stops another pe
  try {
   const {save}=show(role,other,{...record,status:'started',stoppedAt:null,details:{...record.details!,baseRowVersion:2}});
   fireEvent.click(screen.getByRole('button',{name:'Beenden'}));
-  expect(screen.queryByLabelText('Von')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Von, Stunden')).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Datum'),{target:{value:'2026-09-21'}});
-  fireEvent.change(screen.getByLabelText('Bis'),{target:{value:'14:00'}});
+  fillClock('Bis','14:00');
   fireEvent.change(screen.getByLabelText(/^Grund(?: \(Pflicht\)| \(freiwillig\))?$/),{target:{value:'Vergessen'}});
   save.mockResolvedValueOnce({status:'end_before_break'} as never);
   await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Zeit beenden'}));});
@@ -116,6 +117,8 @@ it('D-078 limits archive polling to three minutes and cancels it when the form u
   await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Zeit beenden'}));});
   await act(async()=>{await vi.advanceTimersByTimeAsync(180000);});
   expect(screen.getByRole('status')).toHaveTextContent('Noch nicht extern gesichert — bitte später prüfen');
+  expect(screen.getByLabelText('Bis, Stunden')).toBeDisabled();
+  expect(screen.getByLabelText('Bis, Minuten')).toBeDisabled();
   const count=save.mock.calls.length;await act(async()=>{await vi.advanceTimersByTimeAsync(60000);});expect(save).toHaveBeenCalledTimes(count);
   await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Erneut prüfen'}));});unmount();
   const after=save.mock.calls.length;await act(async()=>{await vi.advanceTimersByTimeAsync(10000);});expect(save).toHaveBeenCalledTimes(after);
@@ -172,16 +175,18 @@ it('D-092 sends both memberships to the dedicated endpoint and rejects extra tar
 it('T079 displays minutes and preserves exact unchanged correction instants',async()=>{
  const precise={...record,startedAt:'2026-09-21T08:00:37.123Z',stoppedAt:'2026-09-21T09:00:48.987Z'};
  const {save}=show('administrator',other,precise);fireEvent.click(screen.getByRole('button',{name:'Ändern'}));
- expect(screen.getByLabelText('Von')).toHaveValue('10:00');
- expect(screen.getByLabelText('Bis')).toHaveValue('11:00');
- expect(screen.getByLabelText('Von')).toHaveAttribute('step','60');
+ expect(screen.getByLabelText('Von, Stunden')).toHaveValue('10');
+ expect(screen.getByLabelText('Von, Minuten')).toHaveValue('00');
+ expect(screen.getByLabelText('Bis, Stunden')).toHaveValue('11');
+ expect(screen.getByLabelText('Bis, Minuten')).toHaveValue('00');
+ expect(screen.getByLabelText('Von, Stunden')).toHaveAttribute('aria-valuemax','23');
  fireEvent.change(screen.getByLabelText(/^Grund(?: \(Pflicht\)| \(freiwillig\))?$/),{target:{value:'Nur Grund'}});fireEvent.click(screen.getByRole('button',{name:'Speichern'}));
  await waitFor(()=>expect(save).toHaveBeenCalledWith(expect.objectContaining({startedAt:precise.startedAt,stoppedAt:precise.stoppedAt})));
 });
 it.each(['2026-10-25T02:30','2027-03-28T02:30'])('T079 rejects an edited DST minute %s and retains the input',async value=>{
  const {save}=show('administrator',other);fireEvent.click(screen.getByRole('button',{name:'Ändern'}));
- fireEvent.change(screen.getByLabelText('Datum'),{target:{value:value.slice(0,10)}});fireEvent.change(screen.getByLabelText('Von'),{target:{value:value.slice(11)}});fireEvent.change(screen.getByLabelText(/^Grund(?: \(Pflicht\)| \(freiwillig\))?$/),{target:{value:'Prüfung'}});
- fireEvent.click(screen.getByRole('button',{name:'Speichern'}));expect(save).not.toHaveBeenCalled();expect(screen.getAllByRole('alert').every(node=>node.textContent?.includes('Zeitumstellung'))).toBe(true);expect(screen.getByLabelText('Von')).toHaveValue(value.slice(11));
+ fireEvent.change(screen.getByLabelText('Datum'),{target:{value:value.slice(0,10)}});fillClock('Von',value.slice(11));fireEvent.change(screen.getByLabelText(/^Grund(?: \(Pflicht\)| \(freiwillig\))?$/),{target:{value:'Prüfung'}});
+ fireEvent.click(screen.getByRole('button',{name:'Speichern'}));expect(save).not.toHaveBeenCalled();expect(screen.getByLabelText('Von, Stunden')).toHaveAccessibleDescription(/Zeitumstellung/);expect(screen.getByLabelText('Von, Stunden')).toHaveValue(value.slice(11,13));expect(screen.getByLabelText('Von, Minuten')).toHaveValue(value.slice(14));
 });
 
 it.each(['employee','administrator','standortleitung'] as const)('T-088 %s validates a selected other reason, preserves errors and closes after success',async role=>{
@@ -228,12 +233,12 @@ it.each(['backfill','correct','stop','comment'] as const)('T101 %s shows missing
  for(const field of fields)fireEvent.change(field,{target:{value:''}});fireEvent.click(button);expect(save).not.toHaveBeenCalled();expect(kind==='backfill'?form.querySelector('[data-required-choice]'):fields[0]).toHaveFocus();
  if(kind==='backfill'){expect(form.querySelector('[data-required-choice]')).toHaveAttribute('aria-invalid','true');fireEvent.click(screen.getByRole('button',{name:'Werkstatt'}));expect(form.querySelector('[data-required-choice]')).not.toHaveAttribute('aria-invalid');}
  for(const field of fields){expect(field).toHaveAttribute('aria-invalid','true');expect(document.getElementById(field.getAttribute('aria-describedby')!.split(' ').at(-1)!)).toHaveAttribute('role','alert');}
- for(const field of fields){const value=field instanceof HTMLSelectElement?`customer:${own}`:field.type==='date'?'2026-09-20':field.type==='time'?'10:00':field.type==='datetime-local'?'2026-09-20T10:00':'Berichtigt';fireEvent.change(field,{target:{value}});}
+ for(const field of fields){const value=field instanceof HTMLSelectElement?`customer:${own}`:field.type==='date'?'2026-09-20':field.getAttribute('role')==='spinbutton'?'10':'Berichtigt';fireEvent.change(field,{target:{value}});}
  for(const field of fields)expect(field).not.toHaveAttribute('aria-invalid');
 });
 
 it('T101 review: valid date is preserved when Von is missing',async()=>{
- const {save}=show('employee');fireEvent.click(screen.getByRole('button',{name:'Zeit hinzufügen'}));fireEvent.click(await screen.findByRole('button',{name:'Werkstatt'}));const date=screen.getByLabelText('Datum'),clock=screen.getByLabelText('Von');fireEvent.change(clock,{target:{value:''}});fireEvent.click(screen.getByRole('button',{name:'Speichern'}));expect(save).not.toHaveBeenCalled();expect(date).not.toHaveAttribute('aria-invalid');expect(clock).toHaveAttribute('aria-invalid','true');expect(clock).toHaveFocus();
+ const {save}=show('employee');fireEvent.click(screen.getByRole('button',{name:'Zeit hinzufügen'}));fireEvent.click(await screen.findByRole('button',{name:'Werkstatt'}));const date=screen.getByLabelText('Datum'),clock=screen.getByLabelText('Von, Stunden');fireEvent.change(clock,{target:{value:''}});fireEvent.click(screen.getByRole('button',{name:'Speichern'}));expect(save).not.toHaveBeenCalled();expect(date).not.toHaveAttribute('aria-invalid');expect(clock).toHaveAttribute('aria-invalid','true');expect(clock).toHaveFocus();
 });
 it.each([
  ['2025-10-25T10:00','Höchstens 24 Stunden.'],
@@ -242,12 +247,12 @@ it.each([
  const {save}=show('administrator',other);
  fireEvent.click(screen.getByRole('button',{name:'Ändern'}));
  fireEvent.change(screen.getByLabelText('Datum'),{target:{value:end.slice(0,10)}});
- fireEvent.change(screen.getByLabelText('Bis'),{target:{value:end.slice(11)}});
+ fillClock('Bis',end.slice(11));
  fireEvent.change(screen.getByLabelText(/^Grund(?: \(Pflicht\)| \(freiwillig\))?$/),{target:{value:'Beleg geprüft'}});
  fireEvent.click(screen.getByRole('button',{name:'Speichern'}));
  expect(save).not.toHaveBeenCalled();
  expect(screen.getByText(message)).toBeInTheDocument();
- expect(screen.getByLabelText('Bis')).toHaveAttribute('aria-invalid','true');
+ expect(screen.getByLabelText('Bis, Stunden')).toHaveAttribute('aria-invalid','true');
 });
 it('T106: a control-only required reason is explained at the field',()=>{
  const {save}=show('standortleitung',other);fireEvent.click(screen.getByRole('button',{name:'Ändern'}));
@@ -274,8 +279,8 @@ it.each(['administrator','standortleitung'] as const)('T113 %s sends null for ow
  const {save}=show(role);fireEvent.click(screen.getByRole('button',{name:'Ändern'}));
  expect(screen.queryByLabelText(/Grund der Änderung/)).toBeNull();
  expect(screen.getByLabelText('Datum')).toHaveAttribute('type','date');
- expect(screen.getByLabelText('Von')).toHaveAttribute('type','time');
- fireEvent.change(screen.getByLabelText('Bis'),{target:{value:'11:30'}});
+ expect(screen.getByLabelText('Von, Stunden')).toHaveAttribute('inputmode','numeric');
+ fillClock('Bis','11:30');
  fireEvent.click(screen.getByRole('button',{name:'Speichern'}));
  await waitFor(()=>expect(save).toHaveBeenCalledWith(expect.objectContaining({kind:'correct',reason:null})));
  fireEvent.click(screen.getByRole('button',{name:'Zeit hinzufügen'}));
@@ -288,7 +293,7 @@ it.each(['administrator','standortleitung'] as const)('T113 %s sends null for ow
 });
 it('T113 Enter follows time fields and leaves textareas alone',async()=>{
  show('employee');fireEvent.click(screen.getByRole('button',{name:'Zeit hinzufügen'}));await screen.findByRole('button',{name:'Werkstatt'});
- for(const [from,to] of [["Suchen",'Datum'],['Datum','Von'],['Von','Bis'],['Bis','Kommentar (optional)']]){
+ for(const [from,to] of [["Suchen",'Datum'],['Datum','Von, Stunden'],['Von, Stunden','Von, Minuten'],['Von, Minuten','Bis, Stunden'],['Bis, Stunden','Bis, Minuten'],['Bis, Minuten','Kommentar (optional)']]){
   const field=screen.getByLabelText(from!);field.focus();fireEvent.keyDown(field,{key:'Enter'});expect(screen.getByLabelText(to!)).toHaveFocus();
  }
  const comment=screen.getByLabelText('Kommentar (optional)');fireEvent.keyDown(comment,{key:'Enter'});expect(comment).toHaveFocus();
@@ -339,7 +344,7 @@ it('T147a lets an employee edit the current target and times without a reason',a
  const {save}=show('employee');
  fireEvent.click(screen.getByRole('button',{name:'Ändern'}));
  fireEvent.click(await screen.findByRole('button',{name:'Werkstatt'}));
- fireEvent.change(screen.getByLabelText('Bis'),{target:{value:'13:00'}});
+ fillClock('Bis','13:00');
  expect(screen.queryByLabelText(/Grund/)).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'Speichern'}));
  await waitFor(()=>expect(save).toHaveBeenCalledWith(expect.objectContaining({kind:'correct',reason:null,target:expect.objectContaining({targetId:own}),stoppedAt:'2026-09-21T11:00:00.000Z'})));
@@ -389,4 +394,40 @@ it('T147a requires an existing void reason for the administrator’s own older t
  fireEvent.change(screen.getByRole('combobox',{name:'Grund (Pflicht)'}),{target:{value:'duplicate'}});
  fireEvent.click(screen.getByRole('button',{name:'Löschen'}));
  await waitFor(()=>expect(save).toHaveBeenCalledWith(expect.objectContaining({kind:'void',reasonCode:'duplicate',reasonText:null})));
+});
+
+it.each([
+  ['2026-03-29','2026-03-29T00:30:00.000Z','2026-03-29T01:30:00.000Z'],
+  ['2025-10-26','2025-10-25T23:30:00.000Z','2025-10-26T02:30:00.000Z'],
+])('saves the Berlin instants of a backfill across the clock change on %s', async (date, startedAt, stoppedAt) => {
+  const { save } = show('administrator', other);
+  fireEvent.click(screen.getByRole('button', { name: 'Zeit hinzufügen' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Zielperson C2' }));
+  fireEvent.change(screen.getByLabelText('Datum'), { target: { value: date } });
+  fillClock('Von', '01:30');
+  fillClock('Bis', '03:30');
+  fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ kind: 'backfill', startedAt, stoppedAt })));
+});
+
+it('preserves both instants of the repeated autumn minute after turning the wheel back', async () => {
+  const startedAt = '2025-10-26T00:30:37.123Z', stoppedAt = '2025-10-26T01:30:48.987Z';
+  const { save, container } = show('administrator', other, { ...record, startedAt, stoppedAt }, true, '2025-10-26T12:00:00Z');
+  fireEvent.click(screen.getByRole('button', { name: 'Ändern' }));
+  const minutes = container.querySelector('.clock-wheel.minute')!;
+  fireEvent.wheel(minutes, { deltaY: 100 });
+  expect(screen.getByLabelText('Von, Minuten')).toHaveValue('31');
+  fireEvent.wheel(minutes, { deltaY: -100 });
+  fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ kind: 'correct', startedAt, stoppedAt })));
+});
+
+it('marks a nonexistent stop minute at the end field without sending', () => {
+  const { save } = show('administrator', other, { ...record, status: 'started', stoppedAt: null });
+  fireEvent.click(screen.getByRole('button', { name: 'Beenden' }));
+  fireEvent.change(screen.getByLabelText('Datum'), { target: { value: '2026-03-29' } });
+  fillClock('Bis', '02:30');
+  fireEvent.click(screen.getByRole('button', { name: 'Zeit beenden' }));
+  expect(save).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('Bis, Stunden')).toHaveAccessibleDescription(/Zeitumstellung/);
 });

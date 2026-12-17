@@ -1234,6 +1234,17 @@ Mit dem App-Build zu T-158 zusätzlich auf beiden Geräten prüfen:
 4. Unter „Übertragung“ bei mehr als 50 offenen Wiederaufnahme-Fällen prüfen, für wie viele offene Fälle der Server keine Details liefert. Bei einem Fall erscheint der Hinweis in der Einzahl, bei mehreren mit ihrer Anzahl in der Mehrzahl.
 5. Im App-Kopf ein quadratisches und ein breites Markenlogo prüfen. Das quadratische steht linksbündig, das breite passt vollständig in den Kopf.
 
+## Geräteprüfung der Zeiteingabe (T-174, gemeinsamer Test-Build und Portal)
+
+Der Product Owner prüft mit Testdaten auf iPhone und Android sowie im Portal.
+
+1. In der App eine Zeit nachtragen, eine bestehende Zeit ändern und eine laufende Zeit beenden.
+   Alle drei Vorgänge einmal nur mit der Zifferntastatur und einmal nur mit den Rädchen ausführen.
+2. Im Portal dieselben Vorgänge jeweils mit der Tastatur, den Pfeiltasten und dem Mausrad prüfen.
+   Zusätzlich unter „Zeiten prüfen“ einen Prüffall mit Zeiteingabe bearbeiten.
+3. Nach jedem Speichern den Eintrag erneut öffnen. Beginn und Ende müssen mit den eingegebenen
+   Zeiten übereinstimmen, auch wenn das Ende am nächsten Tag liegt.
+
 ## Geräteprüfung zur Erfassung (T-172, gemeinsamer Test-Build nach T-073d)
 
 Der PO prüft auf Android und iPhone je einmal online und im Flugmodus. Zeit starten, Pause starten und beenden,

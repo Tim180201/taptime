@@ -276,7 +276,7 @@ layoutTest('admin-web', 'mobile navigation, sheet focus, Escape, and responsive 
   } finally {await page.close();}
 });
 
-for(const width of [360,390,1440]) layoutTest('admin-web', `T113 time form visibility and keyboard ${width}`,async()=>{
+for(const width of [320,360,390,1440]) layoutTest('admin-web', `T113 time form visibility and keyboard ${width}`,async()=>{
  const page=await browser.newPage({viewport:{width,height:900}});
  page.setDefaultTimeout(5000);
  try{
@@ -289,14 +289,44 @@ for(const width of [360,390,1440]) layoutTest('admin-web', `T113 time form visib
   const top=await heading.boundingBox();assert.ok(top && top.y>=0 && top.y+top.height<=900,JSON.stringify(top));
   if(width===1440){
    const save=await form.getByRole('button',{name:'Speichern',exact:true}).boundingBox();assert.ok(save && save.y+save.height<=900,JSON.stringify(save));
-   const boxes=await Promise.all(['Datum','Von','Bis'].map(label=>form.getByLabel(label,{exact:true}).boundingBox()));
+   const boxes=await Promise.all(['Datum','Von, Stunden','Bis, Stunden'].map(label=>form.getByLabel(label,{exact:true}).boundingBox()));
    assert.ok(boxes.every(box=>box && Math.abs(box.y-boxes[0].y)<1));
   }
   assert.equal(await form.locator('input[type="datetime-local"]').count(),0);
-  for(const [from,to] of [['Suchen','Datum'],['Datum','Von'],['Von','Bis'],['Bis','Grund (freiwillig)']]){
+  for(const [from,to] of [['Suchen','Datum'],['Datum','Von, Stunden'],['Von, Stunden','Von, Minuten'],['Von, Minuten','Bis, Stunden'],['Bis, Stunden','Bis, Minuten'],['Bis, Minuten','Grund (freiwillig)']]){
    await form.getByLabel(from,{exact:true}).press('Enter');
    assert.equal(await form.getByLabel(to,{exact:true}).evaluate(el=>el===document.activeElement),true,`${from} → ${to}`);
   }
+  const hours=form.getByRole('spinbutton',{name:'Von, Stunden'});
+  const minutes=form.getByRole('spinbutton',{name:'Von, Minuten'});
+  await hours.click();
+  await page.keyboard.type('0730');
+  assert.equal(await hours.inputValue(),'07');
+  assert.equal(await minutes.inputValue(),'30');
+  assert.equal(await minutes.evaluate(el=>el===document.activeElement),true);
+  await minutes.press('ArrowDown');
+  assert.equal(await minutes.inputValue(),'29');
+  const wheel=form.locator('.clock-wheel.minute').first();
+  await wheel.hover();
+  await page.mouse.wheel(0,100);
+  await page.waitForFunction(()=>document.querySelector('.clock-input .minute').value==='30');
+  assert.equal(await wheel.locator('span').nth(1).textContent(),'30');
+  const bounds=await wheel.boundingBox();
+  assert.ok(bounds);
+  await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/6);
+  await page.mouse.up();
+  assert.equal(await minutes.inputValue(),'31');
+  await wheel.locator('span').first().click();
+  assert.equal(await minutes.inputValue(),'30');
+  await hours.focus();
+  for(const field of [minutes,form.getByLabel('Bis, Stunden'),form.getByLabel('Bis, Minuten'),form.getByLabel('Grund (freiwillig)')]){
+   await page.keyboard.press('Tab');
+   assert.equal(await field.evaluate(el=>el===document.activeElement),true);
+  }
+  const {geometry,axe}=await measure(page);
+  assert.deepEqual(geometry,[]);assert.deepEqual(axe,[]);
   await form.getByLabel('Grund (freiwillig)',{exact:false}).fill('Erste Zeile');
   await form.getByLabel('Grund (freiwillig)',{exact:false}).press('End');
   await form.getByLabel('Grund (freiwillig)',{exact:false}).press('Enter');

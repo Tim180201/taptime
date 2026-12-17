@@ -1,3 +1,4 @@
+import { fillClock } from './clockFields';
 import {customerSearch,stateSearch} from './searchFixtures';
 // @vitest-environment jsdom
 
@@ -956,12 +957,8 @@ describe('professional Admin Web shell', () => {
     await userEvent.click(screen.getByRole('button',{name:'Ende nachtragen'}));
     // The outcome button already selected this decision (T-122b).
     fireEvent.change(screen.getByLabelText('Datum'), {target: {value: '2026-07-20'}});
-    fireEvent.change(screen.getByLabelText('Von'), {
-      target: { value: '07:01' },
-    });
-    fireEvent.change(screen.getByLabelText('Bis'), {
-      target: { value: '08:04' },
-    });
+    fillClock('Von','07:01');
+    fillClock('Bis','08:04');
     fireEvent.change(screen.getByLabelText('Begründung'), {
       target: { value: reason },
     });
@@ -1391,13 +1388,13 @@ it.each([['2025-10-25T10:00','Höchstens 24 Stunden.'],['2099-07-20T10:00','Das 
  const capability=new FakeCapability(readyState);await render(<App administration={capability}/>);
  await userEvent.click(screen.getByRole('button',{name:'Ende nachtragen'}));
  fireEvent.change(screen.getByLabelText('Datum'),{target:{value:end.slice(0,10)}});
- fireEvent.change(screen.getByLabelText('Von'),{target:{value:'10:00'}});
- fireEvent.change(screen.getByLabelText('Bis'),{target:{value:end.slice(11)}});
+ fillClock('Von','10:00');
+ fillClock('Bis',end.slice(11));
  fireEvent.change(screen.getByLabelText('Begründung'),{target:{value:'Beleg geprüft'}});
  await userEvent.click(screen.getByRole('button',{name:'Änderung prüfen'}));
  expect(capability.prepareAdjudication).not.toHaveBeenCalled();
  expect(screen.getByText(message)).toBeInTheDocument();
- expect(screen.getByLabelText('Bis')).toHaveAttribute('aria-invalid','true');
+ expect(screen.getByLabelText('Bis, Stunden')).toHaveAttribute('aria-invalid','true');
 });
 
 it('T107 permits location activation with unbound general work and offers no binding field for it', async () => {

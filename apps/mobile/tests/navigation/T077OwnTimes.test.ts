@@ -191,12 +191,13 @@ describe('T-077 own times through the product navigation', () => {
     await act(async()=>root.render(createElement(AppNavigator,h.props)));
     await press('Meine Zeiten');
     const edits=buttons().filter(b=>b.textContent==='Ändern');
-    await act(async()=>edits[0]!.click());await fill('Bis (HH:MM)','18:30');
+    await act(async()=>edits[0]!.click());await fill('Ende, Stunden','18');await fill('Ende, Minuten','30');
     await act(async()=>edits[1]!.click());
-    expect(container.querySelectorAll('input[aria-label="Bis (HH:MM)"]')).toHaveLength(2);
+    expect(container.querySelectorAll('input[aria-label="Ende, Stunden"]')).toHaveLength(2);
     await act(async()=>{expect(nativeBack.handler?.()).toBe(true);});
-    const fields=container.querySelectorAll<HTMLInputElement>('input[aria-label="Bis (HH:MM)"]');
-    expect(fields).toHaveLength(1);expect(fields[0]!.value).toBe('18:30');
+    const fields=container.querySelectorAll<HTMLInputElement>('input[aria-label="Ende, Stunden"]');
+    expect(fields).toHaveLength(1);expect(fields[0]!.value).toBe('18');
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="Ende, Minuten"]')?.value).toBe('30');
   });
 
   it('T084 removes loaded foreign customer hours after same-membership role replacement', async () => {
