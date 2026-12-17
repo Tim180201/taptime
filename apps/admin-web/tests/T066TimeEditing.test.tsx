@@ -422,6 +422,18 @@ it('preserves both instants of the repeated autumn minute after turning the whee
   await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ kind: 'correct', startedAt, stoppedAt })));
 });
 
+it('T174 treats an hour without minutes as incomplete, not as a DST error', () => {
+  const { save } = show('administrator', other);
+  fireEvent.click(screen.getByRole('button', { name: 'Ändern' }));
+  fillClock('Von', '07:');
+  expect(screen.queryByText(/Zeitumstellung/)).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+  expect(screen.queryByText(/Zeitumstellung/)).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Von, Minuten')).toHaveAccessibleDescription('Bitte Von, Minuten eingeben.');
+  expect(save).not.toHaveBeenCalled();
+});
+
 it('marks a nonexistent stop minute at the end field without sending', () => {
   const { save } = show('administrator', other, { ...record, status: 'started', stoppedAt: null });
   fireEvent.click(screen.getByRole('button', { name: 'Beenden' }));

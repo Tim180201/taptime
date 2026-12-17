@@ -551,6 +551,19 @@ it('preserves both original instants when the repeated autumn minute is re-enter
   expect(save).toHaveBeenCalledWith('correct', expect.objectContaining({ startedAt, stoppedAt }));
 });
 
+it('T174 requests missing minutes on submit without showing a DST error', async () => {
+  await render('administrator');
+  await press('Ändern');
+  await fill('Beginn', '07:');
+  expect(container.textContent).not.toContain('Zeitumstellung');
+  expect(requiredGroup('Beginn').querySelector('[role="alert"]')).toBeNull();
+
+  await press('Speichern');
+  expect(requiredGroup('Beginn').querySelector('[role="alert"]')?.textContent).toBe('Bitte Beginn vollständig eingeben.');
+  expect(container.textContent).not.toContain('Zeitumstellung');
+  expect(save).not.toHaveBeenCalled();
+});
+
 it('marks a nonexistent stop minute at the end field without sending', async () => {
   await render('administrator', true, { ...record, status: 'started', stoppedAt: null });
   await press('Beenden');
