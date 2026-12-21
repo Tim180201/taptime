@@ -47,7 +47,7 @@ import type {
 } from '../scan/contracts';
 import { PRODUCT_SCAN_PROTECTION_CLASS } from '../scan/contracts';
 import type { LifecycleEventApiPort } from '../transport/contracts';
-import { AndroidMonotonicClock } from './AndroidMonotonicClock';
+import { AndroidMonotonicClock, type AndroidMonotonicSample } from './AndroidMonotonicClock';
 import {
   OfflineCaptureDatabase,
   type ActiveOfflineCaptureContext,
@@ -151,6 +151,9 @@ export type ManualOfflineAcknowledgement =
         | 'escalation_required';
     };
 
+export type SavePausedStop = () => Promise<ManualOfflineCaptureResult>;
+type StopTarget = Pick<SafeWorkTarget, 'targetType' | 'targetId'>;
+
 export interface ManualOfflineCapturePort {
   getOwnTimeDisplay?():OwnTimeDisplay;
   subscribeOwnTimeDisplay?(listener:()=>void):()=>void;
@@ -166,7 +169,8 @@ export interface ManualOfflineCapturePort {
     readonly targetType: 'customer' | 'project' | 'general_work';
     readonly targetId: string;
   }, workMode?: WorkMode, continuedFrom?: string): Promise<ManualOfflineCaptureResult>;
-  captureBreak?(stopAfterBreak?: boolean): Promise<ManualOfflineCaptureResult>;
+  captureBreak?(): Promise<ManualOfflineCaptureResult>;
+  preparePausedStop?(target: StopTarget): SavePausedStop;
   readManualAcknowledgement?(workEventId: string): ManualOfflineAcknowledgement | null;
   subscribeManualAcknowledgements?(listener: () => void): () => void;
   hasUnconfirmedCapture?(): Promise<boolean>;
@@ -311,7 +315,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     if(!initial||Date.parse(initial.confirmedAt)<Date.parse(context.issuedAt)||this.ownTimeDiverged){
       this.publishOwnTime({...EMPTY_OWN_TIME_DISPLAY,owner,notice:this.ownTimeDisplay.notice});return;
     }
-    for(const {command,displayName} of rows){
+    for(const {command,displayName,afterBreak} of rows){
       if(command.organizationId!==context.organizationId||command.expectedMembershipId!==context.membershipId)throw Error('Foreign display evidence');
       const event=command.workEvent;
       // Legacy evidence cannot be interpreted with a guessed subject or identity.
@@ -320,7 +324,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       const trigger=event.trigger;
       const resolved={...event,id:WorkEventId(event.id),organizationId:OrganizationId(context.organizationId),triggeredBy:UserId(context.userId),
         occurredAt:createTimestamp(event.occurredAt),...(trigger.type==='nfc'?{assignmentId:trigger.assignmentId,nfcTagId:trigger.nfcTagId}:{})} as WorkEvent;
-      this.ownTimeEvidence.set(event.id,{sequence:command.deviceSequence,event:resolved,displayName});
+      this.ownTimeEvidence.set(event.id,{sequence:command.deviceSequence,event:resolved,displayName,afterBreak});
     }
     const projected=projectOwnTime(initial,context,[...this.ownTimeEvidence.values()],snapshot ? snapshot.session.workModeEnabled === true : context.workModeEnabled);
     if(this.ownTimeExpiry)clearTimeout(this.ownTimeExpiry);
@@ -358,6 +362,8 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
   private protectedLegacy = false;
   private ownerSession: ProductScanSessionSnapshot | null = null;
   private readonly manualFlights = new Set<Promise<ManualOfflineCaptureResult>>();
+  // Only for routing live feedback. SQLite owns the continuation across restarts.
+  private readonly pausedStops = new Map<string,string>();
   private readonly manualAcknowledgements = new Map<string, ManualOfflineAcknowledgement>();
   private readonly manualAcknowledgementListeners = new Set<() => void>();
   private untransferred: NonNullable<ProductScanState['untransferred']> = [];
@@ -533,7 +539,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     const transition = this.sessionTransitionFlight?.promise;
     this.sessionTransitionFlight = null;
     this.clearOwnTimeMemory();
-    this.manualAcknowledgements.clear();
+    this.pausedStops.clear(); this.manualAcknowledgements.clear();
     this.unsubscribeSession?.();
     this.unsubscribeSession = null;
     this.unsubscribeScheduler?.();
@@ -595,16 +601,22 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     this.listeningForCards = true;
     try {
       await this.nfcLifecycle.listen(async capture => {
+        // A system intent can still own the local write. Recheck the reader's
+        // session after it drains, without waiting for any network response.
+        while (this.operationFlight) await this.operationFlight.catch(() => undefined);
         if (!visible() || !this.isNativeNfcSessionCurrent(binding) || !this.captureMode || this.logoutOwner) return;
-        await this.startScan(false, capture);
+        await this.startScan(false, capture, true);
       });
     } finally { this.listeningForCards = false; }
   }
 
   stopListening() { return this.nfcLifecycle.cancelCapture(); }
 
-  private startScan(nativeIngress: boolean, link?: LinkCapture | NfcScanCaptureResult | 'second_tap'): Promise<void> {
-    if (this.operationFlight !== null || !canStartScan(this.state)) {
+  private startScan(nativeIngress: boolean, link?: LinkCapture | NfcScanCaptureResult | 'second_tap', readerDelivery = false): Promise<void> {
+    // The active Android reader already has the next card. Synchronization
+    // of earlier events does not own the reader or prevent another append.
+    const queued = readerDelivery && this.state.status === 'synchronizing';
+    if (this.operationFlight !== null || (!queued && !canStartScan(this.state))) {
       return this.operationFlight ?? Promise.resolve();
     }
     this.nativeNfcRetryRequired = false;
@@ -1132,7 +1144,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
           this.unsubscribeScheduler?.();
           this.scheduler?.stop();
           this.database = switched.database; this.secrets = switched.secrets;
-          this.manualAcknowledgements.clear(); this.visibleWorkEventId = null; this.visibleTerminalOutcome = null;
+          this.pausedStops.clear(); this.manualAcknowledgements.clear(); this.visibleWorkEventId = null; this.visibleTerminalOutcome = null;
           this.transmissionPaused=false;
           this.scheduler = this.schedulerFactory(switched.database, { rejectOfflineCapture: () => this.rejectOfflineCapture() });
           this.scheduler.stop();
@@ -1573,12 +1585,23 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     return { status: 'saved', workEventId };
   }
 
-  captureBreak(stopAfterBreak = false): Promise<ManualOfflineCaptureResult> {
+  captureBreak(): Promise<ManualOfflineCaptureResult> {
     this.ownTimeRevision++;
-    return this.trackManual(() => this.performBreak(stopAfterBreak));
+    return this.trackManual(() => this.performBreak());
   }
 
-  private async performBreak(stopAfterBreak: boolean): Promise<ManualOfflineCaptureResult> {
+  preparePausedStop(target: StopTarget): SavePausedStop {
+    // Sample on press, before asynchronous lock-screen and predecessor checks.
+    const generation = this.generation;
+    const sample = this.monotonicClock.sample().catch(() => null);
+    return () => {
+      if (!this.isCurrent(generation)) return Promise.resolve({status:'unavailable'});
+      this.ownTimeRevision++;
+      return this.trackManual(() => this.performBreak({target,sample}));
+    };
+  }
+
+  private async performBreak(stop?: {target: StopTarget; sample: Promise<AndroidMonotonicSample | null>}): Promise<ManualOfflineCaptureResult> {
     const generation = this.generation;
     const database = this.database;
     const secrets = this.secrets;
@@ -1591,10 +1614,8 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     const item = await database.lookupActiveManualBreak();
     if (!this.isCaptureCurrent(generation, mode, restorationSnapshot)
       || item?.itemType !== 'manual_break') return { status: 'unavailable' };
-    let sample;
-    try { sample = await this.monotonicClock.sample(); }
-    catch { return { status: 'unavailable' }; }
-    if (sample.wallClockMilliseconds === undefined
+    const sample = await (stop?.sample ?? this.monotonicClock.sample().catch(() => null));
+    if (sample?.wallClockMilliseconds === undefined
       || !Number.isSafeInteger(sample.wallClockMilliseconds)) return { status: 'unavailable' };
     const context = await database.readActiveCaptureContext();
     if (!this.isCaptureCurrent(generation, mode, restorationSnapshot)
@@ -1605,7 +1626,12 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     }
     let workEventId: string;
     let receiptId: string;
-    try { workEventId = this.createUuid(); receiptId = this.createUuid(); }
+    let continuation;
+    try {
+      workEventId = this.createUuid();
+      receiptId = this.createUuid();
+      if (stop) continuation = {target:stop.target,id:this.createUuid(),receiptId:this.createUuid()};
+    }
     catch { return { status: 'unavailable' }; }
     if (!isCanonicalOfflineUuid(workEventId) || !isCanonicalOfflineUuid(receiptId)
       || workEventId === receiptId) return { status: 'unavailable' };
@@ -1622,21 +1648,23 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
         occurredAt: new Date(sample.wallClockMilliseconds).toISOString(),
         trigger: Object.freeze({ type: 'manual' as const }) }),
       receipt: Object.freeze({ id: receiptId, attemptNumber: 1 as const }),
-    }));
+    }), continuation);
     if (appended.status === 'full') return { status: 'full' };
     if (appended.status !== 'ready') return { status: 'protected' };
-    if (!this.isCaptureCurrent(generation, mode, restorationSnapshot)) return {status:'saved',workEventId};
-    this.visibleWorkEventId = workEventId;
-    this.setManualAcknowledgement(workEventId, { status: 'pending' });
-    this.presenter.appended(workEventId, '', stopAfterBreak);
+    const visibleId = continuation?.id ?? workEventId;
+    if (!this.isCaptureCurrent(generation, mode, restorationSnapshot)) return {status:'saved',workEventId:visibleId};
+    if (continuation) this.pausedStops.set(workEventId,visibleId);
+    this.visibleWorkEventId = visibleId;
+    this.setManualAcknowledgement(visibleId, { status: 'pending' });
+    this.presenter.appended(visibleId, '');
     const count = await database.queueCount().catch(() => null);
     await this.refreshOwnTimeDisplay();
     if (this.isCaptureCurrent(generation, mode, restorationSnapshot)) {
       if (count !== null) this.presenter.queue(count);
-      this.presenter.projected(workEventId, this.ownTimeDisplay, mode === 'offline');
+      this.presenter.projected(visibleId, this.ownTimeDisplay, mode === 'offline');
     }
     void this.scheduler?.trigger('event_append');
-    return { status: 'saved', workEventId };
+    return { status: 'saved', workEventId:visibleId };
   }
 
   async readOfflineManualTargets(): Promise<
@@ -1786,8 +1814,19 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
 
   private onSchedulerState(): void {
     if (!this.canSynchronize()) return;
-    const schedulerState = this.scheduler?.getState();
+    let schedulerState = this.scheduler?.getState();
     if (schedulerState === undefined) return;
+    if ('workEventId' in schedulerState && schedulerState.workEventId) {
+      const stopId = this.pausedStops.get(schedulerState.workEventId);
+      if (stopId) {
+        this.pausedStops.delete(schedulerState.workEventId);
+        // Only a confirmed break end keeps the stop pending. Any other decision
+        // is the final feedback for this press.
+        if (schedulerState.status !== 'server_decision' || schedulerState.decision.status !== 'break_stopped') {
+          schedulerState = {...schedulerState,workEventId:stopId};
+        }
+      }
+    }
     this.presenter.queue(schedulerState.queueCount);
     if (schedulerState.status === 'server_decision' || schedulerState.status === 'review_pending') {
       void this.observeArchives();
@@ -1826,14 +1865,6 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     this.transmissionPaused = schedulerState.status === 'transmission_paused';
     this.transmissionRetryAvailable = schedulerState.status === 'transmission_paused';
     if (schedulerState.status === 'update_required') this.updateRequired=true;
-    if (this.operationFlight !== null && this.state.status === 'scanning') {
-      if(wasPaused || schedulerState.status==='transmission_paused' || schedulerState.status==='update_required')this.setState(this.state);
-      if(schedulerState.status==='quarantined') {
-        this.setManualAcknowledgement(schedulerState.workEventId,{status:'not_transferred'});
-        void this.refreshTransferIssues();
-      }
-      return;
-    }
     if (schedulerState.status === 'review_pending' && schedulerState.workEventId !== undefined) {
       this.setManualAcknowledgement(schedulerState.workEventId, { status: 'review_pending' });
     }
@@ -1844,6 +1875,14 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
           ManualOfflineAcknowledgement, { status: 'server_decision' }
         >['outcome'],
       });
+    }
+    if (this.operationFlight !== null && this.state.status === 'scanning') {
+      if(wasPaused || schedulerState.status==='transmission_paused' || schedulerState.status==='update_required')this.setState(this.state);
+      if(schedulerState.status==='quarantined') {
+        this.setManualAcknowledgement(schedulerState.workEventId,{status:'not_transferred'});
+        void this.refreshTransferIssues();
+      }
+      return;
     }
     if ((schedulerState.status === 'server_decision' || schedulerState.status === 'review_pending')
       && this.visibleWorkEventId !== null && schedulerState.workEventId !== undefined
@@ -1931,7 +1970,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     this.nativeNfcIngressWindow = null;
     this.nativeNfcScanSession = null;
     if (removeLookupKey) {
-      this.manualAcknowledgements.clear();
+      this.pausedStops.clear(); this.manualAcknowledgements.clear();
       this.visibleTerminalOutcome = null;
     } else {
       this.updatePendingManualAcknowledgements({ status: 'rejected' });

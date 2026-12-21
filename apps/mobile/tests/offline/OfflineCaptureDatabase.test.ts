@@ -1,4 +1,7 @@
-import { OFFLINE_LOCAL_SCHEMA_VERSION_V11 } from '../../src/offline/OfflineCaptureDatabase';
+import type { LifecycleEventSubmission } from '../../src/transport/contracts';
+import {NodeSqliteOfflineConnection} from '../support/NodeSqliteOfflineConnection';
+import {OFFLINE_QUEUE_MAXIMUM_EVENTS, OFFLINE_QUEUE_MAXIMUM_TOTAL_BYTES} from '@taptime/offline-sync-contract';
+import { OFFLINE_LOCAL_SCHEMA_VERSION_V12 } from '../../src/offline/OfflineCaptureDatabase';
 import type {
   OfflineCaptureLeasePage,
   OfflineCaptureLeasePageV2,
@@ -6,7 +9,8 @@ import type {
   OfflineLifecycleEventCommand,
   OfflineLifecycleEventCommandV2,
 } from '@taptime/offline-sync-contract';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as limits from '@taptime/offline-sync-contract';
 import {
   OfflineCaptureDatabase,
 } from '../../src/offline/OfflineCaptureDatabase';
@@ -50,7 +54,7 @@ describe('OfflineCaptureDatabase state machine', () => {
       await expect(store.initialize()).resolves.toEqual({ status: 'ready' });
       expect(native.execLog[0]).toMatch(/^PRAGMA key = "x'[0-9a-f]{64}'"$/);
       expect(native.execLog.some((sql) => sql.includes('CREATE TABLE offline_owner'))).toBe(true);
-      expect(native.userVersion).toBe(OFFLINE_LOCAL_SCHEMA_VERSION_V11);
+      expect(native.userVersion).toBe(OFFLINE_LOCAL_SCHEMA_VERSION_V12);
       expect(native.exclusiveTransactions).toBeGreaterThanOrEqual(2);
     });
 
@@ -90,7 +94,7 @@ describe('OfflineCaptureDatabase state machine', () => {
       expect(native.execLog.some((sql) => (
         sql.includes('ADD COLUMN review_pending_sequence')
       ))).toBe(true);
-      expect(native.userVersion).toBe(OFFLINE_LOCAL_SCHEMA_VERSION_V11);
+      expect(native.userVersion).toBe(OFFLINE_LOCAL_SCHEMA_VERSION_V12);
       await expect(store.readReviewPendingSequence()).resolves.toBeNull();
       expect(native.owner).toMatchObject(memoryOwner());
     });
@@ -326,6 +330,223 @@ describe('OfflineCaptureDatabase state machine', () => {
       deviceSequence: 1, workEventId: ids.event1, receiptId: ids.receipt1,
     }, 'synchronized');
     expect((await store.claimHead(20_001))?.command.workEvent.id).toBe(ids.event2);
+  });
+});
+
+describe('T179 conditional stop in SQLite', () => {
+  const target = {targetType:'project' as const,targetId:ids.customer};
+  const stop = {target,id:ids.event2,receiptId:ids.receipt2};
+  const identity = {deviceSequence:1,workEventId:ids.event1,receiptId:ids.receipt1};
+  const accepted = {status:'break_stopped' as const,timeEntryId:ids.event1,breakIntervalId:ids.item};
+  async function setup() {
+    const sql = new NodeSqliteOfflineConnection();
+    const store = new OfflineCaptureDatabase(async()=>sql,installationBinding);
+    expect(await store.initialize()).toEqual({status:'ready'});
+    await store.bindOwner(owner());
+    const items = [{itemId:ids.organization,itemType:'nfc_assignment' as const,subjectType:'break' as const,displayName:'Pause' as const,
+        assignmentId:ids.assignment,nfcTagId:ids.tag,assignmentRowVersion:1,lookup:'a'.repeat(64)},
+      ...leasePageV3().items,
+      {itemId:ids.tag,itemType:'manual_target' as const,
+      subjectType:'work' as const,...target,displayName:'Projekt',targetRowVersion:1}];
+    const page = {...leasePageV3(),items,itemCount:items.length,serializedBytes:JSON.stringify(items).length,
+      manifestDigest:mobileManifestDigestV3(items)};
+    expect(await store.activateLease({page,activationBootMarker:'boot-1',activationMonotonicMilliseconds:10_000})).toEqual({status:'ready'});
+    const draft = breakEventDraft(page,ids.event1,ids.receipt1,1_000);
+    return {sql,store,draft};
+  }
+
+  it('reserves space for both actions and counts drafts against the limit', async () => {
+    const {sql,store,draft} = await setup();
+    try {
+      await sql.execAsync(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<${OFFLINE_QUEUE_MAXIMUM_EVENTS-2})
+        INSERT INTO offline_protected_quarantine SELECT printf('10000000-0000-4000-8000-%012d',i),
+        'legacy_membership_unknown','{}','2026-07-18T10:00:00Z' FROM n`);
+      expect(await store.appendEvent(draft,stop)).toMatchObject({status:'ready'});
+      const more = breakEventDraft(leasePageV3(),ids.identityBinding,ids.assignment,2_000);
+      expect(await store.appendEvent(more)).toEqual({status:'full'});
+      await store.acknowledgeHead(identity,'review_pending',accepted);
+      expect(await store.queueCount()).toBe(OFFLINE_QUEUE_MAXIMUM_EVENTS-2);
+      await sql.runAsync("INSERT INTO offline_protected_quarantine VALUES (?,'legacy_membership_unknown','{}',?)",
+        [ids.installation,draft.workEvent.occurredAt]);
+      expect(await store.appendEvent(more,stop)).toEqual({status:'full'});
+      expect(await store.queueCount()).toBe(OFFLINE_QUEUE_MAXIMUM_EVENTS-1);
+    } finally {await store.close();}
+  });
+
+  it.each(['count','bytes'])('includes reserved drafts in legacy import limits (%s)', async kind => {
+    const {sql,store,draft} = await setup();
+    try {
+      await store.appendEvent(draft,stop);
+      if(kind === 'count') {
+        await sql.execAsync(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<${OFFLINE_QUEUE_MAXIMUM_EVENTS-2})
+          INSERT INTO offline_legacy_queue(work_event_id,receipt_id,submission_json,serialized_bytes,queue_state,attempt_count)
+          SELECT 'event'||i,'receipt'||i,'{}',2,'pending',0 FROM n`);
+      } else {
+        await sql.runAsync('UPDATE offline_deferred_capture SET serialized_bytes=?',[OFFLINE_QUEUE_MAXIMUM_TOTAL_BYTES]);
+      }
+      const {organizationId,workEvent,receipt} = eventDraft(ids.identityBinding,ids.assignment);
+      expect(await store.importLegacyReplayable({mode:'canonical',expectedMembershipId:ids.membership,
+        command:{organizationId,workEvent,receipt}} as LifecycleEventSubmission)).toEqual({status:'full'});
+    } finally {await store.close();}
+  });
+
+  it('counts bytes already reserved by deferred drafts', async () => {
+    const {sql,store,draft} = await setup();
+    try {
+      await store.appendEvent(draft,stop);
+      const bytes = await sql.getFirstAsync<{size:number}>('SELECT serialized_bytes AS size FROM offline_event_queue');
+      await sql.runAsync("INSERT INTO offline_protected_quarantine VALUES (?,'legacy_membership_unknown',?,?)",
+        [ids.installation,'x'.repeat(OFFLINE_QUEUE_MAXIMUM_TOTAL_BYTES-2*bytes!.size),draft.workEvent.occurredAt]);
+      expect(await store.appendEvent(breakEventDraft(leasePageV3(),ids.identityBinding,ids.assignment,2_000))).toEqual({status:'full'});
+    } finally {await store.close();}
+  });
+
+  it('checks the individual size limit for the larger stop too', async () => {
+    const {store,draft} = await setup();
+    // Set the per-event budget to the exact size of the smaller command.
+    const bytes = new TextEncoder().encode(JSON.stringify({...draft,deviceSequence:1})).length;
+    const limit = vi.spyOn(limits,'OFFLINE_QUEUE_MAXIMUM_EVENT_BYTES','get').mockReturnValue(bytes);
+    try {
+      expect(await store.appendEvent(draft,stop)).toEqual({status:'full'});
+      expect(await store.queueCount()).toBe(0);
+      expect(await store.appendEvent(draft)).toMatchObject({status:'ready'});
+    } finally {limit.mockRestore();await store.close();}
+  });
+
+  it('reserves bytes for the stop before writing the break', async () => {
+    const {sql,store,draft} = await setup();
+    try {
+      const firstBytes = JSON.stringify({...draft,deviceSequence:1}).length;
+      await sql.runAsync("INSERT INTO offline_protected_quarantine VALUES (?,'legacy_membership_unknown',?,?)",
+        [ids.installation,'x'.repeat(OFFLINE_QUEUE_MAXIMUM_TOTAL_BYTES-firstBytes),draft.workEvent.occurredAt]);
+      expect(await store.appendEvent(draft,stop)).toEqual({status:'full'});
+      expect(await store.appendEvent(draft)).toMatchObject({status:'ready'});
+    } finally {await store.close();}
+  });
+
+  it('rejects a missing target, malformed or repeated IDs, or a work predecessor atomically', async () => {
+    const {store,draft} = await setup();
+    try {
+      for (const invalid of [{...stop,id:ids.event1},{...stop,receiptId:stop.id},{...stop,id:'bad'},
+        {...stop,target:{...target,targetId:ids.item}},{...stop,target:{...target,targetType:'customer' as const}}]) {
+        expect(await store.appendEvent(draft,invalid)).toMatchObject({status:'unavailable'});
+      }
+      const card = {...draft,leaseItemId:ids.organization,workEvent:{...draft.workEvent,
+        trigger:{type:'nfc' as const,assignmentId:ids.assignment,nfcTagId:ids.tag}}};
+      expect(await store.appendEvent(card,stop)).toMatchObject({status:'unavailable'});
+      const work = {...draft,leaseItemId:ids.tag,workEvent:{...draft.workEvent,subject:{type:'work' as const},target}};
+      expect(await store.appendEvent(work,stop)).toMatchObject({status:'unavailable'});
+      expect(await store.queueCount()).toBe(0);
+    } finally {await store.close();}
+  });
+
+  it('cannot borrow a retired manual target or an NFC assignment from the current grant', async () => {
+    const {store,draft} = await setup();
+    try {
+      const items = [...leasePageV3().items,{itemId:ids.tag,itemType:'nfc_assignment' as const,
+        subjectType:'work' as const,assignmentId:ids.assignment,nfcTagId:ids.tag,lookup:'a'.repeat(64),
+        assignmentRowVersion:1,targetRowVersion:1,targetType:'customer' as const,targetId:ids.customer,displayName:'Kunde'}];
+      const page = {...leasePageV3(),leaseId:ids.identityBinding,items,itemCount:items.length,
+        serializedBytes:JSON.stringify(items).length,manifestDigest:mobileManifestDigestV3(items)};
+      expect(await store.activateLease({page,activationBootMarker:'boot-1',activationMonotonicMilliseconds:10_000})).toEqual({status:'ready'});
+      for (const targetType of ['project','customer'] as const) {
+        expect(await store.appendEvent({...draft,leaseId:page.leaseId},{...stop,target:{...target,targetType}}))
+          .toEqual({status:'unavailable'});
+      }
+      expect(await store.queueCount()).toBe(0);
+    } finally {await store.close();}
+  });
+
+  it.each(['organizationId','expectedMembershipId'])('checks %s again when releasing a stored draft', async field => {
+    const {store,sql,draft} = await setup();
+    try {
+      await store.appendEvent(draft,stop);
+      await sql.runAsync("UPDATE offline_deferred_capture SET draft_json=json_set(draft_json,?,?)",['$.'+field,ids.user]);
+      await expect(store.confirmHead(identity,'synchronized',accepted)).rejects.toThrow('sequence allocation');
+      expect(await store.queueCount()).toBe(2);
+    } finally {await store.close();}
+  });
+
+  it('does not release orphaned drafts or transfer them to a new owner', async () => {
+    const {store,sql,draft} = await setup();
+    try {
+      await store.appendEvent(draft,stop);
+      await sql.execAsync('DELETE FROM offline_event_queue');
+      expect(await store.readOwnerReleaseBlock()).toBe('open');
+      expect(await store.canReleaseOwner(owner())).toBe(false);
+      expect(await store.saveConfirmedOwnTime(owner(),{activeTimeId:null,target:null,startedAt:null,
+        breakStartedAt:null,confirmedAt:draft.workEvent.occurredAt})).toBe(false);
+      await sql.execAsync('DELETE FROM offline_owner');
+      expect(await store.bindOwner(owner())).toMatchObject({status:'protected'});
+    } finally {await store.close();}
+  });
+
+  it('rolls back both writes on failure and keeps the original break if promotion fails', async () => {
+    const {store,sql,draft} = await setup();
+    try {
+      await sql.execAsync("CREATE TRIGGER fail BEFORE INSERT ON offline_deferred_capture BEGIN SELECT RAISE(ABORT,'disk full'); END;");
+      await expect(store.appendEvent(draft,stop)).rejects.toThrow('disk full');
+      expect(await store.queueCount()).toBe(0);
+      await sql.execAsync('DROP TRIGGER fail');
+      expect(await store.appendEvent(draft,stop)).toMatchObject({status:'ready',command:{deviceSequence:1}});
+      const saved = await sql.getFirstAsync<{draft_json:string}>('SELECT draft_json FROM offline_deferred_capture');
+      await sql.execAsync("UPDATE offline_deferred_capture SET draft_json=json_set(draft_json,'$.clock.bootMarker','')");
+      await expect(store.acknowledgeHead(identity,'synchronized',accepted)).rejects.toThrow('Invalid deferred capture');
+      expect(await store.queueCount()).toBe(2);
+      await sql.runAsync('UPDATE offline_deferred_capture SET draft_json=?',[saved!.draft_json]);
+      await store.acknowledgeHead(identity,'synchronized',accepted);
+      expect(await store.queueCount()).toBe(1);
+      expect((await store.claimHead(20_000))?.command).toMatchObject({deviceSequence:2,workEvent:{id:stop.id,target}});
+    } finally {await store.close();}
+  });
+
+  it.each([true,false])('keeps multiple pending stops separated (first accepted=%s)', async first => {
+    const {store,sql,draft} = await setup();
+    try {
+      await store.appendEvent(draft,stop);
+      const more = breakEventDraft(leasePageV3(),ids.identityBinding,ids.assignment,2_000);
+      const second = {...stop,id:ids.installation,receiptId:ids.customer};
+      expect(await store.appendEvent(more,second)).toEqual({status:'ready'});
+      await expect(sql.execAsync('UPDATE offline_deferred_capture SET conditional_stop=2')).rejects.toThrow();
+      await store.acknowledgeHead(identity,'synchronized',first ? accepted : {status:'break_without_active_time_entry_rejected'});
+      if(first) {
+        expect((await store.claimHead(19_000))?.command.workEvent.id).toBe(stop.id);
+        await store.acknowledgeHead({workEventId:stop.id,receiptId:stop.receiptId,deviceSequence:2});
+      }
+      const sequence = first ? 3 : 2;
+      expect(await store.queueCount()).toBe(2);
+      const next = await store.claimHead(20_000);
+      expect(next?.command).toEqual({...more,deviceSequence:sequence});
+      await store.confirmHead({workEventId:more.workEvent.id,receiptId:more.receipt.id,deviceSequence:sequence},'synchronized',accepted);
+      expect((await store.claimHead(21_000))?.command).toMatchObject({deviceSequence:sequence+1,workEvent:{id:second.id,target}});
+    } finally {await store.close();}
+  });
+
+  it('does not turn a restore review into an ordinary stop', async () => {
+    const {store,draft} = await setup();
+    try {
+      await store.appendEvent(draft,stop);
+      await store.observeRestore(owner(),ids.assignment);
+      const delivery = (await store.readRestoreDelivery())!;
+      await store.acceptRestore(delivery,{...identity,status:'review_pending',archiveStatus:'offsite_archived',
+        idempotentRetry:true,reason:'capture_time_out_of_bounds'});
+      expect(await store.queueCount()).toBe(0);
+      expect(await store.readReviewPendingSequence()).toBe(identity.deviceSequence);
+    } finally {await store.close();}
+  });
+
+  it.each([true,false])('settles only the matching break in restore (confirmed=%s)', async confirmed => {
+    const {store,draft} = await setup();
+    try {
+      await store.appendEvent(draft,stop);
+      await store.observeRestore(owner(),ids.assignment);
+      const delivery = (await store.readRestoreDelivery())!;
+      await store.acceptRestore(delivery,{...identity,status:'synchronized',archiveStatus:'offsite_archived',
+        idempotentRetry:true,decision:confirmed ? accepted : {status:'break_without_active_time_entry_rejected'}});
+      expect(await store.readRestoreDelivery()).toBeNull();
+      expect(await store.queueCount()).toBe(confirmed ? 1 : 0);
+      expect((await store.claimHead(20_000))?.command.workEvent.id).toBe(confirmed ? stop.id : undefined);
+    } finally {await store.close();}
   });
 });
 

@@ -215,6 +215,8 @@ export class MemoryOfflineDatabase implements OfflineDatabaseConnection {
       if (
         this.owner === null
         || this.owner.next_device_sequence !== Number(values[1])
+        || this.owner.organization_id !== values[2]
+        || this.owner.membership_id !== values[3]
       ) return { changes: 0 };
       this.owner.next_device_sequence = Number(values[0]);
       return { changes: 1 };
@@ -253,6 +255,7 @@ export class MemoryOfflineDatabase implements OfflineDatabaseConnection {
       this.owner.review_pending_sequence = null;
       return { changes: 1 };
     }
+    if (source.includes('DELETE FROM offline_deferred_capture')) return {changes:0};
     if (source.includes('DELETE FROM offline_event_queue')) {
       const row = this.exactHead(values[0], values[1], values[2]);
       if (row === null) return { changes: 0 };
@@ -316,6 +319,7 @@ export class MemoryOfflineDatabase implements OfflineDatabaseConnection {
       || source.includes('COALESCE(sum(serialized_bytes)')
     ) {
       return {
+        waiting_for: null, deferred_count: 0,
         event_count: this.syntheticQueueCount ?? this.queue.length,
         total_bytes: this.queue.reduce((sum, row) => sum + row.bytes, 0),
       } as Row;
@@ -448,7 +452,8 @@ export class MemoryOfflineDatabase implements OfflineDatabaseConnection {
       })) as Row[];
     }
     if (
-      source.includes('SELECT submission_json FROM offline_legacy_queue')
+      source.includes('FROM offline_deferred_capture')
+      || source.includes('SELECT submission_json FROM offline_legacy_queue')
       || source.includes('FROM offline_restore_delivery')
       || source.includes('FROM offline_protected_quarantine')
       || source.includes('FROM offline_quarantine_reports')

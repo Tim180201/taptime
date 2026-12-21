@@ -16,7 +16,7 @@ export interface ConfirmedOwnTime {
   readonly confirmedAt: string;
 }
 export interface OwnTimeOwner { readonly organizationId:string; readonly userId:string; readonly membershipId:string }
-export interface OwnTimeEvidence { readonly sequence:number; readonly event:WorkEvent; readonly displayName:string }
+export interface OwnTimeEvidence { readonly afterBreak?:string; readonly sequence:number; readonly event:WorkEvent; readonly displayName:string }
 export interface OwnTimeDisplay {
   readonly validUntil?:string;
   readonly owner: string | null;
@@ -53,6 +53,7 @@ export function projectOwnTime(base:ConfirmedOwnTime, owner:OwnTimeOwner, eviden
     stoppedVia:entry.status==='stopped'?entry.stoppedVia??null:null,breakStartedAt:pause?.startedAt??null,
   });
   for(const item of [...evidence].sort((a,b)=>a.sequence-b.sequence)) {
+    if (item.afterBreak && decisions.get(item.afterBreak) !== 'break_stopped') continue;
     const event=item.event;
     if(event.organizationId!==owner.organizationId||event.triggeredBy!==owner.userId)throw Error('Foreign own-time evidence');
     const key=event.subject?.type==='break'?'break':`work:${event.target!.targetType}:${event.target!.targetId}`;

@@ -1,3 +1,4 @@
+import { proof } from '../nfc/sunFixture';
 import { MobileBranding } from '../../src/branding/MobileBranding';
 import { brandResponse, sampleBrand } from '../support/brandingFixture';
 import {encodeRestoreEvidenceV1,encodeRestoreEvidenceV2,type RestoreEvidenceCommandV1,type RestoreEvidenceCommandV2} from '@taptime/offline-sync-contract';
@@ -7,7 +8,7 @@ import {nativeAuthorityHarness} from '../lockScreen/nativeAuthorityHarness';
 import type {MobileOwnTimeQueryResponse} from '@taptime/mobile-work-contract';
 import type {OfflineCanonicalDecision,OfflineLifecycleEventCommandV3} from '@taptime/offline-sync-contract';
 import {OfflineActiveCapture} from '../../src/work/OfflineActiveCapture';
-import { OFFLINE_LOCAL_SCHEMA_VERSION_V11 } from '../../src/offline/OfflineCaptureDatabase';
+import { OFFLINE_LOCAL_SCHEMA_VERSION_V12 } from '../../src/offline/OfflineCaptureDatabase';
 import { legacyOfflineSchemas } from '../support/LegacyOfflineSchemas';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -613,15 +614,230 @@ describe('OfflineCaptureCoordinator', () => {
     }finally{capture.dispose();await h.close();}
   });
 
-  it.each([false,true])('T107 resumes a paused offline stop only while its owner remains active (disposed=%s)',async disposed=>{
+  it('T179 keeps the reader blocked after a protected write', async () => {
+    const h = await accountHarness();
+    try {
+      const append = vi.spyOn(h.database(),'appendEvent').mockResolvedValueOnce({status:'protected',reason:'corrupt_row'});
+      Object.assign(h.lifecycle,{listen:async (deliver:import('../../src/nfc/RnNfcScanAdapter').Discovery) => {
+        for (const uid of ['04AABBCC','04DDEEFF']) {
+          await deliver({status:'captured',payload:createCanonicalNfcUidPayload(uid),capturedAt:createTimestamp(h.now())});
+        }
+      }});
+      await h.coordinator.listenForCards(()=>true);
+      expect(append).toHaveBeenCalledTimes(1);
+      expect(await h.database().queueCount()).toBe(0);
+    } finally { await h.close(); }
+  });
+
+  it.each([false,true])('T179 stores both reader discoveries in SQLite while the first upload waits (overlap=%s)', async overlap => {
+    const h = await accountHarness();
+    const gate = deferred<void>();
+    try {
+      h.ingestGate = gate.promise;
+      const first = h.now();
+      h.tick(250);
+      const second = h.now();
+      Object.assign(h.lifecycle,{listen:async (deliver:import('../../src/nfc/RnNfcScanAdapter').Discovery) => {
+        const saving = deliver({status:'captured',payload:createCanonicalNfcUidPayload('04AABBCC'),capturedAt:createTimestamp(first)});
+        if (!overlap) {
+          await saving;
+          await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+        }
+        await deliver({status:'captured',payload:createCanonicalNfcUidPayload('04DDEEFF'),capturedAt:createTimestamp(second),sunProof:proof});
+      }});
+      await h.coordinator.listenForCards(()=>true);
+      await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+      const saved = (await h.database().readOwnTimeEvidence()).map(row=>row.command);
+      expect(saved).toMatchObject([
+        {deviceSequence:1,workEvent:{occurredAt:first,trigger:{nfcTagId:ids.tag}}},
+        {deviceSequence:2,workEvent:{occurredAt:second,trigger:{nfcTagId:ids.event}},sunProof:proof},
+      ]);
+      await h.coordinator.scan();
+      expect(await h.database().queueCount()).toBe(saved.length);
+      gate.resolve();
+      await h.scheduler().whenIdle();
+      expect(h.sent).toEqual(saved);
+    } finally { gate.resolve(); await h.close(); }
+  });
+
+  it.each([false,true])('T179 keeps the time of a paused stop across 20 minutes (restart=%s)', async restart => {
+    const h = await accountHarness(false,true);
+    const controls = activeControls(h.coordinator);
+    try {
+      h.suspend();
+      await vi.waitFor(() => expect(h.coordinator.getState().status).toBe('offline_ready'));
+      const record = {...t107ActiveRecord,breakStartedAt:'2026-07-18T09:00:00Z'};
+      const pressed = h.now();
+      await Promise.all([controls.stop(record),controls.stop(record)]);
+      if (restart) {
+        controls.dispose();
+        await h.coordinator.stop();
+      }
+      h.tick(20*60_000);
+      h.elapseMonotonic(20*60_000);
+      h.mode = 't107_stop_after_pause';
+      h.change(session);
+      if (restart) await h.coordinator.start();
+      await vi.waitFor(() => expect(h.sent.length).toBeGreaterThan(0));
+      await h.scheduler().whenIdle();
+      expect(h.sent.map(c => [c.workEvent.subject.type,c.workEvent.occurredAt])).toEqual([
+        ['break',pressed],['work',pressed],
+      ]);
+    } finally { controls.dispose(); await h.close(); }
+  });
+
+  it.each(['archived','unarchived'])('T179 recovers a lost break response once across restart (%s)', async mode => {
+    const h = await accountHarness(false,true,command=>command.workEvent.subject.type==='break'
+      ? {status:'break_stopped',timeEntryId:ids.event,breakIntervalId:ids.receipt}
+      : {status:'time_entry_stopped',timeEntryId:ids.event});
+    try {
+      h.mode='lost_reply';
+      const pressed=h.now();
+      await h.coordinator.preparePausedStop(t107ActiveRecord)();
+      await h.scheduler().whenIdle();
+      expect(h.sent).toHaveLength(1);
+      expect(await h.database().queueCount()).toBe(2);
+      await h.coordinator.stop();
+      h.mode=mode; h.advance();
+      await h.coordinator.start();
+      await h.scheduler().whenIdle();
+      expect(h.sent.map(c=>[c.deviceSequence,c.workEvent.subject.type,c.workEvent.occurredAt])).toEqual([
+        [1,'break',pressed],[2,'work',pressed],
+      ]);
+      await h.scheduler().trigger('manual');
+      expect(h.sent).toHaveLength(2);
+    } finally {await h.close();}
+  });
+
+  it('T179 binds queued stops to the original account and keeps a later SUN tap behind them', async () => {
+    const h = await accountHarness(false,true);
+    const record = {...t107ActiveRecord,breakStartedAt:'2026-07-18T09:00:00Z'};
+    const controls = activeControls(h.coordinator);
+    try {
+      h.suspend();
+      await vi.waitFor(() => expect(h.coordinator.getState().status).toBe('offline_ready'));
+      await controls.stop(record);
+      h.tick();
+      h.sun = true;
+      await h.coordinator.scan();
+      const original = (await h.database().readOwnTimeEvidence()).map(r => r.command);
+      expect(original.map(c => 'trigger' in c.workEvent && c.workEvent.trigger.type)).toEqual(['manual','manual','nfc']);
+      expect(original[2]).toMatchObject({sunProof:proof});
+      controls.dispose();
+      const stale = h.coordinator.preparePausedStop(record);
+      h.change({...session,userId:ids.event,membershipId:ids.receipt});
+      await vi.waitFor(() => expect(h.coordinator.getState()).toMatchObject({status:'protected_pending',reason:'identity_mismatch'}));
+      await h.coordinator.retry();
+      expect(h.sent).toEqual([]);
+      h.mode = 't107_stop_after_pause';
+      h.change(session);
+      await vi.waitFor(() => expect(h.sent).toEqual(original));
+      await h.scheduler().whenIdle();
+      expect(await stale()).toMatchObject({status:'unavailable'});
+      expect(await h.database().queueCount()).toBe(0);
+    } finally { controls.dispose(); await h.close(); }
+  });
+
+  it.each(['rejected','review_pending','conflict'] as const)('T179 skips the stop after %s without losing the next card', async mode => {
+    const h = await accountHarness(false,true,() => ({status:'break_without_active_time_entry_rejected'}));
+    const controls = activeControls(h.coordinator);
+    try {
+      h.suspend();
+      await vi.waitFor(() => expect(h.coordinator.getState().status).toBe('offline_ready'));
+      await controls.stop({...t107ActiveRecord,breakStartedAt:'2026-07-18T09:00:00Z'});
+      h.tick();
+      await h.coordinator.scan();
+      h.mode=mode;
+      h.change(session);
+      await vi.waitFor(() => expect(h.sent.length).toBeGreaterThan(0));
+      await h.scheduler().whenIdle();
+      expect(h.sent.map(c=>[c.deviceSequence,c.workEvent.trigger.type])).toEqual([[1,'manual'],[2,'nfc']]);
+      if (mode === 'rejected') expect(controls.getState().feedback).toContain('Ohne laufende Arbeitszeit');
+      if (mode === 'review_pending') expect(controls.getState().feedback).toContain('geprüft');
+      if (mode === 'conflict') expect(controls.getState().feedback).toContain('nicht bestätigt');
+    } finally { controls.dispose(); await h.close(); }
+  });
+
+  it('T179 samples before the lock screen check and holds the stop until the exact response', async () => {
+    const h=await accountHarness(false,true,command=>command.workEvent.subject.type==='break'
+      ? {status:'break_stopped',timeEntryId:ids.event,breakIntervalId:ids.receipt}
+      : {status:'time_entry_stopped',timeEntryId:ids.event});
+    const gate=deferred<void>(), pressed=h.now();
+    const controls = new OfflineActiveCapture(Object.assign(h.coordinator,{
+      prepareActiveCapture:async()=>{h.tick(60_000);h.elapseMonotonic(60_000);return true;},
+    }));
+    controls.start();
+    try {
+      h.mode='unarchived'; h.ingestGate=gate.promise;
+      await controls.stop({...t107ActiveRecord,breakStartedAt:'2026-07-18T09:00:00Z'});
+      await vi.waitFor(()=>expect(h.sent).toHaveLength(1));
+      expect(await h.database().queueCount()).toBe(2);
+      const drafts = (await h.database().readOwnTimeEvidence()).map(r=>r.command);
+      expect(drafts).toHaveLength(2);
+      expect(drafts[0].clock).toEqual(drafts[1].clock);
+      expect(drafts[0].clock.monotonicDeltaMilliseconds).toBe(0);
+      expect(drafts.map(c=>c.workEvent.occurredAt)).toEqual([pressed,pressed]);
+      h.tick(20*60_000);
+      gate.resolve(); await h.scheduler().whenIdle();
+      expect(h.sent).toEqual(drafts);
+      expect(await h.database().readAwaitingArchive(0,10)).toHaveLength(2);
+    } finally {gate.resolve();controls.dispose();await h.close();}
+  });
+
+  it('T179 does not project a stop if the local engine rejects its break', async () => {
+    const h = await accountHarness(false,true);
+    try {
+      await h.coordinator.confirmOwnTime(session,{activeRecord:null,records:[],nextCursor:null,
+        windowStartedAt:'2026-07-01T00:00:00.000Z',windowEndedAt:'2026-08-01T00:00:00.000Z'},h.coordinator.ownTimeReadFence(),h.now());
+      h.suspend();
+      await vi.waitFor(() => expect(h.coordinator.getState().status).toBe('offline_ready'));
+      await h.coordinator.preparePausedStop(t107ActiveRecord)();
+      const display = h.coordinator.getOwnTimeDisplay();
+      expect([...display.decisions.values()]).toEqual(['break_without_active_time_entry_rejected']);
+      expect(display.activeRecord).toBeNull();
+    } finally {await h.close();}
+  });
+
+  it.each([false,true])('T179 identical old evidence can mean clock skew or a delayed read (SUN=%s)', async sun => {
+    const capture = async (delayed: boolean) => {
+      const h = await accountHarness();
+      try {
+        h.suspend();
+        await vi.waitFor(() => expect(h.coordinator.getState().status).toBe('offline_ready'));
+        h.sun = sun;
+        const advance = (ms: number) => { h.tick(ms); h.elapseMonotonic(ms); };
+        advance(10_000);
+        if (delayed) {
+          const db = h.database(), lookup = db.lookupActiveItem.bind(db);
+          vi.spyOn(db,'lookupActiveItem').mockImplementationOnce(key => {
+            advance(240_000);
+            return lookup(key);
+          });
+        } else {
+          advance(240_000);
+          h.setClockSkew(-240_000);
+        }
+        await h.coordinator.scan();
+        const [{command}] = await h.database().readOwnTimeEvidence();
+        expect(command.clock.clockProofStatus).toBe('verified_same_boot');
+        expect('sunProof' in command ? command.sunProof : undefined).toEqual(sun ? proof : undefined);
+        const calculated = Date.parse(command.clock.wallClockAnchor) + command.clock.monotonicDeltaMilliseconds;
+        expect(calculated - Date.parse(command.workEvent.occurredAt)).toBe(240_000);
+        return command;
+      } finally { await h.close(); }
+    };
+    expect(await capture(true)).toEqual(await capture(false));
+  });
+
+  it.each([false,true])('T179 resumes a paused offline stop independently of the view (disposed=%s)',async disposed=>{
     const h=await accountHarness(false,true);const capture=activeControls(h.coordinator);
     try {
       h.suspend();await vi.waitFor(()=>expect(h.coordinator.getState().status).toBe('offline_ready'));
       await capture.stop({...t107ActiveRecord,breakStartedAt:'2026-07-18T09:00:00Z'});
-      expect(await h.database().queueCount()).toBe(1);expect(h.sent).toHaveLength(0);
+      expect(await h.database().queueCount()).toBe(2);expect(h.sent).toHaveLength(0);
       if(disposed)capture.dispose();
       h.mode='t107_stop_after_pause';h.change(session);
-      await vi.waitFor(()=>expect(h.sent.map(event=>event.workEvent.subject.type)).toEqual(disposed?['break']:['break','work']));
+      await vi.waitFor(()=>expect(h.sent.map(event=>event.workEvent.subject.type)).toEqual(['break','work']));
       await h.scheduler().whenIdle();
       if(!disposed)await vi.waitFor(()=>expect(capture.getState().feedback).toBe('Arbeitszeit gestoppt'));
       expect(h.sent.every(event=>event.expectedMembershipId===ids.membership)).toBe(true);
@@ -814,7 +1030,7 @@ describe('OfflineCaptureCoordinator', () => {
       let database = new OfflineCaptureDatabase(async () => connection, new Uint8Array(32).fill(8));
       try {
         await expect(database.initialize()).resolves.toEqual({ status: 'ready' });
-        expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: OFFLINE_LOCAL_SCHEMA_VERSION_V11 });
+        expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: OFFLINE_LOCAL_SCHEMA_VERSION_V12 });
         expect(await connection.getAllAsync('PRAGMA foreign_key_check')).toEqual([]);
         if (version !== 0) expect(await connection.getFirstAsync(`SELECT membership_role,
           generation_state, lease_schema_version, manifest_version FROM offline_lease_generations`))
@@ -854,7 +1070,7 @@ describe('OfflineCaptureCoordinator', () => {
     const database = new OfflineCaptureDatabase(async () => connection, new Uint8Array(32).fill(8));
     try {
       await expect(database.initialize()).resolves.toEqual({ status: 'ready' });
-      expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: OFFLINE_LOCAL_SCHEMA_VERSION_V11 });
+      expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: OFFLINE_LOCAL_SCHEMA_VERSION_V12 });
       const after=await sqliteSnapshot(connection);
       for(const [table,rows] of Object.entries(before)) expect(after[table]).toEqual(table==='offline_owner'?rows.map(row=>({...row as Record<string,unknown>,confirmed_own_time_json:null,restore_operation_id:null,restore_rebind_pending:0,work_mode_enabled:0})):rows);
       expect(after.offline_quarantine_reports).toEqual([]);
@@ -893,7 +1109,7 @@ describe('OfflineCaptureCoordinator', () => {
       installationBinding: binding, lookupKey: encodeBase64Url(new Uint8Array(32).fill(7)) });
     if (lease.status !== 'ready') throw new Error('Invalid fixture');
     await seedV5PendingRoleChange(setup, lease.page);
-    if (mode === 'future_version') await setup.execAsync(`PRAGMA user_version = ${OFFLINE_LOCAL_SCHEMA_VERSION_V11 + 1};`);
+    if (mode === 'future_version') await setup.execAsync(`PRAGMA user_version = ${OFFLINE_LOCAL_SCHEMA_VERSION_V12 + 1};`);
     const before = await sqliteSnapshot(setup);
     const schemaBefore = await setup.getAllAsync('SELECT * FROM sqlite_master ORDER BY name');
     await setup.closeAsync();
@@ -915,7 +1131,7 @@ describe('OfflineCaptureCoordinator', () => {
       try {
         expect(await sqliteSnapshot(reopened)).toEqual(before);
         expect(await reopened.getAllAsync('SELECT * FROM sqlite_master ORDER BY name')).toEqual(schemaBefore);
-        expect(await reopened.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: mode === 'rollback' ? 5 : OFFLINE_LOCAL_SCHEMA_VERSION_V11 + 1 });
+        expect(await reopened.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: mode === 'rollback' ? 5 : OFFLINE_LOCAL_SCHEMA_VERSION_V12 + 1 });
       } finally { await reopened.closeAsync(); }
     } finally { await database.close(); rmSync(root, { recursive: true, force: true }); }
   });
@@ -2495,7 +2711,7 @@ async function accountHarness(newBusiness=false,withBreak=false,decide?:(command
   const sent: Array<Pick<import('@taptime/offline-sync-contract').OfflineLifecycleEventCommandV3,'deviceSequence'|'expectedMembershipId'|'workEvent'>> = [];
   const records = new Map<string, {workEventId: string; receiptId: string; deviceSequence: number; decision?: OfflineCanonicalDecision}>();
   const rollbackRequests: {path:string;body:string}[] = [];
-  const h = { rollbackRequests, renewLeaseClock:false, hasTag: !newBusiness, mode: 'archived', bindings, sent, legacyBlocked: false, ingestGate: null as Promise<void> | null, reconcileGate: null as Promise<void> | null, reconcileWaiting: false, sampleGate: null as Promise<void> | null, sampleWaiting: false,
+  const h = { rollbackRequests, sun:false, renewLeaseClock:false, hasTag: !newBusiness, mode: 'archived', bindings, sent, legacyBlocked: false, ingestGate: null as Promise<void> | null, reconcileGate: null as Promise<void> | null, reconcileWaiting: false, sampleGate: null as Promise<void> | null, sampleWaiting: false,
     advance: () => { time += OFFLINE_ARCHIVE_POLL_MILLISECONDS; },
     tick:(milliseconds=10000)=>{time+=milliseconds;},
     now:()=>new Date(time+clockSkew).toISOString(),
@@ -2537,6 +2753,7 @@ async function accountHarness(newBusiness=false,withBreak=false,decide?:(command
         ? {status:'break_stopped' as const,timeEntryId:ids.event,breakIntervalId:ids.receipt}
         : {status:'time_entry_stopped' as const,timeEntryId:ids.event} : undefined);
       records.set(identity.workEventId, {...identity,decision:override});
+      if (h.mode === 'lost_reply') return {status:'unavailable' as const};
       return h.mode === 'review_pending'
         ? { ...identity, status: 'review_pending' as const, idempotentRetry: false, archiveStatus: 'offsite_archived' as const, reason: 'capture_clock_unverified' as const }
         : { ...identity, status: 'synchronized' as const, idempotentRetry: false, archiveStatus: h.mode === 'unarchived' ? 'archive_pending' as const : 'offsite_archived' as const, decision:override??decision };
@@ -2545,13 +2762,17 @@ async function accountHarness(newBusiness=false,withBreak=false,decide?:(command
   };
   const lifecycle = nfcLifecycle();
   const coordinator = new OfflineCaptureCoordinator({ async scan() { return { status: 'captured',
-    payload: createCanonicalNfcUidPayload('04AABBCC'), capturedAt: createTimestamp(new Date(time).toISOString()) }; } }, lifecycle, reader,
+    payload: createCanonicalNfcUidPayload('04AABBCC'), ...(h.sun ? {sunProof:proof} : {}), capturedAt: createTimestamp(h.now()) }; } }, lifecycle, reader,
     storage, factory, { async issueCompleteV3(request) {
       bindings.push(request.installationBinding);
       const result = await leaseClient(true,withBreak).issueCompleteV3!(request);
       if (result.status !== 'ready') throw new Error('Invalid fixture');
       const items = (h.hasTag ? result.page.items : []).map(item => item.itemType === 'nfc_assignment'
         ? { ...item, lookup: mobileLookupHmac(decodeBase64Url32(request.lookupKey)!, 'nfc:uid:v1:04AABBCC') } : item);
+      const card = items[0];
+      if (card?.itemType === 'nfc_assignment') items.push({...card,
+        itemId:'a0000000-0000-4000-8000-000000000004',assignmentId:ids.receipt,nfcTagId:ids.event,
+        lookup:mobileLookupHmac(decodeBase64Url32(request.lookupKey)!, 'nfc:uid:v1:04DDEEFF')});
       return { ...result, page: { ...result.page, ...(h.renewLeaseClock?{issuedAt:new Date(time).toISOString(),expiresAt:new Date(time+Date.parse(result.page.expiresAt)-Date.parse(result.page.issuedAt)).toISOString()}:{}), organizationId: active.session.organizationId, userId: active.session.userId, membershipId: active.session.membershipId, role:active.session.role,
         leaseId: `70000000-0000-4000-8000-${String(bindings.length).padStart(12, '0')}`,
         items, itemCount:items.length, manifestDigest: mobileManifestDigestV3(items), serializedBytes: new TextEncoder().encode(JSON.stringify(items)).byteLength } };
@@ -2577,7 +2798,7 @@ async function accountHarness(newBusiness=false,withBreak=false,decide?:(command
     get reconcileGate() { return h.reconcileGate; }, set reconcileGate(value: Promise<void> | null) { h.reconcileGate = value; },
     get reconcileWaiting() { return h.reconcileWaiting; },
     get sampleWaiting() { return h.sampleWaiting; }, get sampleGate() { return h.sampleGate; }, set sampleGate(value: Promise<void> | null) { h.sampleGate = value; },
-    get renewLeaseClock(){return h.renewLeaseClock;},set renewLeaseClock(value:boolean){h.renewLeaseClock=value;},get hasTag(){return h.hasTag;},set hasTag(value:boolean){h.hasTag=value;},coordinator, reader, lifecycle, async close() { await coordinator.stop(); for (const db of databases) await db.close(); rmSync(root, {recursive: true, force: true}); } };
+    get sun(){return h.sun;},set sun(value:boolean){h.sun=value;},get renewLeaseClock(){return h.renewLeaseClock;},set renewLeaseClock(value:boolean){h.renewLeaseClock=value;},get hasTag(){return h.hasTag;},set hasTag(value:boolean){h.hasTag=value;},coordinator, reader, lifecycle, async close() { await coordinator.stop(); for (const db of databases) await db.close(); rmSync(root, {recursive: true, force: true}); } };
 }
 
 // Real V5 file as shipped before T-080, including an unsent employee event.

@@ -2,6 +2,7 @@ import {
   OFFLINE_RETRY_BASE_MILLISECONDS,
   OFFLINE_RETRY_CAP_MILLISECONDS,
   type OfflineCanonicalDecision,
+  type OfflineReconciliationRecordV2,
   OFFLINE_RECONCILIATION_MAXIMUM_EVENT_IDS,
   type OfflineDurableResultIdentity,
 } from '@taptime/offline-sync-contract';
@@ -596,6 +597,20 @@ export class OfflineSyncScheduler {
     return this.retryLegacy(head, identity, queueCount, generation);
   }
 
+  private async finishOfflineHead(
+    identity: OfflineDurableResultIdentity,
+    result: OfflineReconciliationRecordV2['result'],
+    archive: OfflineReconciliationRecordV2['archiveStatus'],
+  ) {
+    const decision = result.status === 'synchronized' ? result.decision : undefined;
+    if (archive === 'archive_pending') {
+      await this.database.confirmHead(identity, result.status, decision);
+      this.scheduleArchiveReconciliation();
+    } else {
+      await this.database.acknowledgeHead(identity, result.status, decision);
+    }
+  }
+
   private async submitOffline(
     head: OfflineQueueHead,
     queueCount: number,
@@ -678,12 +693,7 @@ export class OfflineSyncScheduler {
         };
       }
       try {
-        if (recovered.archiveStatus === 'archive_pending') {
-          await this.database.confirmHead(identity, recovered.result.status);
-          this.scheduleArchiveReconciliation();
-        } else {
-          await this.database.acknowledgeHead(identity, recovered.result.status);
-        }
+        await this.finishOfflineHead(identity, recovered.result, recovered.archiveStatus);
       } catch {
         return {
           status: 'stop',
@@ -734,12 +744,7 @@ export class OfflineSyncScheduler {
         };
       }
       try {
-        if (result.archiveStatus === 'archive_pending') {
-          await this.database.confirmHead(identity, result.status);
-          this.scheduleArchiveReconciliation();
-        } else {
-          await this.database.acknowledgeHead(identity, result.status);
-        }
+        await this.finishOfflineHead(identity, result, result.archiveStatus);
       } catch {
         return {
           status: 'stop',

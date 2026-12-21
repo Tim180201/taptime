@@ -94,23 +94,40 @@ it('requires a fresh read before another capture after a confirmed action cannot
  expect(work.getState()).toMatchObject({status:'unavailable'});
  expect(api.triggerManual).toHaveBeenCalledTimes(1);expect(api.triggerBreak).not.toHaveBeenCalled();
 });
-it('keeps a saved queue event locked until its exact confirmation and chains only the confirmed pause',async()=>{
- const {api}=setup(true);const order:string[]=[];
+it.each(['account','ended','resumed','unchanged'])('T179 checks the pressed record after the lock screen check (%s)',async change=>{
+ const {api}=setup(true);
+ let current=snapshot;
+ const reader={...session,capture:()=>current,isCurrent:(saved:typeof snapshot)=>saved===current};
+ const save=vi.fn(async()=>({status:'saved' as const,workEventId:'stop'}));
+ const work=new MobileWorkCoordinator(reader,api,{captureManual:vi.fn(),preparePausedStop:()=>save});
+ work.lockScreenBoundary={beforeCapture:async()=>{
+   if(change==='account')current={...snapshot,generation:2};
+   if(change==='resumed'||change==='ended')vi.mocked(api.read).mockResolvedValueOnce({status:'ready',
+     ownTime:{...ownTime,activeRecord:change==='ended'?null:active},targets:{targets:[],nextCursor:null}});
+   await work.refresh();
+   return true;
+ },afterCapture:async()=>{}};
+ try{
+   await work.refresh();await work.stopActiveTime();
+   expect(save).toHaveBeenCalledTimes(change==='unchanged'?1:0);
+ }finally{work.stop();}
+});
+
+it('T179 submits a paused stop once and waits for the combined result',async()=>{
+ const {api}=setup(true);
  let notify=()=>{};
- const acknowledgements=new Map<string,import('../../src/offline/OfflineCaptureCoordinator').ManualOfflineAcknowledgement>();
- const queue={captureManual:vi.fn(async()=>{order.push('work');acknowledgements.set('work',{status:'pending'});return {status:'saved' as const,workEventId:'work'};}),
- captureBreak:vi.fn(async()=>{order.push('break');acknowledgements.set('break',{status:'pending'});return {status:'saved' as const,workEventId:'break'};}),
- readManualAcknowledgement:(id:string)=>acknowledgements.get(id)??null,
- subscribeManualAcknowledgements:(listener:()=>void)=>{notify=listener;return()=>{};}};
+ let acknowledgement:import('../../src/offline/OfflineCaptureCoordinator').ManualOfflineAcknowledgement={status:'pending'};
+ const save=vi.fn(async()=>({status:'saved' as const,workEventId:'work'}));
+ const queue={captureManual:vi.fn(),captureBreak:vi.fn(),preparePausedStop:vi.fn(()=>save),
+   readManualAcknowledgement:(id:string)=>id==='work'?acknowledgement:null,
+   subscribeManualAcknowledgements:(listener:()=>void)=>{notify=listener;return()=>{};}};
  const work=new MobileWorkCoordinator(session,api,queue);work.start();await work.refresh();await work.stopActiveTime();
- expect(order).toEqual(['break']);expect(work.getState()).toMatchObject({submitting:true});
- await work.stopActiveTime();expect(order).toEqual(['break']);
- acknowledgements.set('break',{status:'server_decision',outcome:'break_stopped'});notify();
- await vi.waitFor(()=>expect(order).toEqual(['break','work']));
+ expect(queue.preparePausedStop).toHaveBeenCalledWith(target);
  expect(work.getState()).toMatchObject({submitting:true});
- await work.stopActiveTime();expect(order).toEqual(['break','work']);
- acknowledgements.set('work',{status:'server_decision',outcome:'time_entry_stopped'});notify();
- await vi.waitFor(()=>expect(work.getState()).toMatchObject({submitting:false,outcome:'time_entry_stopped'}));work.stop();
+ await work.stopActiveTime();expect(save).toHaveBeenCalledOnce();
+ acknowledgement={status:'server_decision',outcome:'time_entry_stopped'};notify();
+ await vi.waitFor(()=>expect(work.getState()).toMatchObject({submitting:false,outcome:'time_entry_stopped'}));
+ expect(queue.captureBreak).not.toHaveBeenCalled();expect(queue.captureManual).not.toHaveBeenCalled();work.stop();
 });
 it('processes an acknowledgement arriving as the previous acknowledgement check completes',async()=>{
  const {api}=setup(false);let notify=()=>{};

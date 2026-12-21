@@ -4,6 +4,9 @@
 
 ### Geändert
 
+- Wenn du während einer Pause „Zeit beenden“ drückst, merkt sich die App den Zeitpunkt auch ohne Netz und nach einem Neustart. Sie beendet die Zeit, sobald das Pausenende bestätigt ist.
+- Auf Android erfasst die App verschiedene Karten kurz hintereinander mit ihrer jeweiligen Uhrzeit. Ist die Warteschlange voll, bittet dich die App, die Karte noch einmal dranzuhalten.
+- Auf dem iPhone zählt beim Scannen der erste Kontakt mit der Karte, auch wenn das Auslesen bis nach Mitternacht dauert.
 - Auf der neuen Startseite können Sie die Zeiterfassung mit Karte ausprobieren, den Preis für Ihr Team berechnen und den kostenlosen Start per E-Mail anfragen.
 - Der Betreiber kann die Zieladresse für Einladungen mit einem Konsolenbefehl ändern. Die neue Adresse gilt sofort.
 - Oben in der App siehst du den Namen, den dein Betrieb für dich hinterlegt hat. Ohne hinterlegten Namen oder beim Start ohne Netz bleibt es bei deiner E-Mail-Adresse.

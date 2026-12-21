@@ -40,6 +40,18 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('iOS explicit tag reader', () => {
+  it('T179 timestamps the connection before getTag crosses midnight in Berlin', async () => {
+    const connected = createTimestamp('2026-12-20T22:59:59.999Z');
+    let now = capturedAt;
+    const reader = new RnNfcScanAdapter({platform:'ios', captureTimestamp: () => now});
+    manager.requestTechnology.mockImplementationOnce(async () => { now = connected; return 'mifare'; });
+    manager.getTag.mockImplementationOnce(async () => {
+      now = createTimestamp('2026-12-20T23:00:00.001Z');
+      return tag;
+    });
+    expect(await reader.scan()).toMatchObject({status:'captured',capturedAt:connected});
+  });
+
   it('reads the SUN file on the same connected ISO 7816 session before closing it', async () => {
     manager.getTag.mockResolvedValue({ ...tag, tech: 'IsoDep' });
     manager.isoDepHandler.transceive.mockImplementation(async (apdu: number[]) => {
