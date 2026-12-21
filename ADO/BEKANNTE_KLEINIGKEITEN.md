@@ -4,6 +4,12 @@ Hierher gehören die nicht blockierenden Befunde aus Reviews und Tests (AGENTS 5
 Klammern, Einzelheiten in Git. Erledigte Zeilen werden entfernt, nicht durchgestrichen. Keine Seitengrenze, aber nichts
 als diese Liste. Einordnung in die Analyse-Pakete mit B16. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
 
+- **T-179, Development (P2, Verbesserungsliste 17):** Ohne Netz übernimmt der Beleg eine um bis zu fünf Minuten falsche
+  Handyuhr. Aus dem heutigen Belegformat lässt sich die richtige Zeit nicht eindeutig ableiten, auch nicht mit SUN. Der
+  kleinste sichere Weg ist ein neues Belegformat mit der Laufzeituhr beim Kontakt; alte Belege bleiben unverändert.
+- **T-179, Durchsicht (P3):** Wird das Pausenende abgelehnt oder ein Prüffall, entfällt der wartende Stopp (D-117); die
+  Zeit läuft weiter, bis jemand sie beendet. Dieselbe Karte ein zweites Mal, während ihre erste Erfassung noch
+  gespeichert wird, zählt weiter als Prellen. Die Warteschlange (acht Karten) liegt bis zum Speichern im Arbeitsspeicher.
 - **T-173, TL-Review (P3):** Ein Betrieb, dessen erste Mitgliedschaft nicht im selben Vorgang wie der Betrieb entstand
   (etwa über den Bootstrap), zeigt „noch nicht angemeldet“ und den Knopf; der Versand meldet dann „klären“. Sichere
   Richtung. In `infrastructure/DEPLOY.md` ist eine Zeile im SUN-Abschnitt länger als 120 Zeichen.

@@ -2607,3 +2607,21 @@ wie bisher: Brief in TASK, Zeile in PLAN, Entscheidungen hier, Änderungen aus N
 T-179 und Entscheidungen ab D-210 hat dieses Team vergeben.
 **Warum:** Der PO erwartet, dass das Produkt so schneller fertig wird. Die Verbesserungsliste soll mit abgearbeitet
 werden.
+
+## D-211 · Monatsabschluss: Regeln für T-152 · 21.12.2026 · Tim (PO), Team der Company AI Platform
+Ein Administrator schließt einen vergangenen Monat für den ganzen Betrieb ab. Laufende Zeiten und offene Prüffälle sperren
+den Abschluss, Überschneidungen werden nur genannt (D-071). Danach ändert nur ein Administrator, immer mit Grund, und jede
+Änderung steht in der Korrekturliste. Späte Erfassungen werden Prüffälle. Kein Wiederöffnen. Schärft D-134 und D-172 für
+abgeschlossene Monate.
+Die Grundregeln hat der PO am 21.12. bestätigt („passt so!“); Reihenfolge der Monate und Umgang mit späten
+Erfassungen hat das Team festgelegt.
+**Warum:** Der Abschluss muss feststehen, ohne dass Zeiten verloren gehen. Die Antworten von frogs („Wer schließt wann
+ab?“) fehlen noch; die Regeln sind deshalb allgemein gehalten (D-009).
+
+## D-212 · Supabase bleibt vorerst; eigene Anmeldung erst, wenn der Rest läuft · 21.12.2026 · Tim (PO)
+Die Anmeldung bleibt bei Supabase (ADR-0021, D-130). Der Umzug auf eine eigene Instanz des freien Programms
+`supabase/auth` auf dem Hetzner-Server folgt erst, wenn die übrigen Aufgaben laufen („Das machen wir wenn der Rest
+läuft! Also vorerst bleiben wir bei Supabase!“). Vorher nichts daran bauen.
+**Warum:** Der Umzug spart 25 US-Dollar im Monat und eine US-Firma, bringt aber Ausfälle und schnelle Sicherheitsupdates
+in die eigene Verantwortung. Zu beachten: Die Adresse der Anmeldung steckt fest in den Apps; ein Umzug nach den
+Pilot-Builds verlangt neue Builds und eine neue Anmeldung aller Personen.

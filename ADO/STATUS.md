@@ -29,8 +29,9 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
   werden die Builds für App Store und Play Store (D-U-N-S liegt vor); die Angaben für die Stores bereitet der TL vor.
   Als Nächstes das Betriebspaket aus T-162 und T-153, danach T-155. Die Geräteprüfung zu T-165 macht der PO nebenbei.
   T-166 wartet auf C-015 und C-016 im Agenten-System. T-150 bis T-152 und T-123b warten auf frogs.
-- **Eigene Zweige (D-210):** Seit 21.12. baut das Team der Company AI Platform lokal ab `a450b2d` weiter, zuerst T-179.
-  Nichts davon ist gepusht, gemergt oder ausgeliefert.
+- **Eigene Zweige (D-210):** Seit 21.12. baut das Team der Company AI Platform lokal ab `a450b2d` weiter. Fertig und
+  geprüft ist T-179 (Tests der App 2.008 von 2.008); bei Development: T-152. Nichts davon ist gepusht, gemergt oder
+  ausgeliefert. Der nächste App-Build bringt Schema 12 der Gerätedatenbank: danach keine ältere App darüber installieren.
 - **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #38. Ein CI-Lauf verbraucht
   49 Minuten Kontingent und läuft fest auf `ubuntu-24.04`, wie der Server (Ubuntu 26.04: T-153). Der TL prüft nach
   Risiko und baut die CI nur vor einem Deploy ganz nach (D-171); vor einem App-Build blockiert auch ein sichtbarer P2 in
