@@ -10,6 +10,7 @@ const id = '00000000-0000-4000-8000-000000000001';
 const month = { fromInclusive: '2026-09-30T22:00:00.000Z', toExclusive: '2026-10-31T23:00:00.000Z' };
 const entries = [
   ['/v2/customers/hours/query', 'customer_hours', month],
+  ['/v3/customers/hours/detail', 'customer_detail', { ...month, customerId: id }],
   ['/v2/customers/hours/detail', 'customer_detail', { ...month, customerId: id }],
   ['/v1/customers/hours/person-days', 'customer_person_days', { ...month, customerId: id, targetMembershipId: id }],
   ['/v1/administration/managed-active-summary', 'managed_people', { ...month, locationId: null, isRunning: null }],
@@ -44,7 +45,7 @@ describe.each(entries)('T117 HTTP %s (%s)', (path, kind, fields) => {
     expect(requestRateLimitScope(path)).not.toBeNull();
     const test = await start(); const response = await test.post();
     expect(response.status).toBe(200);
-    expect(test.querySearch).toHaveBeenCalledWith(kind, { accessToken: 'header.payload.signature', request: test.body });
+    expect(test.querySearch).toHaveBeenCalledWith(kind, { accessToken: 'header.payload.signature', request: test.body, ...(path==='/v3/customers/hours/detail'?{includeCustomerVersion:true}:{}) });
   });
   it('rejects a membership header instead of taking identity from it', async () => {
     const test = await start(); const response = await test.post({}, { 'x-taptime-expected-membership-id': id });

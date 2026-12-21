@@ -4,11 +4,11 @@ import {WorkModeField} from './WorkModeField';
 import {useAssignedTargets,combineTargets,targetLabel,targetKey} from '../../mobile/src/search/useAssignedTargets';
 import {useSearchPages} from '../../mobile/src/search/useSearchPages';
 import {SearchField,SearchStatus} from './SearchControls';
-import {TimeFields,resolveTimeFields,advanceTimeField} from './TimeFields';
+import {TimeFields,useTimeFields,advanceTimeField} from './TimeFields';
 import { RequiredForm } from './RequiredForm';
 import {VoidTimeForm} from './TimeVoidControls';
 import type { Notice } from './contracts';
-import { createContext,useContext,useEffect,useRef,useState,type ReactNode } from 'react';
+import { createContext,useContext,useEffect,useId,useRef,useState,type ReactNode } from 'react';
 import { businessDay,formatZonedDateTime,toZonedMinuteInput,hasVisibleText } from '@taptime/core';
 import { awaitAdministrationStopArchive, ADMINISTRATION_ARCHIVE_PENDING, ADMINISTRATION_ARCHIVE_TIMEOUT, administrationStopMessage, isAdministrationStopResult, type SafeOwnTimeRecord } from '@taptime/mobile-work-contract';
 import type { AdminWebCapability,AdminWebState } from './contracts';
@@ -77,12 +77,13 @@ export function TimeRecordControls({record,directStop=false,inline=false}:{recor
 }
 function TimeEditForm({kind,day,record,onClose}:{kind:Exclude<TimeEditInput['kind'],'void'>;day?:string;record?:SafeOwnTimeRecord;onClose:()=>void}) {
   const context=useContext(TimeEditingContext)!;
+  const commentHint = useId();
   const [workMode,setWorkMode]=useState<WorkMode|''>('');
   const modeVisible=!!context.state.workModeEnabled && (kind==='backfill'||kind==='correct');
   const selectedMode=modeVisible && workMode ? {workMode} : {};
   const [originalEnd]=useState(()=>kind==='stop'?new Date().toISOString():record?.stoppedAt);
   const [date,setDate]=useState(()=>(kind==='stop'?originalEnd:record?.startedAt)?toZonedMinuteInput((kind==='stop'?originalEnd:record?.startedAt)!).slice(0,10):day??'');
-  const [start,setStart]=useState(record?toZonedMinuteInput(record.startedAt).slice(11):'08:00');
+  const [start,setStart]=useState(()=>record?toZonedMinuteInput(record.startedAt).slice(11):'08:00');
   const [end,setEnd]=useState(()=>originalEnd?toZonedMinuteInput(originalEnd).slice(11):'17:00');
   const [selected,setSelected]=useState(''),[comment,setComment]=useState(kind==='comment'?record?.details?.comment??'':'');
   const [reason,setReason]=useState(''),[notice,setNotice]=useState<Notice|null>(null),[saving,setSaving]=useState(false);
@@ -102,24 +103,26 @@ function TimeEditForm({kind,day,record,onClose}:{kind:Exclude<TimeEditInput['kin
   const favorites=page.state.search===null?assigned.state.items:[];
   const target=combineTargets(page.state.items,favorites).find(t=>`${t.targetType}:${t.targetId}`===selected);
   useEffect(()=>{if(page.state.status==='ready'&&!page.state.busy&&!page.state.failed&&!assigned.state.busy&&selected&&!target)setSelected('');},[page.state,selected,target]);
-  const olderOwn=own && (date.slice(0,7)!==context.today.slice(0,7) || (!!record && businessDay(record.startedAt).slice(0,7)!==context.today.slice(0,7)));
+  // A comment cannot move the entry into another payroll month.
+  const priorStart=kind==='comment'?undefined:record?.startedAt;
+  const olderOwn=own && (date.slice(0,7)!==context.today.slice(0,7) || (!!priorStart && businessDay(priorStart).slice(0,7)!==context.today.slice(0,7)));
   const restrictMonth=own && !allowsOlder(context) && (kind==='backfill'||kind==='correct');
   const changingMode=kind==='correct' && !!selectedMode.workMode;
-  const closed=useClosedMonth(context, date.slice(0,7), record?.startedAt);
+  const closed=useClosedMonth(context, date.slice(0,7), priorStart);
   const reasonRequired=closed || (own ? olderOwn && (kind==='backfill'||kind==='correct') : changingMode || context.state.role==='standortleitung');
-  const values={date,start,end,originalStart:record?.startedAt,originalEnd,stopOnly:kind==='stop'};
-  const {startedAt,stoppedAt}=resolveTimeFields(values);
+  const times=useTimeFields({date,start,end,originalStart:record?.startedAt,originalEnd,stopOnly:kind==='stop'});
+  const {startedAt,stoppedAt}=times;
   const save=async()=>{
     if(saving) return;
     if(!context.online || navigator.onLine===false){setNotice({ kind: 'error', text: timeEditMessages.offline });return;}
     let input:TimeEditInput;
     if(kind==='comment') input={kind,record:record!,targetMembershipId:context.targetMembershipId,comment};
     else if(kind==='stop') {
-      if(!stoppedAt){setNotice({ kind: 'error', text: 'Prüfen Sie Datum und Uhrzeit in deutscher Ortszeit. Nicht eindeutige Zeiten bei der Zeitumstellung können nicht übernommen werden.' });return;}
+      if(!stoppedAt){setNotice({ kind: 'error', text: 'Prüfen Sie Datum und Uhrzeit in deutscher Ortszeit.' });return;}
       if((reasonRequired && !hasVisibleText(reason)) || Array.from(reason).length>500){setNotice({ kind: 'error', text: 'Bitte geben Sie einen Grund mit 1 bis 500 Zeichen ein.' });return;}
       input={kind,record:record!,targetMembershipId:context.targetMembershipId,stoppedAt,reason:own?null:reason};
     } else {
-      if(!startedAt || !stoppedAt){setNotice({ kind: 'error', text: 'Prüfen Sie Datum und Uhrzeiten in deutscher Ortszeit. Nicht eindeutige Zeiten bei der Zeitumstellung können nicht übernommen werden.' });return;}
+      if(!startedAt || !stoppedAt){setNotice({ kind: 'error', text: 'Prüfen Sie Datum und Uhrzeiten in deutscher Ortszeit.' });return;}
       if(kind==='backfill') {
         if(page.state.busy||page.state.failed||!target){setNotice({ kind: 'error', text: 'Wählen Sie einen Kunden oder ein Projekt.' });return;}
         if (modeVisible && !workMode) return;
@@ -164,9 +167,12 @@ function TimeEditForm({kind,day,record,onClose}:{kind:Exclude<TimeEditInput['kin
     </div>:null}
     {kind==='correct' && record?<p className="full-field">{target?.displayName??record.targetDisplayName}</p>:null}
     {modeVisible ? <WorkModeField required={kind==='backfill'} value={workMode} onChange={setWorkMode} disabled={saving}/> : null}
-    {kind!=='comment'?<><TimeFields {...values} minDate={restrictMonth?context.today.slice(0,7)+'-01':undefined} maxDate={restrictMonth?context.today:undefined} onDate={setDate} onStart={setStart} onEnd={setEnd} disabled={saving||archivePending} checkInterval={kind==='correct'}/>
+    {kind!=='comment'?<><TimeFields {...times} minDate={restrictMonth?context.today.slice(0,7)+'-01':undefined} maxDate={restrictMonth?context.today:undefined} onDate={setDate} onStart={setStart} onEnd={setEnd} disabled={saving||archivePending} checkInterval={kind==='correct'}/>
 </>:null}
-    {kind==='comment'||(kind==='backfill'&&own)?<label className="full-field">{kind==='comment'?'Kommentar':'Kommentar (optional)'}<textarea required={kind==='comment'} value={comment} disabled={saving||archivePending} onChange={e=>setComment(e.target.value)}/></label>:null}
+    {kind==='comment'||(kind==='backfill'&&own)?<div className="full-field">
+      <label>{kind==='comment'?'Kommentar':'Kommentar (optional)'}<textarea aria-describedby={commentHint} required={kind==='comment'} value={comment} disabled={saving||archivePending} onChange={e=>setComment(e.target.value)}/></label>
+      <p className="supporting" id={commentHint}>Ihr Büro sieht diesen Kommentar. Er steht auch in der Datei mit den Einzelzeiten.</p>
+    </div>:null}
     {kind!=='comment'&&(!own||reasonRequired)?<label className="full-field">{reasonRequired?'Grund (Pflicht)':'Grund (freiwillig)'}<textarea required={reasonRequired} data-field-error={Array.from(reason).length>500?'Bitte höchstens 500 Zeichen eingeben.':undefined} value={reason} disabled={saving||archivePending} onChange={e=>setReason(e.target.value)}/></label>:null}
     {notice?<p className={notice.kind==='error'?'full-field field-error':'full-field'} role={notice.kind==='error'?'alert':'status'}>{notice.text}</p>:null}
     {!context.online?<p role="status">Nur online möglich. Ihre Eingaben bleiben erhalten.</p>:null}

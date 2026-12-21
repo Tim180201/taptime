@@ -169,8 +169,8 @@ export interface AdministrationCoordinator {
   sunSetupRound?: import('@taptime/backend-administration').AdminWriteSessionCoordinator['sunSetupRound'];
   inspectTag?(command:import('@taptime/mobile-work-contract').InspectTagRequest & {readonly accessToken:string}):Promise<import('@taptime/mobile-work-contract').InspectTagResult>;
   reuseTag?(command:ProvisionNfcTagCommand|ProvisionBreakNfcTagCommand):Promise<{readonly status:string;readonly validationFingerprint?:string}>;
-  manageCustomer?(command: import('@taptime/mobile-work-contract').ManageCustomerRequest & {readonly accessToken:string}):Promise<import('@taptime/mobile-work-contract').ManageCustomerResult>;
-  setCustomerQuota?(command: import('@taptime/mobile-work-contract').SetCustomerQuotaRequest & {readonly accessToken:string}): Promise<import('@taptime/mobile-work-contract').SetCustomerQuotaResult>;
+  manageCustomer?: import('@taptime/backend-administration').AdminWriteSessionCoordinator['manageCustomer'];
+  setCustomerQuota?: import('@taptime/backend-administration').AdminWriteSessionCoordinator['setCustomerQuota'];
   createCustomer(
     command: CreateCustomerCommand,
     controls?: AdminCoordinatorControls,
@@ -382,12 +382,12 @@ export type BackendApiRoute =
   | 'manual_lifecycle' | 'manual_lifecycle_v2'
   | 'manual_break_lifecycle'
   | 'customer_hours'
-  | 'customer_hours_detail'
+  | 'customer_hours_detail' | 'customer_hours_detail_v3'
   | 'customer_person_days'
   | 'customer_hours_page'
   | 'admin_sun_start' | 'admin_sun_step'
-  | 'admin_customer_manage' | 'admin_tag_inspect' | 'admin_tag_inspect_v2' | 'admin_tag_inspect_v3' | 'admin_tag_remove' | 'admin_tag_reuse'
-  | 'admin_customer_quota'
+  | 'admin_customer_manage' | 'admin_customer_manage_v2' | 'admin_tag_inspect' | 'admin_tag_inspect_v2' | 'admin_tag_inspect_v3' | 'admin_tag_remove' | 'admin_tag_reuse'
+  | 'admin_customer_quota' | 'admin_customer_quota_v2'
   | 'mobile_own_time'
   | 'mobile_work_targets'
   | 'mobile_work_targets_v2'

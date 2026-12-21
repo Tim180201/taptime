@@ -10,6 +10,16 @@
 - Erkennt die App ohne Netz einen Stopp direkt nach Pausenbeginn als doppelte Erfassung, zeigt sie „Schon erfasst.“ an. Die Pause läuft weiter.
 - Der Betrieb kann die geprüften Basis- und Dienstimages auch dann erneut verwenden, wenn der Anbieter dieselbe Versionsnummer neu vergibt.
 - Die wöchentliche Sicherheitsprüfung zeigt zurückgestellte Paketmeldungen mit Grund und Frist getrennt von neuen oder geänderten Meldungen an.
+- Im Betreiber-Web kannst du die Seite nach einem Anzeigefehler neu laden.
+- Das Portal behält den ersten Menüklick direkt nach dem Laden bei.
+- Hat sich ein Kunde inzwischen geändert, zeigt das Portal den aktuellen Stand und verlangt vor dem Löschen eine neue Bestätigung.
+- Beim Umbenennen im Portal kannst du eine zwischenzeitliche Namensänderung nicht mehr unbemerkt überschreiben.
+- Hat jemand das Stundenkontingent geändert, zeigt das Portal den neuen Wert, bevor du es erneut ändern oder entfernen kannst.
+- Am Kommentarfeld im Portal steht, dass dein Büro den Text sieht und er in der Datei mit den Einzelzeiten erscheint.
+- Bei der Zeitumstellung im Herbst kannst du im Portal zwischen der ersten und der zweiten Stunde wählen.
+- Beim Bestätigen eines Prüffalls erkennst du, welche der beiden Herbststunden gemeint ist.
+- Beim Tippen eines Kommentars im Portal werden unveränderte Uhrzeiten nicht mehr bei jedem Buchstaben neu berechnet.
+
 - Nach einem Anzeigefehler kannst du die App-Ansicht neu laden. Gespeicherte Erfassungen bleiben erhalten.
 - Auch bei großer Schrift kannst du auf kleinen Bildschirmen zu „Neu laden“ scrollen.
 - Bei einem Anzeigefehler gibt die App nur eine allgemeine Fehlermeldung an das Geräteprotokoll weiter.

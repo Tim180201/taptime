@@ -42,3 +42,16 @@ export function isInspectTagResult(v:unknown):v is InspectTagResult {
     && (r.assignment==='customer'?typeof r.customerName==='string'&&r.customerName.length>0&&r.customerName.length<=480:r.customerName===null)
     && (r.locationName===null||typeof r.locationName==='string'&&r.locationName.length>0&&r.locationName.length<=480);
 }
+
+export type ManageCustomerRequestV2 = ManageCustomerRequest & {readonly expectedRowVersion:number};
+export type ManageCustomerResultV2 = ManageCustomerResult | {readonly status:'stale'};
+
+export function isCustomerVersion(value:unknown):value is number {
+  return Number.isSafeInteger(value) && Number(value)>0;
+}
+
+export function isManageCustomerRequestV2(value:unknown):value is ManageCustomerRequestV2 {
+  if(typeof value!=='object' || value===null) return false;
+  const {expectedRowVersion,...base}=value as Record<string,unknown>;
+  return isCustomerVersion(expectedRowVersion) && isManageCustomerRequest(base);
+}

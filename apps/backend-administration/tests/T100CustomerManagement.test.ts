@@ -160,3 +160,63 @@ it('a freed customer tag can become a break tag, with idempotency and no active-
  expect((await pool.query('SELECT assignment_type,target_type,target_customer_id FROM taptime_server.nfc_assignments WHERE nfc_tag_id=$1 AND active',[ids.tagAssignedA])).rows).toEqual([{assignment_type:'break',target_type:null,target_customer_id:null}]);
  expect(await setup.inspectTag({...admin,canonicalPayload})).toMatchObject({status:'succeeded',assignment:'break'});
 });
+
+async function customerVersion() {
+  const result = await pool.query('SELECT row_version FROM taptime_server.customers WHERE id=$1',[ids.customerA]);
+  return Number(result.rows[0].row_version);
+}
+
+it.each(['rename','deactivate'])('rejects stale %s after a rename, keeps the card and accepts a fresh confirmation',async action=>{
+  const expectedRowVersion=await customerVersion();
+  const command={...(action==='rename'?rename('Büro'):deactivate()),expectedRowVersion};
+  expect(await setup.manageCustomer(rename('Neue Werkstatt'))).toEqual({status:'succeeded'});
+  expect(await setup.manageCustomer(command)).toEqual({status:'stale'});
+  const current=await customerVersion();
+  expect((await pool.query('SELECT active,display_name FROM taptime_server.customers WHERE id=$1',[ids.customerA])).rows)
+    .toEqual([{active:true,display_name:'Neue Werkstatt'}]);
+  expect((await pool.query('SELECT active FROM taptime_server.nfc_assignments WHERE id=$1',[ids.assignmentA])).rows).toEqual([{active:true}]);
+  expect((await pool.query('SELECT 1 FROM taptime_server.audit_events WHERE correlation_id=$1',[command.commandId])).rows).toEqual([]);
+  const fresh={...command,expectedRowVersion:current,commandId:randomUUID()};
+  expect(await setup.manageCustomer(fresh)).toEqual({status:'succeeded'});
+  expect(await setup.manageCustomer(fresh)).toEqual({status:'succeeded'});
+});
+
+it('does not replace or remove a newer quota, including the first quota and a cleared quota',async()=>{
+  const quota=(minutes:number|null,expectedMinutes:number|null)=>({...admin,customerId:ids.customerA,minutes,expectedMinutes,commandId:randomUUID()});
+  const first=quota(60,null);
+  expect(await setup.setCustomerQuota(first)).toEqual({status:'succeeded'});
+  expect(await setup.setCustomerQuota(first)).toEqual({status:'succeeded'});
+  expect(await setup.setCustomerQuota(quota(90,null))).toEqual({status:'stale'});
+  expect(await setup.setCustomerQuota(quota(120,60))).toEqual({status:'succeeded'});
+  expect(await setup.setCustomerQuota(quota(null,60))).toEqual({status:'stale'});
+  expect(await setup.setCustomerQuota(quota(90,60))).toEqual({status:'stale'});
+  expect(await setup.setCustomerQuota(quota(null,120))).toEqual({status:'succeeded'});
+  expect(await setup.setCustomerQuota(quota(30,120))).toEqual({status:'stale'});
+  expect((await pool.query('SELECT minutes FROM taptime_server.customer_quota_settings WHERE customer_id=$1 ORDER BY sequence',[ids.customerA])).rows)
+    .toEqual([{minutes:60},{minutes:120},{minutes:null}]);
+});
+
+it.each(['customer','quota','archive'] as const)('compares after a concurrent v1 %s write commits',async kind=>{
+  const version=await customerVersion();
+  const locked=latch(), release=latch();
+  const controls={beforeCommit:async()=>{locked.resolve();await release.promise;}};
+  const quota={...admin,customerId:ids.customerA,minutes:120,commandId:randomUUID()};
+  const first=kind==='quota'?setup.setCustomerQuota(quota,controls):setup.manageCustomer(kind==='archive'?deactivate():rename(),controls);
+  await Promise.race([locked.promise,first.then(()=>{throw new Error('Write did not reach commit');})]);
+  const second=kind==='customer'?setup.manageCustomer({...deactivate(),expectedRowVersion:version})
+    :setup.setCustomerQuota({...quota,commandId:randomUUID(),minutes:90,expectedMinutes:null});
+  try {
+    // Release only after the second transaction actually reaches the database lock.
+    await expect.poll(async()=> (await pool.query(`
+      SELECT EXISTS(SELECT FROM pg_stat_activity WHERE datname=current_database()
+        AND cardinality(pg_blocking_pids(pid))>0 AND query LIKE $1) AS waiting`,
+      [kind==='customer'?'SELECT taptime_server.manage_customer_v2%':'SELECT taptime_server.set_customer_quota_v2%'])).rows[0].waiting).toBe(true);
+  } finally {release.resolve();await Promise.allSettled([first,second]);}
+  expect(await first).toEqual({status:'succeeded'});
+  expect(await second).toEqual({status:kind==='archive'?'forbidden':'stale'});
+});
+
+it('rejects malformed expected values at the coordinator boundary',async()=>{
+  expect(await setup.manageCustomer({...deactivate(),expectedRowVersion:0})).toEqual({status:'invalid_request'});
+  expect(await setup.setCustomerQuota({...admin,customerId:ids.customerA,minutes:60,commandId:randomUUID(),expectedMinutes:31})).toEqual({status:'invalid_request'});
+});

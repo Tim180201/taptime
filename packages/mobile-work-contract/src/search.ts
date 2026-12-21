@@ -32,9 +32,9 @@ export interface CustomerHoursQuotaSummary extends CustomerHoursSummary { readon
 export type CustomerHoursPageResponse = { readonly version: 'customer-hours.v3'; readonly asOf: string; readonly nextCursor: string | null } & (
   { readonly scope: 'self'; readonly customers: readonly CustomerHoursSummary[] }
   | { readonly scope: 'people'; readonly customers: readonly CustomerHoursQuotaSummary[] });
-export type CustomerHoursDetailResponse = { readonly version: 'customer-hours.detail.v1' | 'customer-hours.detail.v2'; readonly asOf: string; readonly nextCursor: string | null } & (
+export type CustomerHoursDetailResponse = { readonly version: 'customer-hours.detail.v1' | 'customer-hours.detail.v2' | 'customer-hours.detail.v3'; readonly asOf: string; readonly nextCursor: string | null } & (
   { readonly scope: 'self'; readonly customer: CustomerHoursSummary; readonly days: readonly CustomerDay[] }
-  | { readonly scope: 'people'; readonly customer: CustomerHoursQuotaSummary; readonly people: readonly CustomerPerson[] });
+  | { readonly scope: 'people'; readonly customer: CustomerHoursQuotaSummary & {readonly rowVersion?: number}; readonly people: readonly CustomerPerson[] });
 export interface CustomerPersonDaysResponse {
   readonly version: 'customer-hours.person-days.v1' | 'customer-hours.person-days.v2'; readonly asOf: string; readonly nextCursor: string | null;
   readonly customer: { readonly customerId: string; readonly displayName: string };
@@ -95,7 +95,7 @@ export interface SearchResponses {
 export type SearchReadResult<K extends SearchKind> = { readonly status: 'succeeded'; readonly response: SearchResponses[K] }
   | { readonly status: 'invalid_request' | 'unauthorized' | 'forbidden' | 'not_found' | 'location_scope_forbidden' | 'authority_rejected' | 'unavailable' };
 export interface SearchReader<K extends SearchKind> {
-  querySearch<T extends K>(kind: T, command: { readonly accessToken: string; readonly includeWorkMode?: boolean; readonly request: SearchRequests[T] }): Promise<SearchReadResult<T>>;
+  querySearch<T extends K>(kind: T, command: { readonly accessToken: string; readonly includeWorkMode?: boolean; readonly includeCustomerVersion?: boolean; readonly request: SearchRequests[T] }): Promise<SearchReadResult<T>>;
 }
 const object = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const fields: Record<SearchKind, readonly string[]> = {

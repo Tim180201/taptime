@@ -13,12 +13,12 @@ import { MANAGED_PEOPLE_ACCEPT_V7, MANAGED_PEOPLE_ACCEPT_V6, parseSearchRequest,
 import { isTargetAssignmentChangeRequest, parseTargetAssignmentQuery, parseQuotaAlertsQuery } from '@taptime/mobile-work-contract';
 import { isIsoTimestamp } from '@taptime/core';
 import {isInspectTagRequest,isRemoveNfcTagRequest} from '@taptime/mobile-work-contract';
-import {isManageCustomerRequest} from '@taptime/mobile-work-contract';
+import {isManageCustomerRequest, isManageCustomerRequestV2} from '@taptime/mobile-work-contract';
 import { APP_VERSION_HEADER, APP_UPDATE_MESSAGE, MOBILE_SESSION_V2, MOBILE_SESSION_V3, MOBILE_SESSION_V4, MOBILE_SESSION_V5, WEB_SESSION_V3, parseAppVersion } from '@taptime/mobile-work-contract';
 import minimumAppBuilds from './minimumAppBuilds.json';
 import { SUN_OFFLINE_LIFECYCLE_PATH, isOfflineSequenceSkipCommand } from '@taptime/offline-sync-contract';
 import {isVoidTimeRequest,isVoidedTimeQuery} from '@taptime/mobile-work-contract';
-import { isCustomerHoursRequest, isSetCustomerQuotaRequest } from '@taptime/mobile-work-contract';
+import { isCustomerHoursRequest, isSetCustomerQuotaRequest, isSetCustomerQuotaRequestV2 } from '@taptime/mobile-work-contract';
 import { isOrganizationPausedError } from '@taptime/backend-identity';
 import { isBackfillTargetQueryRequest, isAdministrationStopRequest, TIME_CALENDAR_ACCEPT_V2, TIME_CALENDAR_ACCEPT, TIME_DETAILS_ACCEPT, TIME_DETAILS_ACCEPT_V3, isBackfillTimeRequest, isCommentTimeRequest } from '@taptime/mobile-work-contract';
 import { OPERATOR_SUN_HEALTH_ACCEPT, OPERATOR_ADMIN_SIGN_IN_ACCEPT, OPERATOR_USAGE_ACCEPT, OPERATOR_BRANDING_ACCEPT, OPERATOR_WORK_MODE_ACCEPT, OPERATOR_PACKAGE_ACCEPT, OPERATOR_NAMED_ADMIN_ACCEPT } from './OperatorCoordinator.js';
@@ -112,6 +112,7 @@ export const BACKEND_HTTP_ROUTES = Object.freeze({
   '/v1/lock-screen/action': 'lock_screen_action',
   '/v2/customers/hours/query': 'customer_hours_page',
   '/v2/customers/hours/detail': 'customer_hours_detail',
+  '/v3/customers/hours/detail': 'customer_hours_detail_v3',
   '/v1/customers/hours/person-days': 'customer_person_days',
   '/v1/administration/target-assignments/change': 'admin_target_assignment_change',
   '/v1/administration/target-assignments/query': 'admin_target_assignment_query',
@@ -165,7 +166,9 @@ export const BACKEND_HTTP_ROUTES = Object.freeze({
   '/v1/administration/nfc-tags/remove':'admin_tag_remove',
   '/v1/administration/nfc-tags/reuse':'admin_tag_reuse',
   '/v1/administration/customers/manage': 'admin_customer_manage',
+  '/v2/administration/customers/manage': 'admin_customer_manage_v2',
   '/v1/administration/customers/quota': 'admin_customer_quota',
+  '/v2/administration/customers/quota': 'admin_customer_quota_v2',
   '/v1/mobile/own-time/query': 'mobile_own_time',
   '/v1/mobile/work-targets/query': 'mobile_work_targets',
   '/v2/lifecycle-events/manual': 'manual_lifecycle_v2',
@@ -498,7 +501,7 @@ async function handleRequest(
       || route === 'time_comment'
       || route === 'time_void'
       || route === 'time_voided_query'
-      || route === 'customer_hours_detail'
+      || route === 'customer_hours_detail' || route === 'customer_hours_detail_v3'
       || route === 'customer_person_days'
       || route === 'customer_hours_page'
       || route === 'customer_quota_alerts'
@@ -777,8 +780,9 @@ async function handleRequest(
     }catch(error){if(isOrganizationPausedError(error)){respondError(response,403,'organization_paused');return;}respondError(response,503,'service_unavailable');}
     return;
   }
-  if (route === 'admin_customer_manage') {
-    if(!isManageCustomerRequest(body)){respondError(response,400,'invalid_request');return;}
+  if (route === 'admin_customer_manage' || route === 'admin_customer_manage_v2') {
+    const valid = route === 'admin_customer_manage_v2' ? isManageCustomerRequestV2 : isManageCustomerRequest;
+    if(!valid(body)){respondError(response,400,'invalid_request');return;}
     if(!dependencies.administration.manageCustomer){respondError(response,503,'service_unavailable');return;}
     try {
       const result=await withTimeout(dependencies.administration.manageCustomer({...body,accessToken}),timeoutMilliseconds);
@@ -787,12 +791,13 @@ async function handleRequest(
     }catch(error){if(isOrganizationPausedError(error)){respondError(response,403,'organization_paused');return;}respondError(response,503,'service_unavailable');}
     return;
   }
-  if (route === 'admin_customer_quota') {
-    if (!isSetCustomerQuotaRequest(body)) {respondError(response,400,'invalid_request');return;}
+  if (route === 'admin_customer_quota' || route === 'admin_customer_quota_v2') {
+    const valid = route === 'admin_customer_quota_v2' ? isSetCustomerQuotaRequestV2 : isSetCustomerQuotaRequest;
+    if (!valid(body)) {respondError(response,400,'invalid_request');return;}
     if (!dependencies.administration.setCustomerQuota) {respondError(response,503,'service_unavailable');return;}
     try {
       const result=await withTimeout(dependencies.administration.setCustomerQuota({...body,accessToken}),timeoutMilliseconds);
-      respondJson(response,result.status==='succeeded'?200:result.status==='command_id_conflict'?409:result.status==='forbidden'?403:result.status==='unauthorized'?401:result.status==='invalid_request'?400:503,result);
+      respondJson(response,result.status==='succeeded'?200:result.status==='command_id_conflict'||result.status==='stale'?409:result.status==='forbidden'?403:result.status==='unauthorized'?401:result.status==='invalid_request'?400:503,result);
     } catch(error) {
       if(isOrganizationPausedError(error)){respondError(response,403,'organization_paused');return;}
       respondError(response,503,'service_unavailable');
@@ -847,7 +852,9 @@ async function handleRequest(
     if (!reader?.querySearch) { respondError(response, 503, 'service_unavailable'); return; }
     // Rejections are fixed codes. The shared exception handler logs only route and
     // correlation ID; request bodies, SQL messages and search terms never enter it.
-    const result = await withTimeout(reader.querySearch(kind, { accessToken, request: parsed, ...((kind === 'customer_person_days' || kind === 'customer_detail') && request.headers.accept === WORK_MODE_ACCEPT ? {includeWorkMode:true} : {}) }), timeoutMilliseconds);
+    const result = await withTimeout(reader.querySearch(kind, { accessToken, request: parsed,
+      ...(route === 'customer_hours_detail_v3' ? {includeCustomerVersion:true} : {}),
+      ...((kind === 'customer_person_days' || kind === 'customer_detail') && request.headers.accept === WORK_MODE_ACCEPT ? {includeWorkMode:true} : {}) }), timeoutMilliseconds);
     if (result.status === 'succeeded') {
       // The installed App's v3 parser rejects additional fields. Only v4 exposes sign-ins.
       const value = route === 'admin_employee_memberships_projection_v3' && 'employeeMemberships' in result.response
@@ -864,7 +871,7 @@ async function handleRequest(
   };
   if (route === 'customer_hours_page') { await searchRead('customer_hours', dependencies.mobileWorkReader); return; }
   if (route === 'customer_person_days') { response.setHeader('Vary','Accept'); await searchRead('customer_person_days', dependencies.mobileWorkReader); return; }
-  if (route === 'customer_hours_detail') { response.setHeader('Vary','Accept'); await searchRead('customer_detail', dependencies.mobileWorkReader); return; }
+  if (route === 'customer_hours_detail' || route === 'customer_hours_detail_v3') { response.setHeader('Vary','Accept'); await searchRead('customer_detail', dependencies.mobileWorkReader); return; }
   if (route === 'mobile_work_targets_v2') { await searchRead('work_targets', dependencies.mobileWorkReader); return; }
   if (route === 'admin_project_query_v2') { await searchRead('projects', dependencies.projectAdministration); return; }
   if (route === 'admin_time_backfill_targets_v2') { await searchRead('backfill_targets', dependencies.timeReview); return; }
@@ -3406,7 +3413,9 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
     case 'admin_sun_start': case 'admin_sun_step':
     case 'admin_tag_inspect': case 'admin_tag_inspect_v2': case 'admin_tag_inspect_v3': case 'admin_tag_remove': case 'admin_tag_reuse':
     case 'admin_customer_manage':
+    case 'admin_customer_manage_v2':
     case 'admin_customer_quota':
+    case 'admin_customer_quota_v2':
     case 'admin_create_customer':
     case 'admin_resend_employee_account_invitation': case 'admin_create_employee_account_invitation':
     case 'admin_create_employee_invitation':
@@ -3497,6 +3506,7 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
     case 'manual_break_lifecycle':
       return 'lifecycle_ingestion_failed';
     case 'customer_hours_detail':
+    case 'customer_hours_detail_v3':
     case 'customer_person_days':
     case 'customer_hours_page':
     case 'customer_hours':
@@ -3533,7 +3543,7 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
 function isAdministrationRoute(route: Route): boolean {
   if (route === 'admin_sun_start' || route === 'admin_sun_step') return true;
   if (route === 'admin_target_assignment_change' || route === 'admin_target_assignment_query') return true;
-  return route === 'admin_tag_inspect_v3' || route === 'admin_tag_inspect_v2' || route === 'admin_tag_remove' || route === 'admin_tag_inspect' || route === 'admin_tag_reuse' || route === 'admin_customer_manage' || route === 'admin_customer_quota' || route === 'admin_create_customer'
+  return route === 'admin_tag_inspect_v3' || route === 'admin_tag_inspect_v2' || route === 'admin_tag_remove' || route === 'admin_tag_inspect' || route === 'admin_tag_reuse' || route === 'admin_customer_manage' || route === 'admin_customer_manage_v2' || route === 'admin_customer_quota' || route === 'admin_customer_quota_v2' || route === 'admin_create_customer'
     || route === 'admin_resend_employee_account_invitation'
     || route === 'admin_create_employee_account_invitation'
     || route === 'admin_create_employee_invitation'

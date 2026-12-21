@@ -11,7 +11,7 @@ import {normalizeSearch} from '../../mobile/src/search/search';
 import type { SearchKind, SearchResponses, SearchRequests } from '@taptime/mobile-work-contract';
 import type { ClientSearchRequest, PageResult } from '../../mobile/src/search/search';
 import { businessDay, dayStart, shiftDay, timeIntervalError } from '@taptime/core';
-import type {CustomerManagementChange,ManageCustomerResult} from '@taptime/mobile-work-contract';
+import type {CustomerManagementChange,ManageCustomerResultV2} from '@taptime/mobile-work-contract';
 import { captureFeedback } from '@taptime/mobile-work-contract';
 import { normalizeCustomerNameV1 } from '@taptime/administration-contract/names';
 import {isVoidTimeRequest,loadVoidedTimePages,type VoidedTimeSelection} from '@taptime/mobile-work-contract';
@@ -290,7 +290,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
 
   private pendingCustomerManagement:{key:string;commandId:string;generation:number}|null=null;
   private customerManagementBusy=false;
-  async manageCustomer(customerId:string,change:CustomerManagementChange):Promise<ManageCustomerResult> {
+  async manageCustomer(customerId:string,change:CustomerManagementChange,expectedRowVersion:number):Promise<ManageCustomerResultV2> {
     const session=this.session,generation=this.generation;
     if(this.state.status!=='ready'||!session||session.role==='employee')return {status:'forbidden'};
     if(this.customerManagementBusy)return {status:'unavailable'};
@@ -299,14 +299,14 @@ export class AdminWebCoordinator implements AdminWebCapability {
       if(name.status!=='valid')return {status:'invalid_request'};
       change={action:'rename',displayName:name.canonicalName};
     }
-    const key=JSON.stringify([customerId,change]);
+    const key=JSON.stringify([customerId,change,expectedRowVersion]);
     if(this.pendingCustomerManagement?.key!==key||this.pendingCustomerManagement.generation!==generation)
       this.pendingCustomerManagement={key,commandId:crypto.randomUUID(),generation};
     const pending=this.pendingCustomerManagement;
     this.customerManagementBusy=true;
     try{
       const result=await this.safeSectionRead(()=>this.auth.withAccessToken(token=>this.api.manageCustomer?.(token,
-        {expectedMembershipId:session.membershipId,commandId:pending.commandId,customerId,...change})??Promise.resolve({status:'unreachable'})));
+        {expectedMembershipId:session.membershipId,commandId:pending.commandId,customerId,...change,expectedRowVersion})??Promise.resolve({status:'unreachable'})));
       if(generation!==this.generation||session!==this.session||this.state.status!=='ready')return {status:'forbidden'};
       if(result.status==='succeeded'){
         if(result.value.status==='succeeded'&&this.pendingCustomerManagement===pending)this.pendingCustomerManagement=null;
@@ -317,16 +317,16 @@ export class AdminWebCoordinator implements AdminWebCapability {
   }
 
   private pendingQuota: {key:string;commandId:string;generation:number}|null=null;
-  async setCustomerQuota(customerId:string,minutes:number|null):Promise<import('@taptime/mobile-work-contract').SetCustomerQuotaResult> {
+  async setCustomerQuota(customerId:string,minutes:number|null,expectedMinutes:number|null):Promise<import('@taptime/mobile-work-contract').SetCustomerQuotaResultV2> {
     const session=this.session,generation=this.generation;
     if(this.state.status!=='ready' || !session || session.role==='employee') return {status:'forbidden'};
-    const key=JSON.stringify([customerId,minutes]);
+    const key=JSON.stringify([customerId,minutes,expectedMinutes]);
     if(this.pendingQuota?.key!==key || this.pendingQuota.generation!==generation) this.pendingQuota={key,commandId:crypto.randomUUID(),generation};
     const pending=this.pendingQuota;
     const result=await this.safeSectionRead(()=>this.auth.withAccessToken(token=>this.api.setCustomerQuota?.(token,
-      {expectedMembershipId:session.membershipId,customerId,minutes,commandId:pending.commandId})??Promise.resolve({status:'unreachable'})));
+      {expectedMembershipId:session.membershipId,customerId,minutes,expectedMinutes,commandId:pending.commandId})??Promise.resolve({status:'unreachable'})));
     if(generation!==this.generation || session!==this.session || this.state.status!=='ready') return {status:'forbidden'};
-    if(result.status==='succeeded'){if(this.pendingQuota===pending)this.pendingQuota=null;return {status:'succeeded'};}
+    if(result.status==='succeeded'){if(this.pendingQuota===pending)this.pendingQuota=null;return result.value;}
     return {status:result.status==='rejected'?'forbidden':'unavailable'};
   }
 

@@ -9,9 +9,9 @@ import { defaultRoute } from '../src/navigation';
 import type { AdminWebCapability } from '../src/contracts';
 
 const id=(n:number)=>`13800000-0000-4000-8000-${String(n).padStart(12,'0')}`;
-const customer={customerId:id(1),displayName:'Kunde A',active:true,workDurationSeconds:7200,running:false,quotaSeconds:null,quotaStage:'none'};
+const customer={rowVersion:1,customerId:id(1),displayName:'Kunde A',active:true,workDurationSeconds:7200,running:false,quotaSeconds:null,quotaStage:'none'};
 const person={membershipId:id(2),displayName:'Anna',workDurationSeconds:7200,running:false};
-const detail={version:'customer-hours.detail.v1',scope:'people',asOf:'2026-10-27T09:00:00.000Z',customer,people:[person],nextCursor:null};
+const detail={version:'customer-hours.detail.v3',scope:'people',asOf:'2026-10-27T09:00:00.000Z',customer,people:[person],nextCursor:null};
 beforeEach(()=>{
   HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};
   HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};
@@ -55,6 +55,46 @@ it('T138: opens days for the selected person, keeps that person on month change,
   fireEvent.click(screen.getByRole('button',{name:'Nächster Monat'}));
   fireEvent.click(await screen.findByRole('button',{name:'Erneut versuchen'}));
   expect(await screen.findByText('02.10.2026')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Alle Bereiche aktualisieren'}));
+  expect(await screen.findByText('02.10.2026')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button',{name:'Zurück zum Kunden'}));
   await waitFor(()=>expect(screen.getByRole('button',{name:/Tage von Anna/})).toBeInTheDocument());
+});
+
+it('refreshes after a conflict and requires a separate confirmation showing the new name',async()=>{
+  const updated={...customer,rowVersion:2,displayName:'Neuer Name'};
+  const querySearch=vi.fn().mockResolvedValueOnce({status:'ready',value:detail})
+    .mockResolvedValue({status:'ready',value:{...detail,customer:updated}});
+  const manageCustomer=vi.fn().mockResolvedValueOnce({status:'stale'}).mockResolvedValue({status:'succeeded'});
+  const administration={querySearch,manageCustomer,getState:()=>({status:'ready',role:'administrator'})} as unknown as AdminWebCapability;
+  render(<CustomersView administration={administration} route={{...defaultRoute('kunden'),customerId:customer.customerId}} navigate={()=>{}}/>);
+  fireEvent.click(await screen.findByText('Kunde löschen'));
+  fireEvent.click(screen.getByText('Löschen bestätigen'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/inzwischen geändert/);
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(manageCustomer).toHaveBeenCalledOnce();
+  fireEvent.click(await screen.findByText('Kunde löschen'));
+  expect(screen.getByRole('alertdialog')).toHaveTextContent('Kunde Neuer Name löschen?');
+  fireEvent.click(screen.getByText('Löschen bestätigen'));
+  await waitFor(()=>expect(manageCustomer).toHaveBeenLastCalledWith(customer.customerId,{action:'deactivate'},updated.rowVersion));
+});
+
+it('does not silently change the open confirmation when a later detail page arrives',async()=>{
+  const manageCustomer=vi.fn().mockResolvedValue({status:'stale'});
+  const props={administration:{manageCustomer} as unknown as AdminWebCapability,onSaved:vi.fn()};
+  const view=render(<CustomerManagement {...props} customer={customer}/>);
+  fireEvent.click(screen.getByText('Kunde löschen'));
+  view.rerender(<CustomerManagement {...props} customer={{...customer,displayName:'Neu',rowVersion:2}}/>);
+  expect(screen.getByRole('alertdialog')).toHaveTextContent('Kunde Kunde A löschen?');
+  fireEvent.click(screen.getByText('Löschen bestätigen'));
+  await waitFor(()=>expect(manageCustomer).toHaveBeenCalledWith(customer.customerId,{action:'deactivate'},customer.rowVersion));
+});
+
+it('offers no rename or deletion without a customer version',async()=>{
+  const value={...detail,customer:{...customer,rowVersion:undefined}};
+  const administration={querySearch:async()=>({status:'ready',value}),getState:()=>({status:'ready',role:'administrator'})} as unknown as AdminWebCapability;
+  render(<CustomersView administration={administration} route={{...defaultRoute('kunden'),customerId:customer.customerId}} navigate={()=>{}}/>);
+  await screen.findByRole('button',{name:/Tage von Anna/});
+  expect(screen.queryByText('Kunde löschen')).toBeNull();
+  expect(screen.queryByText('Kunde umbenennen')).toBeNull();
 });

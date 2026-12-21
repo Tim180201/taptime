@@ -48,7 +48,7 @@ it('web client accepts exact self schema and rejects a person breakdown in self 
  expect(fetcher.mock.calls[0]![0]).toBe('/v1/customers/hours/query');
 });
 it('T100 allows rename and requires explicit deletion confirmation, preserving the running-time message',async()=>{
- const value:CustomerHoursResponse={...people,customers:people.customers.map(c=>({...c,active:true}))};
+ const value:CustomerHoursResponse={...people,customers:people.customers.map(c=>({...c,active:true,rowVersion:7}))};
  const manageCustomer=vi.fn<NonNullable<AdminWebCapability['manageCustomer']>>().mockResolvedValue({status:'running_time'});
  const readCustomerHours=vi.fn(async()=>({status:'ready' as const,value}));
  render(<CustomersView administration={{getState:()=>({status:'ready',role:'administrator'}),readCustomerHours,querySearch:customerSearch(readCustomerHours),manageCustomer} as unknown as AdminWebCapability} route={defaultRoute('kunden')} navigate={()=>{}}/>);
@@ -58,13 +58,13 @@ it('T100 allows rename and requires explicit deletion confirmation, preserving t
  expect(manageCustomer).not.toHaveBeenCalled();
  fireEvent.click(screen.getByText('Löschen bestätigen'));
  expect(await screen.findByText('Erst die laufende Zeit beenden')).toBeInTheDocument();
- expect(manageCustomer).toHaveBeenCalledWith(cid,{action:'deactivate'});
+ expect(manageCustomer).toHaveBeenCalledWith(cid,{action:'deactivate'},7);
  fireEvent.click(screen.getByText('Abbrechen'));
  fireEvent.click(screen.getByText('Kunde umbenennen'));
  fireEvent.change(screen.getByLabelText('Neuer Kundenname'),{target:{value:'Bestehender Name'}});
  manageCustomer.mockResolvedValueOnce({status:'succeeded'});
  fireEvent.click(screen.getByText('Namen speichern'));
  await screen.findByRole('button',{name:'Kunde umbenennen'});
- expect(manageCustomer).toHaveBeenLastCalledWith(cid,{action:'rename',displayName:'Bestehender Name'});
+ expect(manageCustomer).toHaveBeenLastCalledWith(cid,{action:'rename',displayName:'Bestehender Name'},7);
  await waitFor(()=>expect(readCustomerHours).toHaveBeenCalledTimes(3));
 });

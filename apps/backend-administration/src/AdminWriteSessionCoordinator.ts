@@ -4,8 +4,8 @@ import { isTargetAssignmentChangeRequest, type TargetAssignmentChangeRequest, ty
 import type { SearchRequests, SearchReadResult, SearchSetupResponse } from '@taptime/mobile-work-contract';
 import {isRemoveNfcTagRequest,type RemoveNfcTagRequest,type RemoveNfcTagResult,type InspectTagResultV2,type InspectTagResultV3} from '@taptime/mobile-work-contract';
 import {isInspectTagRequest,type InspectTagRequest,type InspectTagResult} from '@taptime/mobile-work-contract';
-import { isManageCustomerRequest, type ManageCustomerRequest, type ManageCustomerResult } from '@taptime/mobile-work-contract';
-import { isSetCustomerQuotaRequest, type SetCustomerQuotaRequest, type SetCustomerQuotaResult } from '@taptime/mobile-work-contract';
+import { isManageCustomerRequest, isManageCustomerRequestV2, type ManageCustomerRequest, type ManageCustomerRequestV2, type ManageCustomerResultV2 } from '@taptime/mobile-work-contract';
+import { isSetCustomerQuotaRequest, isSetCustomerQuotaRequestV2, type SetCustomerQuotaRequest, type SetCustomerQuotaRequestV2, type SetCustomerQuotaResultV2 } from '@taptime/mobile-work-contract';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   createCustomerCommandDigestV1,
@@ -1002,13 +1002,16 @@ export class AdminWriteSessionCoordinator {
     },customerId);
   }
 
-  async manageCustomer(command: ManageCustomerRequest & {readonly accessToken:string}, controls:AdminCoordinatorControls={}):Promise<ManageCustomerResult> {
+  async manageCustomer(command: (ManageCustomerRequest | ManageCustomerRequestV2) & {readonly accessToken:string}, controls:AdminCoordinatorControls={}):Promise<ManageCustomerResultV2> {
     const {accessToken,...request}=command;
-    if(!isManageCustomerRequest(request)) return {status:'invalid_request'};
-    return this.runWithAuthority<ManageCustomerResult>(accessToken,request.expectedMembershipId as MembershipId,request.commandId,controls,async client=>{
-      const result=await client.query<{result:ManageCustomerResult['status']}>(
-        'SELECT taptime_server.manage_customer_v1($1,$2,$3,$4) AS result',
-        [request.customerId,request.action,request.action==='rename'?request.displayName:null,request.commandId]);
+    if(!isManageCustomerRequest(request) && !isManageCustomerRequestV2(request)) return {status:'invalid_request'};
+    return this.runWithAuthority<ManageCustomerResultV2>(accessToken,request.expectedMembershipId as MembershipId,request.commandId,controls,async client=>{
+      const result=await client.query<{result:ManageCustomerResultV2['status']}>(
+        'expectedRowVersion' in request
+          ? 'SELECT taptime_server.manage_customer_v2($1,$2,$3,$4,$5) AS result'
+          : 'SELECT taptime_server.manage_customer_v1($1,$2,$3,$4) AS result',
+        [request.customerId,request.action,request.action==='rename'?request.displayName:null,request.commandId,
+          ...('expectedRowVersion' in request ? [request.expectedRowVersion] : [])]);
       return {disposition:'commit',value:{status:result.rows[0]!.result}};
     },null);
   }
@@ -1040,12 +1043,15 @@ export class AdminWriteSessionCoordinator {
       }, null);
   }
 
-  async setCustomerQuota(command: SetCustomerQuotaRequest & {readonly accessToken:string}, controls:AdminCoordinatorControls={}):Promise<SetCustomerQuotaResult> {
+  async setCustomerQuota(command: (SetCustomerQuotaRequest | SetCustomerQuotaRequestV2) & {readonly accessToken:string}, controls:AdminCoordinatorControls={}):Promise<SetCustomerQuotaResultV2> {
     const {accessToken,...request}=command;
-    if(!isSetCustomerQuotaRequest(request)) return {status:'invalid_request'};
-    return this.runWithAuthority<SetCustomerQuotaResult>(accessToken,request.expectedMembershipId as MembershipId,request.commandId,controls,async client=>{
-      const result=await client.query<{result:'succeeded'|'command_id_conflict'}>(
-        'SELECT taptime_server.set_customer_quota_v1($1,$2,$3) AS result',[request.customerId,request.minutes,request.commandId]);
+    if(!isSetCustomerQuotaRequest(request) && !isSetCustomerQuotaRequestV2(request)) return {status:'invalid_request'};
+    return this.runWithAuthority<SetCustomerQuotaResultV2>(accessToken,request.expectedMembershipId as MembershipId,request.commandId,controls,async client=>{
+      const result=await client.query<{result:SetCustomerQuotaResultV2['status']}>(
+        'expectedMinutes' in request
+          ? 'SELECT taptime_server.set_customer_quota_v2($1,$2,$3,$4) AS result'
+          : 'SELECT taptime_server.set_customer_quota_v1($1,$2,$3) AS result',
+        [request.customerId,request.minutes,request.commandId,...('expectedMinutes' in request ? [request.expectedMinutes] : [])]);
       return {disposition:'commit',value:{status:result.rows[0]!.result}};
     },request.customerId);
   }

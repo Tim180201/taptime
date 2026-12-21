@@ -588,3 +588,17 @@ it('displays configured SUN keys in operator health', async () => {
   expect(await screen.findByText('vorhanden')).toBeVisible();
   expect(screen.getByText('SUN-Schlüssel')).toBeVisible();
 });
+
+it('offers a reload after a rendering failure without showing the error details', () => {
+  const snapshot = vi.spyOn(runtime, 'getSnapshot').mockImplementation(() => { throw new Error('private detail'); });
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    render(<App runtime={runtime} />);
+    const alert = screen.getByRole('alert');
+    expect(alert).not.toHaveTextContent('private detail');
+    expect(within(alert).getByRole('button', {name:'Neu laden'})).toBeEnabled();
+  } finally {
+    snapshot.mockRestore();
+    log.mockRestore();
+  }
+});

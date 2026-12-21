@@ -12,7 +12,8 @@ import {parseQuotaAlertsQuery,parseTargetAssignmentQuery,isTargetAssignmentChang
 import { parseMembershipSearchResponse, parseSearchRequest, MANAGED_PEOPLE_ACCEPT_V6, type SearchKind, type SearchRequests, type SearchResponses } from '@taptime/mobile-work-contract';
 import { parseSearchResponse, searchPaths } from '../../mobile/src/search/search';
 import {isRemoveNfcTagRequest,isRemoveNfcTagResult,type RemoveNfcTagRequest,type RemoveNfcTagResult} from '@taptime/mobile-work-contract';
-import {isManageCustomerRequest,isManageCustomerResult,type ManageCustomerRequest,type ManageCustomerResult} from '@taptime/mobile-work-contract';
+import {isCustomerVersion, isManageCustomerRequestV2, isManageCustomerResult, isSetCustomerQuotaRequestV2,
+  type ManageCustomerRequestV2, type ManageCustomerResultV2, type SetCustomerQuotaRequestV2, type SetCustomerQuotaResultV2} from '@taptime/mobile-work-contract';
 import { RECOVERY_REVIEW_MAXIMUM_RESPONSE_BYTES, RECOVERY_LIFECYCLE_ACCEPT, parseRestoreReviewReceipt, type RestoreReviewRequest, parseReviewItemQueryResponseV5 } from '@taptime/time-review-contract';
 import {isVoidTimeRequest,isVoidTimeResult,isVoidedTimeQuery,isVoidedTimeResponse,type VoidTimeResult,type VoidedTimeResponse,type VoidedTimeQuery} from '@taptime/mobile-work-contract';
 import { isCustomerHoursRequest, isCustomerHoursResponse, type CustomerHoursRequest, type CustomerHoursResponse } from '@taptime/mobile-work-contract';
@@ -117,8 +118,8 @@ export interface AdminWebApiPort {
   changeTargetAssignment?(token:string,request:TargetAssignmentChangeRequest):Promise<ApiResult<TargetAssignmentChangeResult>>;
   querySearch?<K extends SearchKind>(token:string,kind:K,request:SearchRequests[K]):Promise<ApiResult<SearchResponses[K]>>;
   removeTag?(token:string,request:RemoveNfcTagRequest):Promise<ApiResult<RemoveNfcTagResult>>;
-  manageCustomer?(token:string,request:ManageCustomerRequest):Promise<ApiResult<ManageCustomerResult>>;
-  setCustomerQuota?(token:string,request:import('@taptime/mobile-work-contract').SetCustomerQuotaRequest):Promise<ApiResult<true>>;
+  manageCustomer?(token:string,request:ManageCustomerRequestV2):Promise<ApiResult<ManageCustomerResultV2>>;
+  setCustomerQuota?(token:string,request:SetCustomerQuotaRequestV2):Promise<ApiResult<SetCustomerQuotaResultV2>>;
   customerHours?(token: string, request: CustomerHoursRequest): Promise<ApiResult<CustomerHoursResponse>>;
   onOrganizationPaused?(listener: (token: string) => Promise<void>): () => void;
   stopTime?(token: string, request: unknown): Promise<ApiResult<AdministrationStopResult>>;
@@ -297,19 +298,22 @@ export class AdminWebApiClient implements AdminWebApiPort {
     return this.request('/v1/administration/nfc-tags/remove',token,'POST',request,value=>isRemoveNfcTagResult(value)?value:null,
       false,false,maximumJsonBodyBytes,false,false,false,false,[200,400,409,503]);
   }
-  async manageCustomer(token:string,request:ManageCustomerRequest):Promise<ApiResult<ManageCustomerResult>> {
-    if(!isManageCustomerRequest(request))return {status:'invalid_response'};
-    return this.request('/v1/administration/customers/manage',token,'POST',request,value=>isManageCustomerResult(value)?value:null,
+  async manageCustomer(token:string,request:ManageCustomerRequestV2):Promise<ApiResult<ManageCustomerResultV2>> {
+    if(!isManageCustomerRequestV2(request))return {status:'invalid_response'};
+    return this.request<ManageCustomerResultV2>('/v2/administration/customers/manage',token,'POST',request,value=>
+      isRecord(value) && exact(value,['status']) && value.status==='stale' ? {status:'stale'} : isManageCustomerResult(value)?value:null,
       false,false,maximumJsonBodyBytes,false,false,false,false,[200,400,409]);
   }
-  async setCustomerQuota(token:string,request:import('@taptime/mobile-work-contract').SetCustomerQuotaRequest):Promise<ApiResult<true>> {
-    return this.request('/v1/administration/customers/quota',token,'POST',request,value=>
-      isRecord(value) && exact(value,['status']) && value.status==='succeeded'?true:null);
+  async setCustomerQuota(token:string,request:SetCustomerQuotaRequestV2):Promise<ApiResult<SetCustomerQuotaResultV2>> {
+    if(!isSetCustomerQuotaRequestV2(request))return {status:'invalid_response'};
+    return this.request<SetCustomerQuotaResultV2>('/v2/administration/customers/quota',token,'POST',request,value=>
+      isRecord(value) && exact(value,['status']) && (value.status==='succeeded'||value.status==='stale'||value.status==='command_id_conflict')
+        ? {status:value.status} : null, false,false,maximumJsonBodyBytes,false,false,false,false,[200,409]);
   }
   async querySearch<K extends SearchKind>(token:string,kind:K,request:SearchRequests[K]):Promise<ApiResult<SearchResponses[K]>> {
     const parsed=parseSearchRequest(kind,request);
     if(!parsed)return {status:'invalid_response'};
-    return this.request(kind==='memberships'?'/v4/administration/employee-memberships-projection':searchPaths[kind],token,'POST',parsed,value=>
+    return this.request(kind==='memberships'?'/v4/administration/employee-memberships-projection':kind==='customer_detail'?'/v3/customers/hours/detail':searchPaths[kind],token,'POST',parsed,value=>
       kind==='memberships'?parseMembershipSearchResponse(value) as SearchResponses[K]|null:parseWebSearchResponse(kind,value,parsed),false,false,maximumJsonBodyBytes,false,false,kind==='memberships'||kind==='managed_people');
   }
 
@@ -870,7 +874,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
       const cache = path === '/v1/branding' ? 'no-cache' : 'no-store';
       const accept = path === '/v2/administration/managed-active-summary' ? MANAGED_PEOPLE_ACCEPT_V7
         : ['/v1/mobile/own-time/query','/v2/administration/time-records/query','/v2/administration/managed-person-time',
-          '/v2/administration/review-days/query','/v1/customers/hours/person-days','/v2/customers/hours/detail'].includes(path) ? WORK_MODE_ACCEPT
+          '/v2/administration/review-days/query','/v1/customers/hours/person-days','/v3/customers/hours/detail'].includes(path) ? WORK_MODE_ACCEPT
         : path === '/v2/session' ? WEB_SESSION_V3
         : path === '/v1/administration/managed-active-summary'
           ? (body && 'search' in body ? MANAGED_PEOPLE_ACCEPT_V6 : body && 'fromInclusive' in body ? MANAGED_PEOPLE_ACCEPT_V5 : MANAGED_PEOPLE_ACCEPT_V4)
@@ -1532,6 +1536,12 @@ function validCalendarPage(value: unknown, limit: number, capture = false): valu
 }
 
 function parseWebSearchResponse<K extends SearchKind>(kind: K, value: unknown, request: SearchRequests[K]): SearchResponses[K] | null {
+  if (kind==='customer_detail' && isRecord(value) && value.scope==='people') {
+    if (value.version!=='customer-hours.detail.v3' || !isRecord(value.customer)) return null;
+    const {rowVersion,...customer}=value.customer;
+    return isCustomerVersion(rowVersion) && parseSearchResponse(kind,{...value,version:'customer-hours.detail.v1',customer},request)
+      ? value as unknown as SearchResponses[K] : null;
+  }
   const personDays = kind === 'customer_person_days' && isRecord(value) && value.version === 'customer-hours.person-days.v2';
   const selfDays = kind === 'customer_detail' && isRecord(value) && value.scope === 'self' && value.version === 'customer-hours.detail.v2';
   if (!isRecord(value) || (!personDays && !selfDays)) {

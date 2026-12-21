@@ -133,7 +133,10 @@ class FakeCapability implements AdminWebCapability {
       ?await customerSearch(()=>this.readCustomerHours())(kind,request)
       :await stateSearch(()=>this.state)(kind,request);
     if(result.status!=='ready'||!result.value)return result;
-    if(kind==='customer_detail')return result;
+    if(kind==='customer_detail'){
+      const detail=result.value as import('@taptime/mobile-work-contract').CustomerHoursDetailResponse;
+      return detail.scope==='people' ? {status:'ready',value:{...detail,version:'customer-hours.detail.v3',customer:{...detail.customer,rowVersion:1}}} as typeof result : result;
+    }
     const key=kind==='customer_hours'?'customers':kind==='setup_customers'?'customers':kind==='setup_tags'?'nfcTags':kind==='memberships'?'employeeMemberships':kind==='projects'?'projects':'targets';
     const value=result.value as any,search='search' in request&&typeof request.search==='string'?request.search:null;
     const rows=value[key] as any[];

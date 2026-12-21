@@ -115,6 +115,8 @@ export function App({
 
   useEffect(() => {
     if (state.status !== 'ready') return;
+    // A click or popstate may already have moved the browser past this render.
+    if (canonicalRoutePath(currentRoute()) !== canonicalRoutePath(route)) return;
     const visibleViews = visibleAdminViews(state.availableSections);
     const view = visibleViews.some((candidate) => candidate.slug === route.view)
       ? route.view : visibleViews[0]!.slug;

@@ -2098,3 +2098,54 @@ it.each(['brand first','data first'] as const)('T149b publishes the first ready 
     await login;
   }
 });
+
+it('carries the viewed state to the versioned customer routes and returns conflicts to the editor',async()=>{
+  const {coordinator,api}=setup();
+  const send=vi.fn<typeof fetch>(async()=>Response.json({status:'stale'},{status:409}));
+  const web=new AdminWebApiClient(send);
+  Object.assign(api,{manageCustomer:web.manageCustomer.bind(web),setCustomerQuota:web.setCustomerQuota.bind(web)});
+  await coordinator.signIn('synthetic@example.invalid','synthetic');
+  const customerId=projection.customers[0]!.id;
+  expect(await coordinator.manageCustomer(customerId,{action:'deactivate'},7)).toEqual({status:'stale'});
+  expect(await coordinator.setCustomerQuota(customerId,null,90)).toEqual({status:'stale'});
+  expect(await coordinator.setCustomerQuota(customerId,60,null)).toEqual({status:'stale'});
+  expect(send.mock.calls.map(([url,options])=>[url,JSON.parse(String(options?.body))])).toEqual([
+    ['/v2/administration/customers/manage',{expectedMembershipId:membershipId,customerId,commandId:expect.any(String),action:'deactivate',expectedRowVersion:7}],
+    ['/v2/administration/customers/quota',{expectedMembershipId:membershipId,customerId,commandId:expect.any(String),minutes:null,expectedMinutes:90}],
+    ['/v2/administration/customers/quota',{expectedMembershipId:membershipId,customerId,commandId:expect.any(String),minutes:60,expectedMinutes:null}],
+  ]);
+  const base={expectedMembershipId:membershipId,customerId,commandId:crypto.randomUUID()};
+  expect(await web.manageCustomer('token',{...base,action:'deactivate',expectedRowVersion:0})).toEqual({status:'invalid_response'});
+  expect(await web.setCustomerQuota('token',{...base,minutes:60,expectedMinutes:45})).toEqual({status:'invalid_response'});
+  expect(send).toHaveBeenCalledTimes(3);
+  send.mockResolvedValueOnce(Response.json({status:'stale',extra:true},{status:409}));
+  expect(await web.manageCustomer('token',{...base,action:'deactivate',expectedRowVersion:7})).toEqual({status:'invalid_response'});
+  send.mockResolvedValueOnce(Response.json({status:'stale',extra:true},{status:409}));
+  expect(await web.setCustomerQuota('token',{...base,minutes:60,expectedMinutes:30})).toEqual({status:'invalid_response'});
+  for(const body of [null,{status:'unknown'}]){
+    send.mockResolvedValueOnce(Response.json(body,{status:409}));
+    expect(await web.setCustomerQuota('token',{...base,minutes:60,expectedMinutes:30})).toEqual({status:'invalid_response'});
+  }
+});
+
+it('accepts versioned customer details only for the requested customer in the management view',async()=>{
+  const customer={customerId:projection.customers[0]!.id,displayName:'Werkstatt',active:true,workDurationSeconds:0,running:false,quotaSeconds:null,quotaStage:'none',rowVersion:5};
+  const page={version:'customer-hours.detail.v3',scope:'people',asOf:'2026-07-12T12:00:00.000Z',customer,people:[],nextCursor:null};
+  const request={customerId:customer.customerId,expectedMembershipId:membershipId,fromInclusive:'2026-06-30T22:00:00.000Z',toExclusive:'2026-07-31T22:00:00.000Z',cursor:null,limit:50};
+  const send=vi.fn<typeof fetch>(async()=>Response.json(page));
+  const web=new AdminWebApiClient(send);
+  const read=()=>web.querySearch('token','customer_detail',request);
+  expect(await read()).toEqual({status:'succeeded',value:page});
+  expect(send.mock.calls[0]![0]).toBe('/v3/customers/hours/detail');
+  const selfCustomer={customerId:customer.customerId,displayName:customer.displayName,active:true,workDurationSeconds:0,running:false};
+  const self={version:'customer-hours.detail.v1',scope:'self',asOf:page.asOf,customer:selfCustomer,days:[],nextCursor:null};
+  send.mockResolvedValueOnce(Response.json(self));
+  expect(await read()).toEqual({status:'succeeded',value:self});
+  send.mockResolvedValueOnce(Response.json({...self,version:page.version,customer:{...selfCustomer,rowVersion:1}}));
+  expect(await read()).toEqual({status:'invalid_response'});
+  for(const patch of [{customer:null},{version:'customer-hours.detail.v1'},{customer:{...customer,rowVersion:undefined}},{customer:{...customer,rowVersion:0}},
+      {customer:{...customer,customerId:membershipId}},{customer:{...customer,extra:true}},{scope:'self'}]){
+    send.mockResolvedValueOnce(Response.json({...page,...patch}));
+    expect(await read()).toEqual({status:'invalid_response'});
+  }
+});
