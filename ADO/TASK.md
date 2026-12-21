@@ -1,20 +1,19 @@
 # Aktuelle Aufgabe
 
-> **Stand 21.12.2026:** Die Aufgaben davor sind auf den Zweigen bis `engineering/t180` umgesetzt (D-210), ihre Briefe stehen in
+> **Stand 21.12.2026:** Die Aufgaben davor sind auf den Zweigen bis `engineering/t181` umgesetzt (D-210), ihre Briefe stehen in
 > `git log -p -- ADO/TASK.md`.
 
-## T-181 · Bedienung der App
+## T-182 · Portal: veraltete Stände und Tippen
 
-**Für:** Development (Astra, Extra High) · **Risiko:** mittel, App und Karteneinrichtung · **Zeitbox:** eine Sitzung · **Zweig:**
-`engineering/t181` auf `engineering/t180`. Vorher lesen: `AGENTS.md`, `ADO/ARCHITECTURE.md`.
+**Für:** Development (Astra, Extra High) · **Risiko:** mittel, Löschen und Kontingente · **Zeitbox:** eine Sitzung · **Zweig:**
+`engineering/t182` auf `engineering/t181`. Vorher lesen: `AGENTS.md`, `ADO/ARCHITECTURE.md`.
 
-**Ziel:** Die App sagt ehrlich, was passiert ist, und fängt Fehler verständlich ab.
+**Ziel:** Wer mit einem veralteten Fenster arbeitet, überschreibt nichts unbemerkt.
 
 ### Umfang
 
-Funde 8 (App-Teil), 18, 19, 25, 26, 27, 30, 32 (App-Teil) und 33. Bei 27 darf nach einem Neustart keine Buchung doppelt entstehen.
-Die Auffangseite schreibt keine Personendaten ins Protokoll und lässt wartende Erfassungen unberührt. Texte: kurz, du-Form wie heute.
-Kein zusätzlicher Schritt beim Stempeln.
+Funde 8 (Betreiber-Web), 20, 28, 29, 32 und 33 (Portal-Teil) und 34. 28 und 29 als neue Fassung der Route, die alte bleibt für installierte
+Apps gültig. Prüfe, ob weitere Lösch- oder Änderungswege im Portal dasselbe Problem haben, und nenne sie im Bericht.
 
 ### Funde aus der Verbesserungsliste (Stand `a450b2d`, nur gelesen, Zeilen können verschoben sein)
 
@@ -25,48 +24,42 @@ Vorschlag: In beiden eine Auffangseite mit „Neu laden“ ergänzen. Später ei
 Quelle: 
 React: Error Boundaries
 
-#### 18. Android: Hinweis, wenn der Kartenleser nicht startet
-Fundstelle: apps/mobile/src/nfc/RnNfcScanAdapter.ts:119 gibt das Ergebnis beim Dauerlesen nicht weiter. apps/mobile/src/nfc/CardOpening.ts versucht es alle 300 Millisekunden erneut, ohne Hinweis.
-Risiko: Die App könnte bereit aussehen, aber nicht auf Karten reagieren. Wie oft das vorkommt, ist unbekannt.
-Vorschlag: Nach mehreren Fehlversuchen einen Hinweis zeigen und die Wiederholung verlangsamen.
-Quelle: Durchsicht durch das Care-Team und eigene Durchsicht
+#### 20. Portal: Ein Klick direkt nach dem Laden kann verloren gehen
+Fundstelle: apps/admin-web/src/App.tsx, der Effekt zum Angleichen der Adresse und navigate direkt darunter (Zeilen 116 bis 136). Läuft der Effekt einer älteren Darstellung erst nach dem Klick, vergleicht er die neue Adresse mit der alten Route und setzt beides zurück.
+Risiko: Wer sofort nach dem Laden auf einen Menüpunkt klickt, landet möglicherweise wieder auf der vorigen Seite. Daten gehen nicht verloren. In Taptura Care ist der Fehler laut Care-Team aufgetreten und behoben. In Taptura ist er nur gelesen und nicht nachgestellt.
+Vorschlag: Im Effekt vor dem Zurückschreiben prüfen, ob die Adresse im Browser noch zur Route dieser Darstellung gehört. Dazu ein Test, der direkt nach dem Laden klickt.
+Quelle: Meldung des Care-Teams vom 20.12.2026 und eigene Durchsicht
 
-#### 19. Android: Töne für Beginn, Ende und Fehler bleiben stumm
-Fundstelle: apps/mobile/modules/taptime-feedback/android/src/main/java/com/taptime/feedback/TapTimeFeedbackModule.kt:129. Der AudioTrack wird mit MODE_STATIC angelegt und steht bis zum ersten write() auf STATE_NO_STATIC_DATA. Zeile 129 verlangt aber schon vorher STATE_INITIALIZED und bricht ab. Der Testersatz apps/mobile/tests/feedback/T096AudioAssertions.kt:9 meldet sofort STATE_INITIALIZED, deshalb fällt es im Test nicht auf.
-Risiko: Nach dem Quelltext spielt die Android-App die Töne nie ab. Wer nicht auf den Bildschirm schaut, merkt einen Fehler nur an der Vibration, die nicht betroffen ist. Auf einem Telefon haben wir es nicht geprüft.
-Vorschlag: Vor dem Schreiben nur STATE_UNINITIALIZED als Fehler werten, nach dem Schreiben wie bisher auf STATE_INITIALIZED prüfen. Den Testersatz um den Zwischenstand ergänzen und im normalen Fall prüfen, dass play() aufgerufen wird. Danach auf einem echten Telefon anhören.
-Quelle: 
-Android: AudioTrack, Durchsicht durch das Care-Team und eigene Durchsicht
+#### 28. Alte Löschbestätigung gilt auch nach einer Umbenennung
+Fundstelle: apps/backend-schema/migrations/046_customer_management.sql:106. Der Server prüft, ob der Kunde aktiv ist und ob eine Zeit läuft, aber nicht, ob er inzwischen geändert wurde.
+Risiko: Bestätigt eine Person das Löschen, während eine andere den Kunden umbenennt, wird der umbenannte Kunde archiviert und seine Karten werden frei. Die Zeiten bleiben erhalten. Dafür müssen zwei Personen gleichzeitig arbeiten.
+Vorschlag: Die angezeigte Fassung (row_version) mitsenden und bei einer Abweichung neu bestätigen lassen.
 
-#### 25. Gleichnamige Kunden sind beim Einrichten einer Karte nicht zu unterscheiden
-Fundstelle: apps/mobile/src/screens/AdminSetupScreen.tsx:107. Die Auswahl zeigt nur den Namen. Gleiche Namen sind erlaubt (apps/backend-administration/tests/C3CPostgresAdministration.test.ts:944).
-Risiko: Wird der falsche Kunde gewählt, landen alle späteren Buchungen dieser Karte bei ihm.
-Vorschlag: Bei gleichen Namen zusätzlich den Standort zeigen, und bei gleichem Standort ein weiteres Merkmal.
-
-#### 26. Neue Karte ohne Echtheitsnachweis wird als voller Erfolg gemeldet
-Fundstelle: apps/mobile/src/administration/SunCardSetup.ts:33, apps/mobile/src/screens/AdminSetupScreen.tsx:188. Fehlt auf dem Server die Konfiguration, bleibt die einfache Registrierung und es erscheint „Karte eingerichtet“. Der Test apps/mobile/tests/administration/CardSetupFlow.test.ts:73 schreibt das so fest.
-Risiko: Das Büro glaubt möglicherweise, die Karte sei geschützt. Laut ADO/STATUS.md ist die Konfiguration im Betrieb angelegt, dann tritt der Fall dort nicht ein.
-Vorschlag: Nach dem Einrichten anzeigen, ob die Karte einen Echtheitsnachweis hat.
-
-#### 27. iPhone: „Schon erfasst“, obwohl nichts gebucht wurde
-Fundstelle: apps/mobile/src/nfc/SunLink.ts:83. Die Kartenadresse wird gemerkt, bevor der Server geantwortet hat.
-Risiko: Scheitert die Erfassung und kommt dieselbe Mitteilung ein zweites Mal, meldet die App „Schon erfasst“. Wer die Karte neu anhält, ist nicht betroffen, denn dann entsteht eine neue Adresse.
-Vorschlag: Das Ergebnis mitspeichern und bei einer Wiederholung das echte Ergebnis zeigen.
-
-#### 30. Fremder Inhalt einer Karte wird ohne Rückfrage überschrieben
-Fundstelle: apps/mobile/src/administration/RnNfcTagWriter.ts:39 und :74. Geprüft werden Karte, Schreibschutz und Platz, nicht der vorhandene Inhalt.
-Risiko: Eine versehentlich angehaltene beschreibbare Karte verliert ihren Inhalt. Das Formular weist vorher allgemein darauf hin.
-Vorschlag: Steht fremder Inhalt auf der Karte, vor dem Schreiben einmal nachfragen.
+#### 29. Altes Fenster überschreibt ein neueres Stundenkontingent
+Fundstelle: apps/backend-schema/migrations/037_customer_monthly_quota.sql:58, apps/admin-web/src/views/CustomerQuota.tsx:17. Der letzte Wert gewinnt ohne Hinweis.
+Risiko: Zwei Personen ändern dasselbe Kontingent, beide sehen eine Erfolgsmeldung. Die Warnung kann dadurch zu spät kommen. Die alten Werte bleiben in der Datenbank.
+Vorschlag: Den gesehenen Wert mitsenden und bei einer Abweichung nachfragen.
 
 #### 32. Hinweis, wer einen Kommentar später sieht
 Fundstelle: apps/mobile/src/timeEditing/TimeEditingControls.tsx:242, apps/admin-web/src/TimeEditingControls.tsx:167. Am Feld steht nur „Kommentar“ oder „Kommentar (optional)“. Der Text geht in die Einzelzeiten-Datei (packages/time-entry-export-contract/src/csv.ts:188), so ist es mit D-067 gewollt.
 Risiko: Jemand schreibt etwas Persönliches hinein, zum Beispiel zur Gesundheit, und es landet in der Datei für die Lohnabrechnung.
 Vorschlag: Ein Satz am Feld: „Dein Büro sieht diesen Kommentar. Er steht auch in der Datei mit den Einzelzeiten.“
 
-#### 33. Zeitumstellung: Doppelte Stunde lässt sich nicht nachtragen
-Fundstelle: packages/core/src/domain/BusinessLocalTime.ts:97. Kommt eine Uhrzeit zweimal vor, wird sie zu Recht abgewiesen, aber es gibt keine Auswahl.
-Risiko: Wer in der Nacht der Herbstumstellung um 2:30 Uhr begonnen hat, kann das nicht eintragen. Das betrifft nur Nachtarbeit an einem Tag im Jahr.
-Vorschlag: Bei doppelter Uhrzeit „erste“ oder „zweite“ zur Auswahl anbieten.
+#### 34. Portal: Uhrzeiten werden bei jedem Buchstaben neu berechnet
+Fundstelle: apps/admin-web/src/TimeEditingControls.tsx:109, apps/admin-web/src/TimeFields.tsx:32, packages/core/src/domain/BusinessLocalTime.ts:114. Beim Tippen eines Kommentars werden Beginn und Ende jedes Mal neu bestimmt und dafür viele Datumsformatierer angelegt.
+Risiko: Auf langsamen Geräten könnte das Tippen stocken (unbelegt, nicht gemessen).
+Vorschlag: Den Formatierer einmal anlegen und wiederverwenden.
+
+#### 33. Zeitumstellung: Doppelte Stunde im Portal
+Fundstelle: apps/admin-web/src/TimeFields.tsx:11 und :14. Kommt eine Uhrzeit zweimal vor, weist das Portal sie ab, ohne Auswahl.
+Vorschlag: Wie in der App (T-181) „erste“ oder „zweite“ Stunde anbieten. `zonedLocalCandidates` in `packages/core` liefert beide
+Zeitpunkte; das Vorbild ist `useLocalMinute` in apps/mobile/src/timeEditing/TimeEditingControls.tsx.
+
+### Umgebung
+
+Die nächste freie Migration ist 083. PostgreSQL läuft auf 127.0.0.1:5432, eigene Datenbank `taptime_t182`; Rollen gelten für den
+ganzen Cluster, deshalb Datenbank-Suiten nacheinander. Andere Datenbanken nicht anfassen. Kein Docker starten, nichts am System
+installieren. `apps/admin-web/tests/T108Vocabulary.test.ts` prüft auch Texte der App und des Betreiber-Web.
 
 ### Nicht-Ziele und Git
 
