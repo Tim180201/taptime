@@ -4,6 +4,14 @@ Hierher gehören die nicht blockierenden Befunde aus Reviews und Tests (AGENTS 5
 Klammern, Einzelheiten in Git. Erledigte Zeilen werden entfernt, nicht durchgestrichen. Keine Seitengrenze, aber nichts
 als diese Liste. Einordnung in die Analyse-Pakete mit B16. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
 
+- **T-180, Durchsicht (P2):** `npm audit` meldet noch 24 Funde (vorher 30), davon einer kritisch und zehn hoch. Sie
+  stecken in der App (Expo, react-native-svg) und in Bau- und Testwerkzeugen, keiner im Code des Servers. Sie gehören in
+  ein eigenes Paket mit App-Build. Bis dahin ist der wöchentliche Audit rot und zeigt neue Funde nur in der Liste, nicht am Ergebnis.
+- **T-180, Development (P3):** Die Grenzen (300 Anfragen je Konto und Minute, 3.000 je Adresse, 300 ungeprüfte je Adresse)
+  sind gewählt, nicht gemessen. Viele gleichzeitig ungeprüfte Anfragen aus einem WLAN können gültige Nutzer kurz bremsen.
+  Eine zweite API-Instanz braucht vorher eine neue Aufteilung der Verbindungen.
+- **T-180, Durchsicht (P3):** Zwei Tests laufen nur unter Linux oder in der CI grün, am Mac waren sie schon vorher rot:
+  `taptime-landing-image.test.mjs` (`install -D`) und `PasswordResetCaddy.test.ts` (Docker).
 - **T-152, Durchsicht (P3):** „Monat abschließen“ wirkt sofort und lässt sich nicht zurücknehmen; der Hinweis steht nur
   darüber. Ob eine Rückfrage nötig ist, entscheidet der PO nach der Probe. Ein Kommentar an einer Zeit im abgeschlossenen
   Monat steht mit seinem Text als Grund in der Korrekturliste. Das Löschen eines ganzen Betriebs (T-016) scheitert schon
