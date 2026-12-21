@@ -4,6 +4,11 @@ Hierher gehören die nicht blockierenden Befunde aus Reviews und Tests (AGENTS 5
 Klammern, Einzelheiten in Git. Erledigte Zeilen werden entfernt, nicht durchgestrichen. Keine Seitengrenze, aber nichts
 als diese Liste. Einordnung in die Analyse-Pakete mit B16. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
 
+- **T-181, Development (P3):** Gleichnamige Kunden unterscheidet die App nur an der Kennung, die Schnittstelle liefert keinen
+  Standort. In den Kundendetails steht für Administratoren und Standortleitungen die volle Kennung.
+- **T-181, Development (P3):** Die Auffangseite selbst protokolliert nichts. Was React Native bei einem Anzeigefehler ins
+  Geräteprotokoll schreibt, ist nicht geprüft. Der Schutz vor doppelten Kartenmitteilungen merkt sich höchstens 100
+  Mitteilungen in 24 Stunden.
 - **T-180, Durchsicht (P2):** `npm audit` meldet noch 24 Funde (vorher 30), davon einer kritisch und zehn hoch. Sie
   stecken in der App (Expo, react-native-svg) und in Bau- und Testwerkzeugen, keiner im Code des Servers. Sie gehören in
   ein eigenes Paket mit App-Build. Bis dahin ist der wöchentliche Audit rot und zeigt neue Funde nur in der Liste, nicht am Ergebnis.
