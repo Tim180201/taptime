@@ -42,7 +42,7 @@ export type AdminSetupOutcome =
 
   | { readonly status: 'tag_interrupted' }
   | { readonly status: 'tag_write_failed'; readonly reason: TagWriteFailureReason }
-  | { readonly status: 'tag_provisioned'; readonly validationFingerprint: string; readonly alreadyConfigured?: true }
+  | { readonly status: 'tag_provisioned'; readonly cardKind: 'sun' | 'uid'; readonly validationFingerprint: string; readonly alreadyConfigured?: true }
   | { readonly status: 'unreadable' | 'timed_out' | 'cancelled' | 'nfc_unavailable' }
   | { readonly status: 'invalid_input' | 'tag_already_registered' | 'customer_unavailable' }
   | { readonly status: 'setup_offline' | 'session_rejected' | 'request_failed' };

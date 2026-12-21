@@ -10,6 +10,16 @@
 - Erkennt die App ohne Netz einen Stopp direkt nach Pausenbeginn als doppelte Erfassung, zeigt sie „Schon erfasst.“ an. Die Pause läuft weiter.
 - Der Betrieb kann die geprüften Basis- und Dienstimages auch dann erneut verwenden, wenn der Anbieter dieselbe Versionsnummer neu vergibt.
 - Die wöchentliche Sicherheitsprüfung zeigt zurückgestellte Paketmeldungen mit Grund und Frist getrennt von neuen oder geänderten Meldungen an.
+- Nach einem Anzeigefehler kannst du die App-Ansicht neu laden. Gespeicherte Erfassungen bleiben erhalten.
+- Wenn der Kartenleser auf Android mehrmals nicht startet, zeigt die App einen Hinweis und versucht es in größeren Abständen erneut.
+- Auf Android gibt die App wieder Töne für Beginn, Ende und Fehler aus, wenn der Ton eingeschaltet ist.
+- Gleichnamige Kunden erkennst du beim Einrichten einer Karte an ihrer Kennung. Du findest sie auch in den Kundendetails.
+- Nach dem Einrichten zeigt die App, ob deine Karte einen Echtheitsnachweis hat.
+- Öffnest du dieselbe Kartenmitteilung auf dem iPhone erneut, zeigt die App das bisherige Ergebnis oder weist auf eine unklare Erfassung hin.
+- Bevor die App fremde Kartendaten ersetzt, fragt sie dich und prüft beim erneuten Anhalten, ob es dieselbe Karte ist.
+- Am Kommentarfeld siehst du, dass dein Büro den Text lesen kann und er in der Datei mit den Einzelzeiten steht.
+- Bei der Zeitumstellung im Herbst kannst du in der App die erste oder zweite Stunde für Beginn und Ende wählen.
+
 - Wenn viele Beschäftigte über dasselbe WLAN stempeln, hat jedes angemeldete Konto ein eigenes Anfragelimit.
 - Portal, Betreiber-Web und Website übertragen statische Dateien komprimiert, wenn der Browser das unterstützt.
 - Die Webseiten bieten nur die erreichbaren HTTP-Versionen 1.1 und 2 an.

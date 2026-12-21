@@ -545,3 +545,26 @@ it('waits for the next Android discovery without polling, re-registering or repl
   expect(nfcManagerMock.registerTagEvent).toHaveBeenCalledOnce();
   expect(nfcManagerMock.unregisterTagEvent).toHaveBeenCalledOnce();
 });
+
+it('propagates Android registration failure to continuous reading',async()=>{
+  nfcManagerMock.start.mockResolvedValue(undefined);
+  nfcManagerMock.registerTagEvent.mockRejectedValueOnce(Error('reader'));
+  await expect(createAdapter().listen(vi.fn())).rejects.toThrow();
+});
+
+it.each([true,false])('only announces a settled registration while active (cancelled=%s)', async cancelled=>{
+  const adapter=createAdapter();
+  const started=vi.fn();
+  const pending=deferred<void>();
+  nfcManagerMock.registerTagEvent.mockImplementationOnce(()=>pending.promise);
+  nfcManagerMock.registerTagEvent.mockClear();
+  const reading=adapter.listen(vi.fn(),started);
+  await vi.waitFor(()=>expect(nfcManagerMock.registerTagEvent).toHaveBeenCalledOnce());
+  expect(started).not.toHaveBeenCalled();
+  if(cancelled) await adapter.cancelCapture();
+  pending.resolve();
+  await pending.promise;
+  if(!cancelled) await adapter.cancelCapture();
+  await reading;
+  expect(started).toHaveBeenCalledTimes(cancelled?0:1);
+});

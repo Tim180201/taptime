@@ -135,7 +135,7 @@ describe('T-065 rendered navigation and manual lifecycle', () => {
       {getInitialURL:async () => null,addEventListener:() => ({remove(){}})}, store,
       new SunLinkReceiver(new URL('https://api.example.test'),{post:vi.fn()},store),{
         cardOwner:() => ({userId:'user',organizationId:'org',role:'administrator'}),
-        linkSession:() => ({organizationId:'org',offline:false,current:() => true,readAgain:vi.fn(),capture:vi.fn()}),
+        linkSession:() => ({organizationId:'org',membershipId:'member',offline:false,current:() => true,readAgain:vi.fn(),capture:vi.fn()}),
         canReadCard:() => true,waitForCaptureGrant:async () => {},scan,getState:h.props.scan.getState,
         subscribe:() => () => {},listenForCards:vi.fn(),stopListening:vi.fn(),
       },{matches:value => value === url,setupActive:() => false,
@@ -173,6 +173,19 @@ describe('T-065 rendered navigation and manual lifecycle', () => {
     expect(setVisible).toHaveBeenLastCalledWith(true);
     expect(container.textContent).toContain('Halte dein Handy an die Karte.');
     expect(container.querySelector('button[aria-label="Karte scannen"]')).toBeNull();
+    await act(async () => publish({readerUnavailable:true}));
+    expect(container.textContent).toContain('Kartenleser startet nicht');
+    expect(container.textContent).not.toContain('Halte dein Handy an die Karte.');
+    const ready=h.props.scan.getState();
+    let scanState:ProductScanState={status:'scanning'};
+    h.props.scan.getState=()=>scanState;
+    await act(async () => publish({readerUnavailable:true}));
+    expect(container.textContent).not.toContain('Kartenleser startet nicht');
+    scanState={status:'saved_locally',queueCount:1,transmissionPaused:true};
+    await act(async () => publish({readerUnavailable:true}));
+    expect(container.textContent).not.toContain('Kartenleser startet nicht');
+    scanState=ready;
+    await act(async () => publish({readerUnavailable:false}));
     await press('Karten');
     expect(setVisible).toHaveBeenLastCalledWith(false);
     await press('Übertragung: alles bestätigt');
@@ -187,7 +200,7 @@ describe('T-065 rendered navigation and manual lifecycle', () => {
     expect(container.textContent).toContain('Karte wird erkannt');
     expect(container.textContent).not.toContain('Tippe auf den Kreis');
     await act(async () => publish({processing:false,notice:'duplicate'}));
-    expect(container.textContent).toContain('Schon erfasst. Es hat sich nichts geändert.');
+    expect(container.textContent).toContain('Diese Erfassung wurde auf dem iPhone gespeichert.');
     expect(container.textContent).toContain('Tippe auf den Kreis und halte dein Handy an die Karte.');
     await act(async () => publish({notice:'second_tap'}));
     expect(container.textContent).toContain('Kein Netz. Halte die Karte noch einmal kurz an dein iPhone.');

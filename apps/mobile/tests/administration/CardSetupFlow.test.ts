@@ -37,17 +37,19 @@ async function setup(role: 'administrator' | 'standortleitung' = 'administrator'
     provisionBreakTag:vi.fn<NonNullable<AdminSetupApiPort['provisionBreakTag']>>().mockResolvedValue(provisioned),
     sunRound:vi.fn<NonNullable<AdminSetupApiPort['sunRound']>>(async command => json('round' in command ? {status:'succeeded'} : packet)),
   };
-  const writer = { write:vi.fn(async () => ({status:'written' as const})), cancel:vi.fn(async () => {}) };
-  const card = {connect:vi.fn(async()=>{}), transceive:vi.fn(async()=>[9,145,0]), close:vi.fn(async()=>{})};
+  const writer = { write:vi.fn<import('../../src/administration/NfcTagWriter').NfcTagWriter['write']>(async () => ({status:'written' as const})), cancel:vi.fn(async () => {}) };
+  const card = {reviewPersonalisation:vi.fn<import('../../src/nfc/CardChannel').SetupCardChannel['reviewPersonalisation']>().mockResolvedValue(undefined),
+    connect:vi.fn(async()=>{}), transceive:vi.fn(async()=>[9,145,0]), close:vi.fn(async()=>{})};
   const capture = {status:'captured' as const,payload:createCanonicalNfcUidPayload(uid),capturedAt:createTimestamp('2026-07-14T08:30:00.000Z')};
   const nfc = { scan:vi.fn(), checkCapability:vi.fn(), cancelCapture:vi.fn(async()=>{}), stop:vi.fn(),
     scanWithTagAction:vi.fn(async (action:CapturedTagAction) => {await action(capture,undefined,card);return capture;}) };
   const feedback = {perform:vi.fn(async()=>{})};
   const confirm = vi.fn(async () => true);
+  const overwrite = vi.fn(async () => false);
   const coordinator = new AdminSetupCoordinator(session,new ExclusiveNfcCaptureArbiter(nfc).scope('administration'),
-    api,()=> 'command',writer,async()=>true,feedback,confirm);
+    api,()=> 'command',writer,async()=>true,feedback,confirm,overwrite);
   await coordinator.start();
-  return {api, writer, card, capture, nfc, feedback, confirm, coordinator, run:()=>coordinator.provision('target','Eingang'),
+  return {api, writer, card, overwrite, capture, nfc, feedback, confirm, coordinator, run:()=>coordinator.provision('target','Eingang'),
     loseRole:()=>{snapshot={...snapshot,session:{...snapshot.session,role:'standortleitung'}};changed();},
     switchAccount:()=>{snapshot={...snapshot,session:{...snapshot.session,membershipId:'other'}};changed();}};
 }
@@ -67,16 +69,16 @@ it.each(['work','break'])('keeps %s setup in one capture and only signals after 
   expect(h.api.sunRound.mock.calls[0]).toEqual([{expectedMembershipId:'member',nfcTagId:tag.id,uid}]);
   expect(h.card.close).toHaveBeenCalledBefore(h.feedback.perform);
   expect(h.feedback.perform).toHaveBeenCalledExactlyOnceWith('tag_assigned');
-  expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_provisioned'}});
+  expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_provisioned',cardKind:'sun'}});
 });
 
-it.each(['card_not_supported','sun_not_configured'])('silently keeps the UID registration for %s', async code => {
+it.each(['card_not_supported','sun_not_configured'])('reports UID-only registration for %s', async code => {
   const h = await setup();
   h.api.sunRound.mockResolvedValue(json({error:{code}},code==='card_not_supported'?409:503));
   await h.run();
   expect(h.api.provisionTag).toHaveBeenCalledOnce();
   expect(h.card.connect).not.toHaveBeenCalled();
-  expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_provisioned'}});
+  expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_provisioned',cardKind:'uid'}});
   if (code==='sun_not_configured') expect(diagnostic).toHaveBeenCalledExactlyOnceWith(code,0,-1);
   else expect(diagnostic).not.toHaveBeenCalled();
 });
@@ -89,7 +91,7 @@ it.each(['short','no transport','standortleitung'])('keeps ordinary UID setup un
   expect(h.api.sunRound).not.toHaveBeenCalled();
   expect(h.api.inspectSetupTag).not.toHaveBeenCalled();
   expect(h.api.provisionTag).toHaveBeenCalledOnce();
-  expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_provisioned'}});
+  expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_provisioned',cardKind:'uid'}});
 });
 
 it('cancels the notice before opening the reader or changing a card',async()=>{
@@ -317,7 +319,7 @@ it.each(['work','break'])('reuses a removed read-only SUN card for %s without wr
   expect(h.writer.write).not.toHaveBeenCalled();
   expect(h.api.sunRound).not.toHaveBeenCalled();
   expect(h.card.transceive).not.toHaveBeenCalled();
-  expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_provisioned'}});
+  expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_provisioned',cardKind:'sun'}});
   const state = h.coordinator.getState();
   expect(state.status === 'ready' && state.outcome).not.toHaveProperty('alreadyConfigured');
   expect(h.feedback.perform).toHaveBeenCalledExactlyOnceWith('tag_assigned');
@@ -361,7 +363,7 @@ it('retries uncertain SUN reuse with the same command without another tap', asyn
   expect(h.nfc.scanWithTagAction).toHaveBeenCalledOnce();
   expect(h.writer.write).not.toHaveBeenCalled();
   expect(h.api.sunRound).not.toHaveBeenCalled();
-  expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_provisioned'}});
+  expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_provisioned',cardKind:'sun'}});
 });
 
 it('skips setup when inspection after reuse confirms a personalised card', async () => {
@@ -401,4 +403,89 @@ it.each(['remove','setup'])('does not combine customers with another organizatio
   }
   expect(h.coordinator.getState()).toMatchObject({status:'ready',projection:{organization:projection.organization,
     customers:projection.customers,nfcTags:[{id:tag.id,activeAssignmentId:operation === 'remove' ? null : tag.activeAssignmentId}]}});
+});
+
+it.each(['accept','cancel','other card','other content','session'])('ties overwrite consent to one operation (%s)',async choice=>{
+  const h=await setup();
+  const review={status:'confirmation_required',fingerprint:'private'} as const;
+  h.writer.write.mockResolvedValueOnce(review);
+  if(choice==='other content') h.writer.write.mockResolvedValueOnce({...review,fingerprint:'changed'});
+  h.overwrite.mockImplementationOnce(async()=>{
+    expect(h.api.provisionTag).not.toHaveBeenCalled();
+    expect(h.api.sunRound).not.toHaveBeenCalled();
+    expect(JSON.stringify(h.coordinator.getState())).not.toContain('private');
+    if(choice==='other card') h.capture.payload=createCanonicalNfcUidPayload('04AAAAAAAAAAAA');
+    if(choice==='session') h.switchAccount();
+    return choice!=='cancel';
+  });
+  await h.run();
+  expect(h.overwrite).toHaveBeenCalledOnce();
+  if(choice==='other content'||choice==='other card') expect(h.coordinator.getState()).toMatchObject({
+    status:'ready',outcome:{status:'tag_write_failed',reason:'tag_changed'},
+  });
+  const retap=['accept','other content'].includes(choice);
+  expect(h.nfc.scanWithTagAction).toHaveBeenCalledTimes(['cancel','session'].includes(choice)?1:2);
+  expect(h.writer.write).toHaveBeenCalledTimes(retap?2:1);
+  if(retap) expect(h.writer.write.mock.calls[1][3]).toBe(review.fingerprint);
+  expect(h.api.provisionTag).toHaveBeenCalledTimes(choice==='accept'?1:0);
+  expect(h.api.sunRound).toHaveBeenCalledTimes(choice==='accept'?2:0);
+});
+
+it.each(['assigned','pending'])('protects foreign content when resuming %s personalisation',async path=>{
+  const h=await setup();
+  if(path==='assigned') h.api.inspectSetupTag.mockResolvedValue(assigned);
+  else {
+    h.api.provisionTag.mockResolvedValueOnce({status:'transient_failure'});
+    await h.run();
+    h.api.provisionTag.mockClear();
+  }
+  h.card.reviewPersonalisation.mockResolvedValue({status:'confirmation_required',fingerprint:'private'});
+  await h.run();
+  expect(h.overwrite).toHaveBeenCalledOnce();
+  expect(h.api.provisionTag).not.toHaveBeenCalled();
+  expect(h.api.sunRound).not.toHaveBeenCalled();
+});
+
+it.each(['account','read failure'])('stops before personalisation when the second check fails (%s)',async reason=>{
+  const h=await setup();
+  h.api.inspectSetupTag.mockResolvedValue(assigned);
+  const connected={isOpen:()=>true,reconnect:vi.fn(),registrationStarted:vi.fn(),afterClosed:vi.fn(),diagnose:vi.fn()};
+  h.nfc.scanWithTagAction.mockImplementationOnce(async action=>{
+    await action(h.capture,connected,h.card);
+    return h.capture;
+  });
+  h.card.reviewPersonalisation.mockImplementationOnce(async()=>{
+    if(reason==='account'){ h.switchAccount(); return; }
+    throw Error('unreadable');
+  });
+  await h.run();
+  expect(h.api.sunRound).not.toHaveBeenCalled();
+  expect(h.overwrite).not.toHaveBeenCalled();
+  expect(connected.registrationStarted).not.toHaveBeenCalled();
+  if(reason==='read failure') expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_interrupted'}});
+});
+
+it('does not open a stale overwrite dialog after a role change on closing the reader',async()=>{
+  const h=await setup();
+  h.writer.write.mockResolvedValueOnce({status:'confirmation_required',fingerprint:'private'});
+  h.nfc.scanWithTagAction.mockImplementationOnce(async action=>{
+    await action(h.capture,undefined,h.card);
+    h.loseRole();
+    return h.capture;
+  });
+  await h.run();
+  expect(h.overwrite).not.toHaveBeenCalled();
+  expect(h.api.provisionTag).not.toHaveBeenCalled();
+});
+
+it('does not resume an uncertain registration with a different physical card',async()=>{
+  const h=await setup();
+  h.api.provisionTag.mockResolvedValueOnce({status:'transient_failure'});
+  await h.run();
+  h.capture.payload=createCanonicalNfcUidPayload('04AAAAAAAAAAAA');
+  await h.run();
+  expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_interrupted'}});
+  expect(h.api.provisionTag).toHaveBeenCalledOnce();
+  expect(h.card.reviewPersonalisation).not.toHaveBeenCalled();
+  expect(h.api.sunRound).not.toHaveBeenCalled();
 });

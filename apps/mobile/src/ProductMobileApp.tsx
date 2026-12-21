@@ -1,6 +1,7 @@
 import { ProductRuntimeStartup } from './runtime/ProductRuntimeStartup';
 import { StartupBoundary } from './design/StartupBoundary';
 import { APP_NAME } from '../../../shared/product';
+import { DisplayBoundary } from './design/DisplayBoundary';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { AppState, Platform, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -59,16 +60,23 @@ function ReadyProductMobileApp({
     });
     return () => subscription.remove();
   }), [runtime]);
-  const state = useSyncExternalStore(startup.subscribe, startup.getState, startup.getState);
-  const sessionState = useSyncExternalStore(
-    listener => runtime.session.subscribe(listener),
-    () => runtime.session.getState(), () => runtime.session.getState(),
-  );
   useEffect(() => {
     void startup.start();
     return () => startup.stop();
   }, [startup]);
 
+  return <DisplayBoundary><ProductView runtime={runtime} startup={startup} /></DisplayBoundary>;
+}
+
+function ProductView({runtime, startup}: {
+  runtime: Extract<ReturnType<typeof createProductMobileRuntime>, { status: 'ready' }>['runtime'];
+  startup: ProductRuntimeStartup;
+}) {
+  const state = useSyncExternalStore(startup.subscribe, startup.getState, startup.getState);
+  const sessionState = useSyncExternalStore(
+    listener => runtime.session.subscribe(listener),
+    () => runtime.session.getState(), () => runtime.session.getState(),
+  );
   return <StartupBoundary loading={state !== 'failed' && (state === 'starting' || sessionState.status === 'initializing')}>
     {state === 'failed' ? <UnavailableProductRuntime retry={() => startup.retry()} code="R2" />
     : <AppNavigator branding={runtime.branding} lockScreen={runtime.lockScreen} timeEditing={runtime.timeEditing} employees={runtime.employees}

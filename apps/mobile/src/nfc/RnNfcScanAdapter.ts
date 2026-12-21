@@ -15,7 +15,7 @@ export type NfcCapabilityState = 'ready' | 'not_supported' | 'disabled';
 
 export type Discovery = (result: NfcScanCaptureResult) => Promise<void>;
 export interface NfcCaptureLifecyclePort {
-  readonly listen?: (deliver: Discovery) => Promise<void>;
+  readonly listen?: (deliver: Discovery, started?: () => void) => Promise<void>;
   readonly readAgain?: () => Promise<NfcScanCaptureResult>;
   /** Hold the connected tag and reader ownership throughout setup. */
   readonly scanWithTagAction?: (action: CapturedTagAction) => Promise<NfcScanCaptureResult>;
@@ -124,11 +124,12 @@ export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
     return this.scanAndroid();
   }
 
-  async listen(deliver: Discovery): Promise<void> {
-    await this.scanAndroid(undefined, deliver);
+  async listen(deliver: Discovery, started?: () => void): Promise<void> {
+    const result = await this.scanAndroid(undefined, deliver, started);
+    if (result.status === 'unavailable') throw new Error('NFC reader unavailable');
   }
 
-  private scanAndroid(action?: CapturedTagAction, deliver?: Discovery): Promise<NfcScanCaptureResult> {
+  private scanAndroid(action?: CapturedTagAction, deliver?: Discovery, started?: () => void): Promise<NfcScanCaptureResult> {
     if (this.captureFlight !== null) {
       return this.captureFlight;
     }
@@ -136,7 +137,7 @@ export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
       return Promise.resolve({ status: 'unavailable' });
     }
     const cancellationVersion = this.cancellationVersion;
-    const operation = this.performScan(cancellationVersion, action, deliver);
+    const operation = this.performScan(cancellationVersion, action, deliver, started);
     const flight = operation.finally(() => {
       if (this.captureFlight === flight) {
         this.captureFlight = null;
@@ -158,7 +159,7 @@ export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
     await this.cancelCapture();
   }
 
-  private async performScan(cancellationVersion: number, action?: CapturedTagAction, deliver?: Discovery): Promise<NfcScanCaptureResult> {
+  private async performScan(cancellationVersion: number, action?: CapturedTagAction, deliver?: Discovery, started?: () => void): Promise<NfcScanCaptureResult> {
     if (this.platform !== 'android') {
       return { status: 'unavailable' };
     }
@@ -312,6 +313,7 @@ export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
           () => {
             registrationSettled = true;
             releaseRegistrationSettlement();
+            if (!settled) started?.();
           },
           () => {
             registrationSettled = true;

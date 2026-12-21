@@ -1,8 +1,7 @@
 import NfcManager, { NfcError, NfcEvents, NfcTech, type TagEvent } from 'react-native-nfc-manager';
 import { SECOND_TAP_MESSAGE } from './SunLink';
 import { readCardProof } from './SunCardRead';
-import { iosChannel } from './CardChannel';
-import type { CardChannel } from '../administration/SunCardSetup';
+import { iosChannel, type SetupCardChannel } from './CardChannel';
 import { Alert } from 'react-native';
 import type { NfcScanCaptureResult, Timestamp } from '@taptime/core';
 import { recordNfcDiagnostic, type NfcDiagnosticPhase } from './IosNfcDiagnostics';
@@ -14,8 +13,8 @@ export interface ConnectedTagSession {
   afterClosed(action: () => void): void;
   diagnose(phase: NfcDiagnosticPhase): void;
 }
-export type TagActionResult = { status: 'succeeded'; message?: string } | { status: 'failed'; message: string; waitForCard?: boolean } | { status: 'cancelled' };
-export type CapturedTagAction = (capture: Extract<NfcScanCaptureResult, { status: 'captured' }>, session?: ConnectedTagSession, card?: CardChannel) => Promise<TagActionResult | void>;
+export type TagActionResult = { status: 'succeeded'; message?: string } | { status: 'failed'; message: string; waitForCard?: boolean; waitForClose?: boolean } | { status: 'cancelled' };
+export type CapturedTagAction = (capture: Extract<NfcScanCaptureResult, { status: 'captured' }>, session?: ConnectedTagSession, card?: SetupCardChannel) => Promise<TagActionResult | void>;
 
 export function isIosTagReaderSupported(): Promise<boolean> {
   // 3.17.2 implements the technology argument in JS/native but omits it from index.d.ts.
@@ -161,14 +160,14 @@ export class IosNfcSession {
     let resolve!: (value: NfcScanCaptureResult) => void;
     const result = new Promise<NfcScanCaptureResult>(done => { resolve = done; });
     let requested = false, closed = false, closing = false, workDone = false, delivered = false;
-    let acknowledged = false, cleanupExpired = false, sent = false, retries = 0;
+    let waitForClose = false, acknowledged = false, cleanupExpired = false, sent = false, retries = 0;
     let outcome: NfcScanCaptureResult | null = null;
     let interrupted: NfcScanCaptureResult | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
     const closedActions: (() => void)[] = [];
     const release = () => {
-      if (workDone && outcome !== null && (!requested || closed || acknowledged || cleanupExpired)) {
+      if (workDone && outcome !== null && (!requested || closed || (acknowledged && !waitForClose) || cleanupExpired)) {
         if (!delivered) { delivered = true; resolve(outcome); }
       }
       // A late native reset must never be allowed to tear down a newer session.
@@ -181,6 +180,8 @@ export class IosNfcSession {
       if (cleanupTimer !== undefined) return;
       cleanupTimer = setTimeout(() => {
         cleanupExpired = true; diagnose('deadline_expired');
+        // An overwrite dialog must not race the native sheet or start a second reader before reset.
+        if (waitForClose && !closed) outcome = { status: 'unavailable' };
         // Bound abandoned native I/O, never replace a dispatched server response.
         if ((!sent || workDone) && !delivered) { delivered = true; resolve(outcome ?? interrupted ?? { status: 'unavailable' }); }
         release();
@@ -189,6 +190,7 @@ export class IosNfcSession {
     const closeWindow = (completion: TagActionResult) => {
       if (closing || closed || !requested) { release(); return; }
       closing = true;
+      waitForClose = completion.status === 'failed' && completion.waitForClose === true;
       clearTimeout(timer);
       boundCleanup();
       void (async () => {

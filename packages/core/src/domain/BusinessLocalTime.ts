@@ -58,8 +58,14 @@ export function parseEditedZonedMinute(value: string, original?: string | null):
 }
 
 export function parseZonedLocalTimestamp(value: string): string | null {
+  const candidates = zonedLocalCandidates(value);
+  return candidates.length === 1 ? candidates[0]! : null;
+}
+
+/** All instants matching this Berlin wall time, earliest first. A spring gap has none. */
+export function zonedLocalCandidates(value: string): readonly string[] {
   const parts = parseLocalParts(value);
-  if (parts === null) return null;
+  if (parts === null) return [];
   const wallClockUtc = Date.UTC(
     parts.year,
     parts.month - 1,
@@ -78,7 +84,7 @@ export function parseZonedLocalTimestamp(value: string): string | null {
     || roundTrip.getUTCMinutes() !== parts.minute
     || roundTrip.getUTCSeconds() !== parts.second
     || roundTrip.getUTCMilliseconds() !== parts.millisecond
-  ) return null;
+  ) return [];
 
   const offsets = new Set<number>();
   try {
@@ -88,13 +94,14 @@ export function parseZonedLocalTimestamp(value: string): string | null {
       if (local !== null) offsets.add(localPartsAsUtc(local) - sample);
     }
   } catch {
-    return null;
+    return [];
   }
-  const candidates = [...offsets]
+  return [...offsets]
     .map((offset) => wallClockUtc - offset)
     .filter((epoch, index, values) => values.indexOf(epoch) === index)
-    .filter((epoch) => sameParts(partsAt(epoch), parts));
-  return candidates.length === 1 ? new Date(candidates[0]!).toISOString() : null;
+    .filter((epoch) => sameParts(partsAt(epoch), parts))
+    .sort((a, b) => a - b)
+    .map(epoch => new Date(epoch).toISOString());
 }
 
 function parseLocalParts(value: string): LocalParts | null {

@@ -12,7 +12,7 @@ interface Capture {
   getState(): { readonly status: string };
   subscribe(listener: () => void): () => void;
   scan(): Promise<void>;
-  listenForCards(visible: () => boolean): Promise<void>;
+  listenForCards(visible: () => boolean, started: () => void): Promise<void>;
   stopListening(): Promise<void>;
 }
 export interface StampControl {
@@ -24,6 +24,7 @@ type StampTap = { readonly at: number };
 type StampResult = 'waiting' | 'started' | 'setup' | 'busy' | 'sign_in' | 'discarded' | 'unavailable';
 export interface CardOpeningState {
   readonly enabled: boolean | null;
+  readonly readerUnavailable?: boolean;
   readonly preferenceError?: boolean;
   readonly notice: LinkNotice | null;
   readonly opening: number;
@@ -64,6 +65,7 @@ export class CardOpening {
   private requestedRead: { session: LinkSession; grantReady: boolean; tap?: StampTap } | null = null;
   private preferenceKey: string | null = null;
   private listening = false;
+  private readerFailures = 0;
   private startTimer?: ReturnType<typeof setTimeout>;
   private noticeTimer?: ReturnType<typeof setTimeout>;
 
@@ -171,6 +173,7 @@ export class CardOpening {
     this.processing = 0;
     this.preferenceKey = null;
     this.state = initial;
+    this.readerFailures = 0;
     if (this.listening) void this.capture.stopListening();
   }
 
@@ -211,6 +214,11 @@ export class CardOpening {
     const request = this.requestedRead;
     this.requestedRead = null;
     this.stamp(request?.tap, result);
+  }
+
+  private resetReaderFailures() {
+    this.readerFailures = 0;
+    if (this.state.readerUnavailable) this.publish({readerUnavailable:false});
   }
 
   private update() {
@@ -292,6 +300,7 @@ export class CardOpening {
     const eligible = () => this.lifetime === lifetime && this.active && this.visible
       && key !== null && this.preferenceKey === key && this.state.enabled === true;
     if (!eligible()) {
+      this.resetReaderFailures();
       clearTimeout(this.startTimer);
       this.startTimer = undefined;
       if (this.listening) void this.capture.stopListening();
@@ -309,11 +318,15 @@ export class CardOpening {
       }, 350);
     } else if (this.platform === 'android' && !this.listening && !this.startTimer) {
       this.listening = true;
-      void this.capture.listenForCards(eligible).catch(() => undefined).finally(() => {
+      const registered = () => { if (eligible()) this.resetReaderFailures(); };
+      void this.capture.listenForCards(eligible, registered).catch(() => {
+        if (eligible() && ++this.readerFailures === 3) this.publish({ readerUnavailable: true });
+      }).finally(() => {
         this.listening = false;
-        if (this.lifetime === lifetime) {
-          this.startTimer = setTimeout(() => { this.startTimer = undefined; this.update(); }, 300);
-        }
+        if (eligible()) {
+          const delay = this.state.readerUnavailable ? 5000 : 300;
+          this.startTimer = setTimeout(() => { this.startTimer = undefined; this.update(); }, delay);
+        } else this.update();
       });
     }
   }

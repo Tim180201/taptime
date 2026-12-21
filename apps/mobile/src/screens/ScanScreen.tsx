@@ -54,7 +54,10 @@ export function ScanScreen({ actor, scan, signOut, retryRecovery, embedded = fal
   // published repeatedly by the scheduler, including after a later sign-in or foreground.
   const retained = state.status === 'server_decision' || state.status === 'server_review_pending'
     || 'outcome' in state && state.outcome && !localOutcomes.has(state.outcome.status);
-  const presentation: ScanScreenPresentation = cards?.processing
+  const readerFailed = cards?.readerUnavailable && ready && !state.transmissionPaused;
+  const presentation: ScanScreenPresentation = readerFailed
+    ? { title:'Kartenleser startet nicht', message:'Prüfe, ob NFC eingeschaltet ist. Die App versucht es weiter.', tone:'warning' }
+    : cards?.processing
     ? {title:cards.notice === 'second_tap' ? 'Karte erneut anhalten' : 'Karte wird erkannt',message:'',tone:'neutral'}
     : presentScanState(retained && snapshot && !state.transmissionPaused
       ? {status:'ready',outcome:null} : state, Platform.OS, cards?.enabled === true);
@@ -92,7 +95,7 @@ export function ScanScreen({ actor, scan, signOut, retryRecovery, embedded = fal
       <View style={styles.scene} testID="scan-status">
         <CaptureConfirmation snapshot={snapshot} resting={presentation} scan={scan}
           handsFree={Platform.OS === 'android' && cards?.enabled === true}
-          disabled={!ready || !!cards?.processing} size={ringSize} measure={setCopyHeight}/>
+          disabled={!ready || !!cards?.processing || !!readerFailed} size={ringSize} measure={setCopyHeight}/>
       </View>
       {hasAfter ? <View style={styles.group} testID="scan-after" onLayout={({ nativeEvent: { layout } }) => setAfterHeight(layout.height)}>
         {isRecoverableIdentityProtection(state) ? <>
@@ -135,7 +138,9 @@ const localOutcomes = new Set(['cancelled','timed_out','unreadable','nfc_unavail
 
 const cardNotices = {
   sign_in:'Melde dich an und halte die Karte dann noch einmal an dein iPhone.',
-  duplicate:'Schon erfasst. Es hat sich nichts geändert.',
+  duplicate:'Diese Erfassung wurde auf dem iPhone gespeichert.',
+  unknown:'Erfassung unklar. Prüfe „Meine Zeiten“ und „Übertragung“, bevor du erneut stempelst.',
+  not_saved:'Nicht erfasst. Halte die Karte noch einmal an dein iPhone.',
   second_tap:SECOND_TAP_MESSAGE,
   unassigned:'Karte nicht zugeordnet. Wende dich an deine Verwaltung.',
   unavailable:'Die Karte konnte nicht erkannt werden. Bitte halte sie erneut an dein iPhone.',

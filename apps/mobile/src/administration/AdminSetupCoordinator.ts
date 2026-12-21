@@ -6,7 +6,8 @@ import type { CapturedTagAction, ConnectedTagSession, TagActionResult } from '..
 import type { ScanFeedbackPort } from '../feedback/NativeAndroidFeedback';
 import type { ScopedNfcCapturePort } from '../nfc/ExclusiveNfcCaptureArbiter';
 import { recordNfcDiagnostic } from '../nfc/IosNfcDiagnostics';
-import { alreadyConfiguredMessage, cardUid, existingAssignment, holdAgain, relayCardSetup, type CardChannel } from './SunCardSetup';
+import type { SetupCardChannel } from '../nfc/CardChannel';
+import { alreadyConfiguredMessage, cardUid, existingAssignment, holdAgain, proofMessage, relayCardSetup, type CardChannel } from './SunCardSetup';
 import { TAG_URI } from '../nfc/tagAddress';
 import type { NfcTagWriter, TagWriteResult } from './NfcTagWriter';
 import type { AdminSessionContextReader, AdminSetupApiPort, AdminSetupCapability, AdminSetupOutcome, AdminSetupState, CustomerCreationOptions, CreateAdminCustomerResult, ProvisionAdminTagResult, AdminSetupProjection, AdminSessionSnapshot } from './contracts';
@@ -34,6 +35,7 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
     private readonly isOnline: () => Promise<boolean> = async () => true,
     private readonly feedback?: ScanFeedbackPort,
     private readonly confirmSetup?: (organizationId: string) => Promise<boolean>,
+    private readonly confirmOverwrite?: () => Promise<boolean>,
   ) {}
 
   getState(): AdminSetupState { return this.state; }
@@ -322,12 +324,13 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
       this.setState({ status: 'capturing', retap: true, projection: current.projection });
       return { status: 'failed', message: holdAgain, waitForCard: true };
     };
-    const success = (validationFingerprint: string, connected?: ConnectedTagSession, alreadyConfigured = false): TagActionResult => {
-      outcome = { status: 'tag_provisioned', validationFingerprint,
+    const success = (validationFingerprint: string, cardKind: 'sun' | 'uid', connected?: ConnectedTagSession, alreadyConfigured = false): TagActionResult => {
+      outcome = { status: 'tag_provisioned', validationFingerprint, cardKind,
         ...(alreadyConfigured && { alreadyConfigured: true as const }) };
       this.tagReceipt = { authorityKey: tagAuthorityKey(snapshot), projection: current.projection, outcome };
       signal('tag_assigned', connected);
-      return alreadyConfigured ? { status: 'succeeded', message: alreadyConfiguredMessage } : { status: 'succeeded' };
+      return alreadyConfigured ? { status: 'succeeded', message: alreadyConfiguredMessage }
+        : { status: 'succeeded', message: proofMessage(cardKind) };
     };
     const complete = async (payload: string, receipt: { nfcTagId?: string; assignmentId?: string; validationFingerprint: string },
       connected?: ConnectedTagSession, channel?: CardChannel): Promise<TagActionResult> => {
@@ -344,13 +347,14 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
             return { status: 'failed', message: 'Zuordnung konnte nicht bestätigt werden.' };
           }
           ({ nfcTagId, assignmentId } = assigned);
-          if (assigned.cardKind === 'sun') return success(receipt.validationFingerprint, connected);
+          if (assigned.cardKind === 'sun') return success(receipt.validationFingerprint, 'sun', connected);
         }
         const result = nfcTagId && assignmentId
           ? await relayCardSetup({ expectedMembershipId, nfcTagId, uid: cardUid(payload) },
             channel, this.api.sunRound!, () => present(connected), () => recordNfcDiagnostic('sun_not_configured', 0, -1))
           : 'interrupted';
         if (this.tagOperation !== operation) return { status: 'cancelled' };
+        if (result === 'uid') return success(receipt.validationFingerprint, 'uid', connected);
         if (result !== 'done') {
           outcome = result === 'forbidden' ? { status: 'tag_already_registered' }
             : result === 'session_rejected' ? { status: 'session_rejected' } : { status: 'tag_interrupted' };
@@ -363,7 +367,7 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
             : result === 'session_rejected' ? 'Bitte melde dich erneut an.' : holdAgain };
         }
       }
-      return success(receipt.validationFingerprint, connected);
+      return success(receipt.validationFingerprint, channel ? 'sun' : 'uid', connected);
     };
     const submit = async (connected?: ConnectedTagSession, channel?: CardChannel): Promise<TagActionResult> => {
       const command = this.pendingTag!;
@@ -390,6 +394,8 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
       // Only transport uncertainty retains the command. A terminal answer releases it.
       if (result.status !== 'unavailable' && result.status !== 'transient_failure') this.pendingTag = null;
       if (result.status === 'succeeded') {
+        // Only an already personalised card is reused without a setup channel.
+        if (command.reuse && !command.needsCard) return success(result.validationFingerprint, 'sun', connected);
         return complete(command.canonicalPayload, result, connected, channel);
       }
       if(result.status==='authority_rejected'){this.rejectAuthority();outcome=null;return {status:'failed',message:'Sitzung nicht mehr gültig. Bitte melde dich erneut an.'};}
@@ -422,15 +428,41 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
         return;
       }
       if (!this.isCurrent(generation, snapshot)) return;
+      let requested: string | undefined;
+      let approved: string | undefined;
+      let originalCard: string | undefined;
+      const changed = (): TagActionResult => {
+        outcome = { status: 'tag_write_failed', reason: 'tag_changed' };
+        return { status: 'failed', message: tagWriteErrorMessage('tag_changed') };
+      };
+      const ask = (payload: string, fingerprint: string): TagActionResult => {
+        if (approved) return changed();
+        requested = fingerprint;
+        originalCard = payload;
+        return { status: 'failed', message: 'Prüfe in der App, ob du den Inhalt ersetzen möchtest.', waitForClose: true };
+      };
       const action: CapturedTagAction = async (capture, connected, transport) => {
         if (!present(connected)) return { status: 'cancelled' };
+        if (originalCard && originalCard !== capture.payload) return changed();
         this.setState({ status: 'writing', projection: current.projection });
         const channel = administrator && this.api.sunRound && cardUid(capture.payload).length === 14 ? transport : undefined;
         if (retryPayload && (capture.payload !== retryPayload || !channel)) {
           return { status: 'failed', message: holdAgain };
         }
+        const resume = async (card: SetupCardChannel, proceed: () => Promise<TagActionResult>): Promise<TagActionResult> => {
+          const review = await card.reviewPersonalisation(TAG_URI, approved).catch(() => 'unreadable' as const);
+          if (!present(connected)) return { status: 'cancelled' };
+          if (review === 'unreadable') {
+            outcome = { status: 'tag_interrupted' };
+            return { status: 'failed', message: holdAgain };
+          }
+          if (review) return ask(capture.payload, review.fingerprint);
+          return proceed();
+        };
         if (this.pendingTag) {
-          if (capture.payload === this.pendingTag.canonicalPayload && channel) return submit(connected, channel);
+          if (capture.payload === this.pendingTag.canonicalPayload && channel) {
+            return resume(channel, () => submit(connected, channel));
+          }
           outcome = { status: 'tag_interrupted' };
           return { status: 'failed', message: holdAgain };
         }
@@ -457,17 +489,22 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
           if (assigned === 'reuse_sun') return register(true);
           reuseUid = assigned === 'reuse_uid';
           if (typeof assigned === 'object') {
-            if (assigned.cardKind === 'sun') return success(assigned.validationFingerprint, connected, true);
-            operation.sent = true;
-            connected?.registrationStarted();
-            this.setState({ status: 'submitting', projection: current.projection });
-            return complete(capture.payload, assigned, connected, channel);
+            if (assigned.cardKind === 'sun') return success(assigned.validationFingerprint, 'sun', connected, true);
+            return resume(channel, () => {
+              operation.sent = true;
+              connected?.registrationStarted();
+              this.setState({ status: 'submitting', projection: current.projection });
+              return complete(capture.payload, assigned, connected, channel);
+            });
           }
         }
         let written: TagWriteResult;
-        try { written = await (connected ? this.writer.write(capture.payload, TAG_URI, connected) : this.writer.write(capture.payload, TAG_URI)); }
+        try {
+          written = await this.writer.write(capture.payload, TAG_URI, connected, approved);
+        }
         catch { written = { status: 'failed', reason: 'write_failed' }; }
         if (!this.isCurrent(generation, snapshot) || connected?.isOpen() === false) return { status: 'cancelled' };
+        if (written.status === 'confirmation_required') return ask(capture.payload, written.fingerprint);
         if (written.status === 'failed') {
           outcome = written.reason === 'cancelled' ? { status: 'cancelled' } : { status: 'tag_write_failed', reason: written.reason };
           if (written.reason === 'cancelled') return { status: 'cancelled' };
@@ -481,12 +518,25 @@ export class AdminSetupCoordinator implements AdminSetupCapability {
         return register(reuseUid, channel);
       };
       const reader = card ?? this.nfc;
-      const capture = reader.scanWithTagAction ? await reader.scanWithTagAction(action) : await reader.scan();
-      if (operation.sent || !this.isCurrent(generation, snapshot)) return;
-      if (capture.status !== 'captured') {
-        outcome ??= { status: capture.status === 'unavailable' ? 'nfc_unavailable' : capture.status };
-        if (capture.status !== 'cancelled') signal('failed');
-      } else if (!reader.scanWithTagAction) await action(capture);
+      const scan = async () => {
+        const capture = reader.scanWithTagAction ? await reader.scanWithTagAction(action) : await reader.scan();
+        if (operation.sent || !this.isCurrent(generation, snapshot)) return;
+        if (capture.status !== 'captured') {
+          requested = undefined;
+          outcome ??= { status: capture.status === 'unavailable' ? 'nfc_unavailable' : capture.status };
+          if (capture.status !== 'cancelled') signal('failed');
+        } else if (!reader.scanWithTagAction) await action(capture);
+      };
+      await scan();
+      // A native iOS reader covers the app. Close it before prompting. The
+      // second scan repeats all checks and is part of the same operation.
+      if (requested && present()) {
+        if (!await this.confirmOverwrite?.()) { outcome = {status:'cancelled'}; return; }
+        if (!present()) return;
+        approved = requested;
+        this.setState({ status:'capturing', retap:true, projection:current.projection });
+        await scan();
+      }
     } catch {
       if (this.isTagAuthorityCurrent(snapshot)) { outcome ??= { status: 'request_failed' }; signal('failed'); }
     } finally {
@@ -666,7 +716,7 @@ function tagWriteErrorMessage(reason: import('./NfcTagWriter').TagWriteFailureRe
     case 'read_only': return 'Diese Karte ist schreibgeschützt. Verwende eine beschreibbare Karte.';
     case 'capacity_exceeded': return 'Diese Karte hat nicht genug Speicher. Verwende eine andere Karte.';
     case 'ndef_not_supported': return 'Verwende eine beschreibbare NFC-Karte.';
-    case 'tag_changed': return 'Halte dein Handy wieder an dieselbe Karte.';
+    case 'tag_changed': return 'Die Karte oder ihr Inhalt hat sich geändert. Prüfe die Karte.';
     case 'write_failed': return 'Karte konnte nicht beschrieben werden. Halte dein Handy an der Karte und versuche es erneut.';
     case 'cancelled': return 'Einrichtung abgebrochen.';
   }

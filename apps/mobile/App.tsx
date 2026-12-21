@@ -3,6 +3,7 @@ import { MobileThemeProvider } from './src/design/MobileThemeProvider';
 import { StyleSheet } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { ProductMobileApp } from './src/ProductMobileApp';
+import { DisplayBoundary } from './src/design/DisplayBoundary';
 import { StartupBoundary } from './src/design/StartupBoundary';
 import { AppText as Text, FontReadyContext } from './src/design/primitives';
 import { useThemedStyles } from './src/design/useMobileTheme';
@@ -22,7 +23,7 @@ const PhysicalValidationMobileApp = lazy(async () => {
 });
 
 export default function App() {
-  return <MobileThemeProvider><AppContent /></MobileThemeProvider>;
+  return <DisplayBoundary><MobileThemeProvider><AppContent /></MobileThemeProvider></DisplayBoundary>;
 }
 
 function AppContent() {

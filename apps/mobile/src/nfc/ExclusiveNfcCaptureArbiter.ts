@@ -51,11 +51,11 @@ export class ExclusiveNfcCaptureArbiter {
         readAgain: () => this.scan(owner, undefined, undefined, true),
       } : {}),
       ...(owner === 'lifecycle' && this.native.listen ? {
-        listen: async (deliver: Discovery) => {
+        listen: async (deliver: Discovery, started?: () => void) => {
           if (this.activeReader || this.ingress?.waitingForAdministrationCard) return;
           const active = { owner, listening: true };
           this.activeReader = active;
-          try { await this.native.listen!(deliver); }
+          try { await this.native.listen!(deliver, started); }
           finally { if (this.activeReader === active) this.activeReader = null; }
         },
       } : {}),

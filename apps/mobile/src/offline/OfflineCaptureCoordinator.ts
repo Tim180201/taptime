@@ -2,7 +2,7 @@ import { TapMomentPresenter } from '../screens/tapMoment';
 import { OFFLINE_RECONCILIATION_MAXIMUM_EVENT_IDS } from '@taptime/offline-sync-contract';
 import type { RestoreReviewsV1 } from '@taptime/offline-sync-contract';
 import type { MobileBranding } from '../branding/MobileBranding';
-import type { LinkSession, ResolvedCard } from '../nfc/SunLink';
+import type { LinkCaptureResult, LinkSession, ResolvedCard } from '../nfc/SunLink';
 import type { ManualTriggerOutcome } from '../work/contracts';
 import type { SunProof, WorkMode } from '@taptime/core';
 import {manualCaptureOutcome} from '../work/manualCaptureFeedback';
@@ -337,7 +337,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
   private readonly listeners = new Set<() => void>();
   private started = false;
   private generation = 0;
-  private operationFlight: Promise<void> | null = null;
+  private operationFlight: Promise<LinkCaptureResult | void> | null = null;
   private sessionTransitionFlight: SessionTransitionFlight | null = null;
   private grantRefreshFlight: Promise<void> | null = null;
   private unsubscribeSession: (() => void) | null = null;
@@ -567,13 +567,12 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
 
   private listeningForCards = false;
 
-  scan(): Promise<void> {
-    if (this.listeningForCards) return Promise.resolve();
-    return this.startScan(false);
+  async scan(): Promise<void> {
+    if (!this.listeningForCards) await this.startScan(false);
   }
 
-  scanNativeNfcIngress(): Promise<void> {
-    return this.startScan(true);
+  async scanNativeNfcIngress(): Promise<void> {
+    await this.startScan(true);
   }
 
   canReadCard() {
@@ -592,20 +591,29 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     if (!binding || !owner) return null;
     const current = () => this.started && this.logoutOwner === null && this.isNativeNfcSessionCurrent(binding)
       && this.cardOwner()?.membershipId === owner.membershipId;
-    const submit = async (link: LinkCapture | 'second_tap') => {
+    const submit = async (link: LinkCapture | 'second_tap'): Promise<LinkCaptureResult> => {
       await this.waitForCaptureGrant();
-      if (!current()) return;
+      if (!current()) return 'unknown';
       if (!canStartScan(this.state) || this.operationFlight || !this.captureMode) throw new Error('Reader unavailable');
-      await this.startScan(false, link);
+      try {
+        return (await this.startScan(false, link)) ?? 'unknown';
+      } catch (error) {
+        // The local commit may have succeeded. Leave the queue untouched and
+        // close the scanning view only for the session that opened it.
+        if (current()) this.setState(protectedScanState(
+          'local_evidence_protected', PRODUCT_SCAN_PROTECTION_CLASS.schedulerDurableState,
+        ));
+        throw error;
+      }
     };
     return {
-      organizationId: owner.organizationId, offline: 'restoration' in binding, current,
+      organizationId: owner.organizationId, membershipId: owner.membershipId, offline: 'restoration' in binding, current,
       readAgain: () => submit('second_tap'),
       capture: (resolved, sunProof, at) => submit({ status: 'captured', resolved, sunProof, capturedAt: createTimestamp(at) }),
     };
   }
 
-  async listenForCards(visible: () => boolean): Promise<void> {
+  async listenForCards(visible: () => boolean, started?: () => void): Promise<void> {
     const binding = this.readNativeNfcSession();
     if (!binding || !this.nfcLifecycle.listen || !visible()) return;
     this.listeningForCards = true;
@@ -616,13 +624,13 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
         while (this.operationFlight) await this.operationFlight.catch(() => undefined);
         if (!visible() || !this.isNativeNfcSessionCurrent(binding) || !this.captureMode || this.logoutOwner) return;
         await this.startScan(false, capture, true);
-      });
+      }, started);
     } finally { this.listeningForCards = false; }
   }
 
   stopListening() { return this.nfcLifecycle.cancelCapture(); }
 
-  private startScan(nativeIngress: boolean, link?: LinkCapture | NfcScanCaptureResult | 'second_tap', readerDelivery = false): Promise<void> {
+  private startScan(nativeIngress: boolean, link?: LinkCapture | NfcScanCaptureResult | 'second_tap', readerDelivery = false): Promise<LinkCaptureResult | void> {
     // The active Android reader already has the next card. Synchronization
     // of earlier events does not own the reader or prevent another append.
     const queued = readerDelivery && this.state.status === 'synchronizing';
@@ -632,7 +640,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     this.nativeNfcRetryRequired = false;
     this.nativeNfcScanSession = nativeIngress ? this.readNativeNfcSession() : null;
     const operation = this.performScan(this.generation, nativeIngress, link);
-    let flight!: Promise<void>;
+    let flight!: typeof operation;
     flight = operation.finally(() => {
       if (this.operationFlight === flight) this.operationFlight = null;
       this.nativeNfcScanSession = null;
@@ -1313,7 +1321,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       : classifiedScanState({ status: 'unavailable' }, readinessProtection));
   }
 
-  private async performScan(generation: number, nativeIngress = false, link?: LinkCapture | NfcScanCaptureResult | 'second_tap'): Promise<void> {
+  private async performScan(generation: number, nativeIngress = false, link?: LinkCapture | NfcScanCaptureResult | 'second_tap'): Promise<LinkCaptureResult | void> {
     this.ownTimeRevision++;
     const database = this.database;
     const secrets = this.secrets;
@@ -1351,11 +1359,11 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     if (!isCurrentCapture()) return;
     if (capture.status !== 'captured') {
       await this.publishReady(mode, captureOutcome(capture.status));
-      return;
+      return 'not_saved';
     }
     if (('payload' in capture && !isCanonicalNfcUidPayload(capture.payload)) || capture.capturedAt === undefined) {
       await this.publishReady(mode, { status: 'unreadable' });
-      return;
+      return 'not_saved';
     }
     let item;
     try {
@@ -1369,7 +1377,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     if (!isCurrentCapture()) return;
     if (item === null || item.itemType !== 'nfc_assignment') {
       await this.publishReady(mode, { status: 'tag_not_assigned' });
-      return;
+      return 'unassigned';
     }
     let sample;
     try {
@@ -1387,7 +1395,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       receiptId = this.createUuid();
     } catch {
       await this.publishReady(mode, { status: 'nfc_unavailable' });
-      return;
+      return 'not_saved';
     }
     if (
       !isCanonicalOfflineUuid(workEventId)
@@ -1395,7 +1403,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       || workEventId === receiptId
     ) {
       await this.publishReady(mode, { status: 'nfc_unavailable' });
-      return;
+      return 'not_saved';
     }
     let context;
     try { context = await database.readActiveCaptureContext(); }
@@ -1461,7 +1469,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     if (!this.isCurrent(generation)) return;
     if (appended.status === 'full') {
       await this.publishReady(mode, { status: 'queue_full' });
-      return;
+      return 'not_saved';
     }
     if (appended.status !== 'ready') {
       this.setState(protectedScanState(
@@ -1484,6 +1492,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     await this.refreshOwnTimeDisplay();
     if (this.isCurrent(generation)) this.presenter.projected(workEventId, this.ownTimeDisplay, mode === 'offline');
     void this.scheduler?.trigger('event_append');
+    return 'saved';
   }
 
   captureManual(target: { readonly targetType: 'customer' | 'project' | 'general_work'; readonly targetId: string }, workMode?: WorkMode, continuedFrom?: string): Promise<ManualOfflineCaptureResult> {

@@ -15,11 +15,14 @@ export type SetupRequest = Binding | (Binding & Step);
 export type Round = (request: SetupRequest) => Promise<AuthenticatedHttpResult>;
 
 export const alreadyConfiguredMessage = 'Karte ist bereits eingerichtet.';
+export function proofMessage(kind: 'sun' | 'uid') {
+  return kind === 'sun' ? 'Karte mit Echtheitsnachweis.' : 'Karte ohne Echtheitsnachweis.';
+}
 export const holdAgain = 'Halte die Karte noch einmal kurz an dein Handy.';
 
 // Never reinterpret a card status word here. Only the server knows the protocol.
 export async function relayCardSetup(binding: Binding, card: CardChannel, post: Round,
-  current: () => boolean, notConfigured: () => void): Promise<'done' | 'interrupted' | 'removed' | 'forbidden' | 'session_rejected'> {
+  current: () => boolean, notConfigured: () => void): Promise<'done' | 'uid' | 'interrupted' | 'removed' | 'forbidden' | 'session_rejected'> {
   let request: SetupRequest = binding;
   try {
     while (current()) {
@@ -33,10 +36,10 @@ export async function relayCardSetup(binding: Binding, card: CardChannel, post: 
       if (response.statusCode !== 200) {
         const error = body.error;
         if (!hasExactKeys(body, ['error']) || !isObject(error) || !hasExactKeys(error, ['code'])) break;
-        if (response.statusCode === 409 && error.code === 'card_not_supported') return 'done';
+        if (response.statusCode === 409 && error.code === 'card_not_supported') return 'uid';
         if (response.statusCode === 503 && error.code === 'sun_not_configured') {
           notConfigured();
-          return 'done';
+          return 'uid';
         }
         break;
       }

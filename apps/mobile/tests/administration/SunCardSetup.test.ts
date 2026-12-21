@@ -141,7 +141,7 @@ describe('one connected card per server session', () => {
       : Response.json({error:{code:'sun_not_configured'}}, {status:503}));
     const executor = new AuthenticatedHttpRequestExecutor({executeAuthenticatedRequest: attempt => attempt(() => 'test')}, fetch);
     const api = new TapTimeAdministrationApiClient('https://test.invalid/', executor);
-    expect(await relayCardSetup(binding, card, api.sunRound, () => true, report)).toBe('done');
+    expect(await relayCardSetup(binding, card, api.sunRound, () => true, report)).toBe('uid');
     expect(fetch.mock.calls.map(([url]) => url)).toEqual((at === 'start' ? ['start'] : ['start','step'])
       .map(route => 'https://test.invalid/v1/administration/nfc-tags/sun/' + route));
     expect(report).toHaveBeenCalledExactlyOnceWith();

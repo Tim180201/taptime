@@ -573,3 +573,101 @@ it('marks a nonexistent stop minute at the end field without sending', async () 
   expect(save).not.toHaveBeenCalled();
   expect(requiredGroup('Ende').querySelector('[role="alert"]')?.textContent).toContain('Zeitumstellung');
 });
+
+it.each(['Kommentar schreiben','Zeit hinzufügen'])('explains who can read the comment in %s',async action=>{
+  await render('employee'); await press(action);
+  expect(container.textContent).toContain('Dein Büro sieht diesen Kommentar. Er steht auch in der Datei mit den Einzelzeiten.');
+  await press('Abbrechen');
+  expect(container.textContent).not.toContain('Dein Büro sieht');
+});
+
+it.each([['02:45','02:15'],['02:30','02:30'],['02:15','02:45']])('can backfill across the repeated hour from %s to %s',async(start,end)=>{
+  await render('administrator'); await press('Zeit hinzufügen'); await press('Zielperson C2');
+  await fill('Datum (JJJJ-MM-TT)','2025-10-26');
+  await fill('Beginn',start); await fill('Ende',end);
+  await press('Speichern'); expect(save).not.toHaveBeenCalled();
+  await press('Beginn · erste Stunde');
+  await press('Speichern'); expect(save).not.toHaveBeenCalled();
+  await press('Ende · zweite Stunde'); await press('Speichern');
+  expect(save).toHaveBeenCalledWith('backfill',expect.objectContaining({
+    startedAt:'2025-10-26T00'+start.slice(2)+':00.000Z',stoppedAt:'2025-10-26T01'+end.slice(2)+':00.000Z',
+  }));
+});
+
+it('does not submit a reversed repeated hour and keeps the overnight option',async()=>{
+  await render('administrator'); await press('Zeit hinzufügen'); await press('Zielperson C2');
+  await fill('Datum (JJJJ-MM-TT)','2025-10-26');
+  await fill('Beginn','02:45'); await fill('Ende','02:15');
+  await press('Beginn · zweite Stunde'); await press('Ende · erste Stunde'); await press('Speichern');
+  expect(save).not.toHaveBeenCalled();
+  expect(container.textContent).toContain('Das Ende muss nach dem Beginn liegen.');
+  await press('Ende · am Folgetag'); await press('Speichern');
+  expect(save).toHaveBeenCalledWith('backfill',expect.objectContaining({
+    startedAt:'2025-10-26T01:45:00.000Z',stoppedAt:'2025-10-27T01:15:00.000Z',
+  }));
+});
+
+it('can change only the occurrence of an existing time while retaining the other exact instant',async()=>{
+  const startedAt='2025-10-26T00:15:37.123Z', stoppedAt='2025-10-26T01:30:48.987Z';
+  await render('administrator',true,{...record,startedAt,stoppedAt},'other',true,'2025-10-26T12:00:00Z');
+  await press('Ändern'); await press('Beginn · zweite Stunde'); await press('Speichern');
+  expect(save).toHaveBeenCalledWith('correct',expect.objectContaining({startedAt:'2025-10-26T01:15:00.000Z',stoppedAt}));
+});
+
+it('asks for the end occurrence when an overnight shift ends during the clock change',async()=>{
+  await render('administrator'); await press('Zeit hinzufügen'); await press('Zielperson C2');
+  await fill('Datum (JJJJ-MM-TT)','2025-10-25');
+  await fill('Beginn','22:00'); await fill('Ende','02:15');
+  await press('Ende · erste Stunde'); await fill('Ende','02:30'); await fill('Ende','02:15');
+  await press('Speichern'); expect(save).not.toHaveBeenCalled();
+  await fill('Ende','02:30'); await press('Speichern');
+  expect(save).not.toHaveBeenCalled();
+  await press('Ende · zweite Stunde'); await press('Speichern');
+  expect(save).toHaveBeenCalledWith('backfill',expect.objectContaining({
+    startedAt:'2025-10-25T20:00:00.000Z',stoppedAt:'2025-10-26T01:30:00.000Z',
+  }));
+});
+
+it('asks again after changing the start minute or date and returning to the repeated hour',async()=>{
+  await render('administrator'); await press('Zeit hinzufügen'); await press('Zielperson C2');
+  await fill('Datum (JJJJ-MM-TT)','2025-10-26');
+  await fill('Beginn','02:15'); await fill('Ende','03:15');
+  await press('Beginn · erste Stunde');
+  await fill('Beginn','02:35'); await fill('Beginn','02:15'); await press('Speichern');
+  expect(save).not.toHaveBeenCalled();
+  await press('Beginn · erste Stunde');
+  await fill('Datum (JJJJ-MM-TT)','2025-10-25'); await fill('Datum (JJJJ-MM-TT)','2025-10-26');
+  await press('Speichern');
+  expect(save).not.toHaveBeenCalled();
+  await press('Beginn · zweite Stunde'); await press('Speichern');
+  expect(save).toHaveBeenCalledWith('backfill',expect.objectContaining({startedAt:'2025-10-26T01:15:00.000Z'}));
+});
+
+it('can stop in the second hour and resets this choice on a change of end date',async()=>{
+  await render('administrator',true,{...record,status:'started',startedAt:'2025-10-26T00:15:00.000Z',stoppedAt:null},'other',true,'2025-10-26T12:00:00Z');
+  await press('Beenden');
+  await fill('Ende am (JJJJ-MM-TT)','2025-10-26');
+  await fill('Ende','02:30'); await press('Ende · erste Stunde');
+  await fill('Ende am (JJJJ-MM-TT)','2025-10-25'); await fill('Ende am (JJJJ-MM-TT)','2025-10-26');
+  await press('Zeit beenden'); expect(save).not.toHaveBeenCalled();
+  await press('Ende · zweite Stunde'); await press('Zeit beenden');
+  expect(save).toHaveBeenCalledWith('stop',expect.objectContaining({stoppedAt:'2025-10-26T01:30:00.000Z'}));
+});
+
+it('resets the repeated end when the backfill date changes',async()=>{
+  await render('administrator'); await press('Zeit hinzufügen'); await press('Zielperson C2');
+  await fill('Datum (JJJJ-MM-TT)','2025-10-26');
+  await fill('Beginn','01:15'); await fill('Ende','02:15'); await press('Ende · erste Stunde');
+  await fill('Datum (JJJJ-MM-TT)','2025-10-25'); await fill('Datum (JJJJ-MM-TT)','2025-10-26');
+  await press('Speichern');
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('retains the independent end choice when adjusting only the start date of a correction',async()=>{
+  const startedAt='2025-10-25T23:15:00.000Z', stoppedAt='2025-10-26T00:30:00.000Z';
+  await render('administrator',true,{...record,startedAt,stoppedAt},'other',true,'2025-10-26T12:00:00Z');
+  await press('Ändern'); await press('Ende · zweite Stunde');
+  await fill('Beginn am (JJJJ-MM-TT)','2025-10-25'); await fill('Beginn am (JJJJ-MM-TT)','2025-10-26');
+  await press('Speichern');
+  expect(save).toHaveBeenCalledWith('correct',expect.objectContaining({startedAt,stoppedAt:'2025-10-26T01:30:00.000Z'}));
+});

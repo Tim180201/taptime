@@ -1,4 +1,4 @@
-import { alreadyConfiguredMessage } from '../administration/SunCardSetup';
+import { alreadyConfiguredMessage, proofMessage } from '../administration/SunCardSetup';
 import {useSubviewBack} from '../navigation/SubviewBack';
 import { useRequiredForm, RequiredField, RequiredTextField } from '../design/RequiredField';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -100,7 +100,8 @@ export function CustomerCreation({ administration, onCreated, onEditingChange }:
         if (request !== generation.current) return;
         const result = administration.getState();
         if (result.status !== 'ready' || result.outcome?.status !== 'tag_provisioned') return;
-        setMessage(result.outcome.alreadyConfigured ? alreadyConfiguredMessage : 'Kunde angelegt. Karte eingerichtet.');
+        setMessage((result.outcome.alreadyConfigured ? alreadyConfiguredMessage : 'Kunde angelegt. Karte eingerichtet.')
+          + ' ' + proofMessage(result.outcome.cardKind));
       } else setMessage('Kunde angelegt.');
       setOpen(false); setName(''); setCreatedId(null);
     } catch {
@@ -131,7 +132,7 @@ export function CustomerCreation({ administration, onCreated, onEditingChange }:
             accessibilityState={{ selected: location.id === locationId }} disabled={busy || createdId !== null}
             tone={location.id === locationId ? 'primary' : 'secondary'} onPress={() => setLocationId(location.id)} />)}</RequiredField>
         </> : options.locationsEnabled && options.locations.length === 0 ? <Text>Du hast keinen aktiven Standort zum Anlegen.</Text> : null}
-        <Text>Zum Einrichten hältst du dein Handy an die NFC-Karte. Beim Beschreiben wird ihr bisheriger Inhalt ersetzt.</Text>
+        <Text>Zum Einrichten hältst du dein Handy an die NFC-Karte. Vor dem Ersetzen fremder Daten fragt die App nach.</Text>
         <ActionButton title={createdId === null ? 'Karte einrichten' : 'Kartenzuordnung erneut versuchen'} disabled={busy} onPress={() => { void submit(true); }} />
         {createdId === null ? <ActionButton title="Nur anlegen" disabled={busy} tone="secondary" onPress={() => { void submit(false); }} /> : null}
       </>}

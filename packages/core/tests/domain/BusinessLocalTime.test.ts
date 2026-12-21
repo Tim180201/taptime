@@ -10,3 +10,10 @@ it('changes only the edited minute and presents ordinary Berlin dates',()=>{
   expect(parseEditedZonedMinute('2026-09-23T12:01','2026-09-23T10:00:37.123Z')).toBe('2026-09-23T10:01:00.000Z');
   expect(formatZonedDateTime('2026-09-23T10:00:37.123Z')).toBe('23.09.2026, 12:00');
 });
+
+it('offers the real Berlin instants in time order, without inventing a spring minute',async()=>{
+  const {zonedLocalCandidates}=await import('../../src/domain/BusinessLocalTime');
+  expect(zonedLocalCandidates('2026-10-25T02:30')).toEqual(['2026-10-25T00:30:00.000Z','2026-10-25T01:30:00.000Z']);
+  expect(zonedLocalCandidates('2026-03-29T02:30')).toEqual([]);
+  expect(zonedLocalCandidates('2026-03-29T03:30')).toEqual(['2026-03-29T01:30:00.000Z']);
+});

@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 const { alert, read, write } = vi.hoisted(() => ({ alert: vi.fn(), read: vi.fn(), write: vi.fn() }));
 vi.mock('react-native', () => ({ Alert: {alert} }));
 vi.mock('expo-secure-store', () => ({ getItemAsync: read, setItemAsync: write, WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6 }));
-import { confirmCardSetup } from '../../src/administration/CardSetupNotice';
+import { confirmCardOverwrite, confirmCardSetup } from '../../src/administration/CardSetupNotice';
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -33,4 +33,14 @@ it('does not remember cancellation and shows the notice again after a storage fa
   expect(await confirmCardSetup('org')).toBe(true);
   expect(await confirmCardSetup('org')).toBe(true);
   expect(alert).toHaveBeenCalledTimes(3);
+});
+
+it('requires explicit consent for every overwrite and treats dismissal as cancellation',async()=>{
+  alert.mockImplementationOnce((_title,_message,buttons)=>buttons[0].onPress())
+    .mockImplementationOnce((_title,_message,_buttons,options)=>options.onDismiss());
+  expect(await confirmCardOverwrite()).toBe(false);
+  expect(await confirmCardOverwrite()).toBe(false);
+  expect(await confirmCardOverwrite()).toBe(true);
+  expect(alert.mock.calls[2][2][1]).toMatchObject({text:'Inhalt ersetzen',style:'destructive'});
+  expect(write).not.toHaveBeenCalled();
 });
