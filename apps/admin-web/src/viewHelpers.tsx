@@ -16,6 +16,7 @@ export function reviewReasonLabel(value: string, facts: Partial<Pick<import('./c
   const captured=`${name?`${name} hat`:'Es wurde'}${when}`;
   const asCaptured=`Als ${name?`${name}${when} erfasst hat`:`${when.trim()}${when?' ':''}erfasst wurde`}`;
   const labels:Record<TimeReviewReason,string>={
+    target_not_assigned:`Das Arbeitsziel war ${name ?? 'der Person'}${when} nicht zugeordnet. Prüfen Sie, ob eine Vertretung vorlag.`,
     event_content_conflict:`${stamp?`Für ${stamp} liegen`:'Es liegen'} zwei verschiedene Angaben zur selben Erfassung${who} vor.`,
     sequence_content_conflict:`Das Handy${who} hat${stamp?` für ${stamp}`:''} dieselbe Erfassung zweimal mit unterschiedlichen Angaben geschickt.`,
     receipt_metadata_conflict:`${stamp?`Für ${stamp} liegt`:'Es liegt'} bereits ein Beleg vor, zu dem diese Erfassung${who} nicht passt.`,

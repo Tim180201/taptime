@@ -146,3 +146,24 @@ it('requires a fresh choice for a different offline target and skips the choice 
   await press('Jetzt erfassen');
   expect(manual.captureBreak).toHaveBeenCalledOnce();
 });
+
+it('T150 clears the displayed name and selection as soon as the offline lease expires', async () => {
+  const { OfflineManualCaptureScreen } = await import('../../src/screens/OfflineManualCaptureScreen');
+  vi.useFakeTimers();
+  try {
+    const customer = {targetType:'customer' as const,targetId:'private',displayName:'Testkunde'};
+    const manual = {
+      readOfflineManualTargets: async () => ({status:'ready' as const,targets:[customer,target],validUntil:Date.now()+1000}),
+      captureManual:vi.fn(async () => ({status:'saved' as const,workEventId:'event'})),
+    };
+    await act(async () => root.render(createElement(OfflineManualCaptureScreen,{manual,restorationKey:'owner'})));
+    await press(customer.displayName);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(container.textContent).not.toContain(customer.displayName);
+    expect(container.textContent).toContain('Noch kein Arbeitsziel ausgewählt');
+    expect(container.textContent).toContain('Pause');
+    await press(target.displayName);
+    await press('Jetzt erfassen');
+    expect(manual.captureManual).toHaveBeenCalledExactlyOnceWith(target);
+  } finally { vi.useRealTimers(); }
+});

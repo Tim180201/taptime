@@ -6,7 +6,7 @@ import type {
   ScanContextResolver,
 } from './types.js';
 import { readSunUid } from '@taptime/backend-schema';
-import { createCanonicalNfcUidPayload, isBreakNfcAssignment } from '@taptime/core';
+import { CustomerId, createCanonicalNfcUidPayload, isBreakNfcAssignment } from '@taptime/core';
 
 /**
  * Resolves the narrow C2 scan projection entirely inside B5's expiring, read-only tenant session.
@@ -61,7 +61,10 @@ export class B5ScanContextResolver implements ScanContextResolver {
           nfcTagId: tag.id,
           subject: Object.freeze({
             type: 'work' as const,
-            target: Object.freeze({ ...assignment.target }),
+            // Same opaque reference as the lease, including on the installed v1 route.
+            target: Object.freeze(customer.targetNotAssigned
+              ? { targetType: 'customer' as const, targetId: CustomerId(assignment.id) }
+              : { ...assignment.target }),
           }),
         });
       },

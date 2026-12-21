@@ -1,0 +1,17 @@
+import { expect, it } from 'vitest';
+import { isStrictAssignmentRequest, isStrictAssignmentState } from '../src/index.js';
+
+it('keeps state, command and query distinct and closes the tenant boundary', () => {
+  const query = { expectedMembershipId: '00000000-0000-4000-8000-000000000001' };
+  const change = { ...query, commandId: '00000000-0000-4000-8000-000000000002', enabled: false };
+  expect(isStrictAssignmentRequest(query, false)).toBe(true);
+  expect(isStrictAssignmentRequest(change, true)).toBe(true);
+  expect(isStrictAssignmentRequest(query, true)).toBe(false);
+  expect(isStrictAssignmentRequest(change, false)).toBe(false);
+  for (const patch of [{ expectedMembershipId: '' }, { enabled: 1 }, { commandId: null }, { organizationId: query.expectedMembershipId }])
+    expect(isStrictAssignmentRequest({ ...change, ...patch }, true)).toBe(false);
+  const state = { enabled: false, unassignedCount: 0 };
+  expect(isStrictAssignmentState(state)).toBe(true);
+  for (const patch of [{ enabled: 0 }, { unassignedCount: -1 }, { unassignedCount: 0.1 }, { employee: 'name' }])
+    expect(isStrictAssignmentState({ ...state, ...patch })).toBe(false);
+});

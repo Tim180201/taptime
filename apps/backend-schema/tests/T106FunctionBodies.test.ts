@@ -6,6 +6,9 @@ import { functionBodyDrift, latestFunctionBodies, type StoredFunction } from './
 import { closePoolAndDropTestDatabase } from './support/postgresTestDatabaseCleanup.mjs';
 
 const requiredFunctions = [
+  'strict_assignments_v1', 'target_not_assigned_v1', 'membership_target_in_scope_v1', 'membership_may_choose_time_target_v1',
+  'lock_active_work_target_v1', 'lock_offline_capture_projection_v1', 'lock_offline_capture_projection_v2',
+  'lock_offline_capture_projection_v3', 'receive_restore_evidence_v1',
   'enforce_target_assignment_history_v1', 'has_current_target_assignment_person_authority_v1',
   'target_assignment_is_selectable_v1',
   'has_current_target_assignment_target_authority_v1', 'change_target_assignment_v1', 'read_target_assignments_v1',

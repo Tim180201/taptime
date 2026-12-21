@@ -17,6 +17,7 @@ export interface ConfirmedOwnTime {
 }
 export interface OwnTimeOwner { readonly organizationId:string; readonly userId:string; readonly membershipId:string }
 export interface OwnTimeEvidence { readonly afterBreak?:string; readonly sequence:number; readonly event:WorkEvent; readonly displayName:string }
+type PredictedOutcome = BusinessEngineDecision['status'] | 'target_not_assigned';
 export interface OwnTimeDisplay {
   readonly validUntil?:string;
   readonly owner: string | null;
@@ -25,7 +26,7 @@ export interface OwnTimeDisplay {
   readonly pending: boolean;
   readonly known: boolean;
   readonly notice: string | null;
-  readonly decisions: ReadonlyMap<string, BusinessEngineDecision['status']>;
+  readonly decisions: ReadonlyMap<string, PredictedOutcome>;
 }
 export const EMPTY_OWN_TIME_DISPLAY: OwnTimeDisplay = Object.freeze({owner:null,activeRecord:null,records:[],pending:false,known:false,notice:null,decisions:new Map()});
 export const ownTimeOwnerKey = (owner:OwnTimeOwner) => `${owner.organizationId}/${owner.membershipId}/${owner.userId}`;
@@ -44,7 +45,7 @@ export function projectOwnTime(base:ConfirmedOwnTime, owner:OwnTimeOwner, eviden
     status:'started',startedAt:createTimestamp(base.breakStartedAt),startedByWorkEventId:WorkEventId(active.id),startedVia:'manual',
   }:null;
   let displayName=base.target?.displayName??'';
-  const previous=new Map<string,WorkEvent>(), records:SafeOwnTimeRecord[]=[], decisions=new Map<string,BusinessEngineDecision['status']>();
+  const previous=new Map<string,WorkEvent>(), records:SafeOwnTimeRecord[]=[], decisions=new Map<string,PredictedOutcome>();
   const record=(entry:StartedTimeEntry|Extract<BusinessEngineDecision,{status:'time_entry_stopped'}>['timeEntry']):SafeOwnTimeRecord=>({
     ...(workModeEnabled ? {provisionalWorkMode:entry.workMode ?? (entry.startedVia === 'nfc' ? 'onsite' : null)} : {}),
     timeRecordId:entry.id,source:'canonical',targetType:entry.target.targetType,targetId:entry.target.targetId,
@@ -58,9 +59,12 @@ export function projectOwnTime(base:ConfirmedOwnTime, owner:OwnTimeOwner, eviden
     if(event.organizationId!==owner.organizationId||event.triggeredBy!==owner.userId)throw Error('Foreign own-time evidence');
     const key=event.subject?.type==='break'?'break':`work:${event.target!.targetType}:${event.target!.targetId}`;
     const decision=new BusinessEngine(()=>TimeEntryId(event.id),()=>BreakIntervalId(event.id)).evaluate(event,{
+      // Masked cards carry the assignment reference instead of the customer's ID.
+      targetNotAssigned:event.assignmentId !== undefined && String(event.assignmentId) === event.target?.targetId,
       activeTimeEntryForUser:active,activeBreakIntervalForUser:pause,previousAcceptedWorkEventForUserAndTarget:previous.get(key)??null,
     });
-    decisions.set(event.id,decision.status);
+    decisions.set(event.id,decision.status === 'escalation_required' && decision.reason === 'target_not_assigned'
+      ? decision.reason : decision.status);
     const prior=previous.get(key);
     if(!prior||event.occurredAt>=prior.occurredAt)previous.set(key,event);
     switch(decision.status) {

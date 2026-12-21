@@ -32,6 +32,7 @@ interface MembershipRow {
 }
 
 interface CustomerRow {
+  readonly target_not_assigned: boolean;
   readonly id: string;
   readonly organization_id: string;
   readonly display_name: string;
@@ -99,10 +100,11 @@ export function createTenantReadRepositories(
   });
 
   const customer = Object.freeze({
-    async findById(customerId: CustomerId): Promise<Customer | null> {
+    async findById(customerId: CustomerId): Promise<(Customer & { targetNotAssigned?: true }) | null> {
       assertSessionActive();
       const row = oneOrNull(await client.query<CustomerRow>(
-        `SELECT id, organization_id, display_name, active
+        `SELECT id, organization_id, display_name, active,
+                taptime_server.target_not_assigned_v1(organization_id,'customer',id,true) AS target_not_assigned
          FROM taptime_server.customers
          WHERE organization_id = $1::uuid
            AND id = $2::uuid`,
@@ -113,7 +115,7 @@ export function createTenantReadRepositories(
         : {
             id: CustomerId(row.id),
             organizationId: OrganizationId(row.organization_id),
-            displayName: row.display_name,
+            ...(row.target_not_assigned ? { targetNotAssigned: true, displayName: '' } : { displayName: row.display_name }),
             active: row.active,
           };
     },

@@ -56,3 +56,23 @@ export function parseTargetAssignmentQuery(value: unknown): TargetAssignmentQuer
   }
   return Object.freeze({ ...value, search }) as unknown as TargetAssignmentQueryRequest;
 }
+
+// A new Accept version is required because installed readers use closed reason sets.
+export const ASSIGNMENT_REVIEW_ACCEPT = 'application/vnd.taptime.time-details.v4+json';
+
+export type StrictAssignmentRequest = { readonly expectedMembershipId: string } & (
+  | { readonly enabled?: never; readonly commandId?: never }
+  | { readonly enabled: boolean; readonly commandId: string });
+export interface StrictAssignmentState { readonly enabled: boolean; readonly unassignedCount: number }
+export type StrictAssignmentResult = ({ readonly status: 'succeeded' } & StrictAssignmentState)
+  | { readonly status: 'invalid_request' | 'forbidden' | 'unauthorized' | 'command_id_conflict' };
+
+export function isStrictAssignmentRequest(value: unknown, change: boolean): value is StrictAssignmentRequest {
+  if (!object(value) || !isCanonicalUuid(value.expectedMembershipId)) return false;
+  return change ? Object.keys(value).length === 3 && typeof value.enabled === 'boolean' && isCanonicalUuid(value.commandId)
+    : Object.keys(value).length === 1;
+}
+export function isStrictAssignmentState(value: unknown): value is StrictAssignmentState {
+  return object(value) && Object.keys(value).length === 2 && typeof value.enabled === 'boolean'
+    && Number.isSafeInteger(value.unassignedCount) && Number(value.unassignedCount) >= 0;
+}

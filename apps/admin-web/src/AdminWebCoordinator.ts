@@ -398,6 +398,17 @@ export class AdminWebCoordinator implements AdminWebCapability {
     return {status:'ready',value:result.value};
   }
 
+  readonly strictAssignments = async (enabled?:boolean) => {
+    const session = this.session, generation = this.generation;
+    if (this.state.status !== 'ready' || session?.role !== 'administrator') return null;
+    const expectedMembershipId = session.membershipId;
+    const request = enabled === undefined ? { expectedMembershipId } : { expectedMembershipId, enabled, commandId:crypto.randomUUID() };
+    const result = await this.safeSectionRead(() => this.auth.withAccessToken(token =>
+      this.api.strictAssignments?.(token, request) ?? Promise.resolve({status:'unreachable'})));
+    if (generation !== this.generation || session !== this.session || this.state.status !== 'ready') return null;
+    return result.status === 'succeeded' ? result.value : null;
+  };
+
   private readonly pendingAssignments=new Map<string,string>();
   private assignmentBusy=false;
   async readTargetAssignments(request:import('./targetAssignments').AssignmentQuery):Promise<PageResult<import('@taptime/mobile-work-contract').TargetAssignmentQueryResponse>> {

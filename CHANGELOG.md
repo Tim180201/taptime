@@ -10,6 +10,11 @@
 - Erkennt die App ohne Netz einen Stopp direkt nach Pausenbeginn als doppelte Erfassung, zeigt sie „Schon erfasst.“ an. Die Pause läuft weiter.
 - Der Betrieb kann die geprüften Basis- und Dienstimages auch dann erneut verwenden, wenn der Anbieter dieselbe Versionsnummer neu vergibt.
 - Die wöchentliche Sicherheitsprüfung zeigt zurückgestellte Paketmeldungen mit Grund und Frist getrennt von neuen oder geänderten Meldungen an.
+- Als Administrator kannst du im Portal die strenge Zuordnung einschalten und siehst vorher, wie viele Mitarbeiter noch keine Zuordnung haben.
+- Bei strenger Zuordnung siehst du nur zugeordnete Kunden und Projekte. Eigene bisherige Zeiten behalten ihre Namen und laufende Zeiten kannst du beenden.
+- Wenn deine Offline-Freigabe abläuft, verschwinden Kunden und Projekte auch aus einer geöffneten Auswahl.
+- Eine Karte für einen nicht zugeordneten Kunden bleibt auch ohne Netz erfasst. App und Portal erklären, warum die Verwaltung die Erfassung prüft.
+
 - Als Administrator kannst du im Archiv eine fehlende Personalnummer einmal nachtragen. Danach bleibt sie unveränderlich.
 - Neue Personalnummern beginnen mit einem Buchstaben oder einer Ziffer. Vorhandene Nummern bleiben gültig.
 - Wird ein bereits bestätigter Auftrag für eine Personalnummer mit führendem Bindestrich nach dem Update erneut gesendet, erhältst du die ursprüngliche Bestätigung.

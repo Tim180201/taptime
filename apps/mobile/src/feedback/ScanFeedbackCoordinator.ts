@@ -92,6 +92,7 @@ export function feedbackKindForOutcome(
     case 'break_stopped':
       return 'break_changed';
     case 'server_review_pending':
+    case 'target_not_assigned':
     case 'work_location_unavailable':
     case 'escalation_required':
       // The server accepted the WorkEvent for review; only the

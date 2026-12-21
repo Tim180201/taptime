@@ -953,6 +953,8 @@ async function findOrCreateInstallation(
   return inserted.rows[0] ?? null;
 }
 
+// The device receives the assignment ID in place of a hidden customer ID.
+// Keep the original customer on the server for the composite assignment FK.
 async function insertItems(
   client: PoolClient,
   organizationId: string,
@@ -966,12 +968,12 @@ async function insertItems(
     `INSERT INTO taptime_server.offline_capture_lease_items (
        id, organization_id, lease_id, installation_id, lookup_value, assignment_id,
        nfc_tag_id, target_type, target_customer_id, display_name,
-       assignment_row_version, target_row_version
+       assignment_row_version, target_row_version, target_masked
      )
      SELECT item.id, $1::uuid, $2::uuid, $3::uuid, item.lookup_value,
             item.assignment_id, item.nfc_tag_id, item.target_type,
-            item.target_customer_id, item.display_name, assignment.row_version,
-            target.row_version
+            assignment.target_customer_id, item.display_name, assignment.row_version,
+            target.row_version, item.target_customer_id <> assignment.target_customer_id
      FROM pg_catalog.jsonb_to_recordset($4::jsonb) AS item(
        id uuid,
        lookup_value text,
@@ -981,13 +983,13 @@ async function insertItems(
        target_customer_id uuid,
        display_name text
      )
+     JOIN taptime_server.nfc_assignments AS assignment
+       ON assignment.organization_id = $1::uuid
+      AND assignment.id = item.assignment_id
      JOIN taptime_server.work_targets AS target
        ON target.organization_id = $1::uuid
       AND target.target_type = item.target_type
-      AND target.target_id = item.target_customer_id
-     JOIN taptime_server.nfc_assignments AS assignment
-       ON assignment.organization_id = $1::uuid
-      AND assignment.id = item.assignment_id`,
+      AND target.target_id = assignment.target_customer_id`,
     [
       organizationId,
       leaseId,
@@ -1018,12 +1020,12 @@ async function insertItemsV2(
     `INSERT INTO taptime_server.offline_capture_lease_items (
        id, organization_id, lease_id, installation_id, item_type, lookup_value,
        assignment_id, nfc_tag_id, target_type, target_customer_id, display_name,
-       assignment_row_version, target_row_version
+       assignment_row_version, target_row_version, target_masked
      )
      SELECT item.id, $1::uuid, $2::uuid, $3::uuid, item.item_type,
             item.lookup_value, item.assignment_id, item.nfc_tag_id,
-            item.target_type, item.target_id, item.display_name,
-            item.assignment_row_version, item.target_row_version
+            item.target_type, coalesce(masked.target_customer_id, item.target_id), item.display_name,
+            item.assignment_row_version, item.target_row_version, masked.id IS NOT NULL
      FROM pg_catalog.jsonb_to_recordset($4::jsonb) AS item(
        id uuid,
        item_type text,
@@ -1035,7 +1037,10 @@ async function insertItemsV2(
        display_name text,
        assignment_row_version bigint,
        target_row_version bigint
-     )`,
+     )
+     LEFT JOIN taptime_server.nfc_assignments AS masked
+       ON masked.organization_id = $1::uuid AND masked.id = item.assignment_id
+      AND item.target_id = item.assignment_id AND item.target_id <> masked.target_customer_id`,
     [
       organizationId,
       leaseId,
@@ -1069,17 +1074,20 @@ async function insertItemsV3(
     `INSERT INTO taptime_server.offline_capture_lease_items (
        id, organization_id, lease_id, installation_id, item_type, subject_type,
        lookup_value, assignment_id, nfc_tag_id, target_type, target_customer_id,
-       display_name, assignment_row_version, target_row_version
+       display_name, assignment_row_version, target_row_version, target_masked
      )
      SELECT item.id, $1::uuid, $2::uuid, $3::uuid, item.item_type,
             item.subject_type, item.lookup_value, item.assignment_id, item.nfc_tag_id,
-            item.target_type, item.target_id, item.display_name,
-            item.assignment_row_version, item.target_row_version
+            item.target_type, coalesce(masked.target_customer_id, item.target_id), item.display_name,
+            item.assignment_row_version, item.target_row_version, masked.id IS NOT NULL
      FROM pg_catalog.jsonb_to_recordset($4::jsonb) AS item(
        id uuid, item_type text, subject_type text, lookup_value text,
        assignment_id uuid, nfc_tag_id uuid, target_type text, target_id uuid,
        display_name text, assignment_row_version bigint, target_row_version bigint
-     )`,
+     )
+     LEFT JOIN taptime_server.nfc_assignments AS masked
+       ON masked.organization_id = $1::uuid AND masked.id = item.assignment_id
+      AND item.target_id = item.assignment_id AND item.target_id <> masked.target_customer_id`,
     [organizationId, leaseId, installationId, JSON.stringify(items.map((item) => ({
       id: item.itemId,
       item_type: item.itemType,
@@ -1096,6 +1104,14 @@ async function insertItemsV3(
     })))]);
 }
 
+// A receipt replay or a later page must not revive names after revocation.
+// Never edit an issued manifest. Deny the whole read and let the client renew.
+const visibleLease = `NOT EXISTS (
+  SELECT 1 FROM taptime_server.offline_capture_lease_items i
+  WHERE i.organization_id = $1::uuid AND i.lease_id = $2::uuid AND NOT i.target_masked
+    AND taptime_server.target_not_assigned_v1(i.organization_id,i.target_type,i.target_customer_id,true)
+)`;
+
 async function readLeasePage(
   client: PoolClient,
   organizationId: string,
@@ -1110,7 +1126,8 @@ async function readLeasePage(
             configuration_revision, item_count, serialized_bytes, manifest_digest,
             lease_schema_version, manifest_version
      FROM taptime_server.offline_capture_leases
-     WHERE organization_id = $1::uuid AND id = $2::uuid`,
+     WHERE organization_id = $1::uuid AND id = $2::uuid
+       AND ${visibleLease}`,
     [organizationId, leaseId],
   );
   const header = lease.rows[0];
@@ -1122,7 +1139,7 @@ async function readLeasePage(
   const itemRows = await query<ItemRow>(
     client,
     `SELECT id, lookup_value, assignment_id, nfc_tag_id, target_type,
-            target_customer_id, display_name
+            CASE WHEN target_masked THEN assignment_id ELSE target_customer_id END AS target_customer_id, display_name
      FROM taptime_server.offline_capture_lease_items
      WHERE organization_id = $1::uuid
        AND lease_id = $2::uuid
@@ -1176,7 +1193,8 @@ async function readLeasePageV2(
             configuration_revision, item_count, serialized_bytes, manifest_digest,
             lease_schema_version, manifest_version
      FROM taptime_server.offline_capture_leases
-     WHERE organization_id = $1::uuid AND id = $2::uuid`,
+     WHERE organization_id = $1::uuid AND id = $2::uuid
+       AND ${visibleLease}`,
     [organizationId, leaseId],
   );
   const header = lease.rows[0];
@@ -1188,7 +1206,7 @@ async function readLeasePageV2(
   const itemRows = await query<ItemRowV2>(
     client,
     `SELECT id, item_type, lookup_value, assignment_id, nfc_tag_id, target_type,
-            target_customer_id, display_name, assignment_row_version,
+            CASE WHEN target_masked THEN assignment_id ELSE target_customer_id END AS target_customer_id, display_name, assignment_row_version,
             target_row_version
      FROM taptime_server.offline_capture_lease_items
      WHERE organization_id = $1::uuid
@@ -1269,13 +1287,14 @@ async function readLeasePageV3(
             configuration_revision, item_count, serialized_bytes, manifest_digest,
             lease_schema_version, manifest_version
      FROM taptime_server.offline_capture_leases
-     WHERE organization_id = $1::uuid AND id = $2::uuid`, [organizationId, leaseId]);
+     WHERE organization_id = $1::uuid AND id = $2::uuid
+       AND ${visibleLease}`, [organizationId, leaseId]);
   const header = lease.rows[0];
   if (header === undefined || header.lease_schema_version !== 3
     || header.manifest_version !== 3) return null;
   const itemRows = await query<ItemRowV3>(client,
     `SELECT id, item_type, subject_type, lookup_value, assignment_id, nfc_tag_id,
-            target_type, target_customer_id, display_name, assignment_row_version,
+            target_type, CASE WHEN target_masked THEN assignment_id ELSE target_customer_id END AS target_customer_id, display_name, assignment_row_version,
             target_row_version
      FROM taptime_server.offline_capture_lease_items
      WHERE organization_id = $1::uuid AND lease_id = $2::uuid

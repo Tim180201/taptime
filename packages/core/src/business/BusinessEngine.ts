@@ -18,6 +18,7 @@ export interface BusinessEngineEvaluationContext {
   readonly captureProofReview?: CaptureProofReviewReason | null;
   readonly serverNow?: Timestamp;
   readonly workLocationUnavailable?: boolean;
+  readonly targetNotAssigned?: boolean;
   readonly administrationStoppedBeforeTrigger?: boolean;
   readonly activeTimeEntryForUser: StartedTimeEntry | null;
   readonly activeBreakIntervalForUser?: StartedBreakInterval | null;
@@ -52,6 +53,12 @@ export class BusinessEngine {
     }
     if (context.workLocationUnavailable) {
       return { status: 'escalation_required', reason: 'work_location_unavailable', workEvent };
+    }
+
+    // A tap on the running target is still a stop, even after assignment removal.
+    if (context.targetNotAssigned && !isBreakWorkEvent(workEvent)
+      && (!context.activeTimeEntryForUser || !targetsAreEqual(context.activeTimeEntryForUser.target, workEvent.target))) {
+      return { status: 'escalation_required', reason: 'target_not_assigned', workEvent };
     }
 
     if (context.administrationStoppedBeforeTrigger && workEventTriggerType(workEvent) !== 'administration') {

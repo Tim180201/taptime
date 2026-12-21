@@ -472,6 +472,8 @@ describe('migration 007, roles and database contracts', () => {
           'set_customer_quota_v1',
           'set_customer_quota_v2',
           'set_organization_locations_enabled_v1',
+          'strict_assignments_v1',
+          'target_not_assigned_v1',
           'work_event_location_unavailable_v1',
         ],
         relations: '0',

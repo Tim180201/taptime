@@ -15,6 +15,7 @@ export function manualCaptureOutcome(outcome: ManualTriggerOutcome): string {
   if (outcome === 'work_trigger_during_break_rejected') {
     return 'Deine Arbeitszeit bleibt unverändert. Beende zuerst die Pause über „Pause beenden“.';
   }
+  if (outcome === 'target_not_assigned') return 'Dieses Arbeitsziel ist dir nicht zugeordnet. Deine Erfassung wird von der Verwaltung geprüft.';
   if (outcome === 'work_location_unavailable') return 'Das Arbeitsziel ist keinem für dich berechtigten Standort zugeordnet. Deine Arbeitszeit bleibt unverändert; bitte die Verwaltung um Prüfung.';
   if (outcome === 'escalation_required') return 'Wird von der Verwaltung geprüft. Deine Arbeitszeit bleibt unverändert.';
   if (outcome === 'rejected') return 'Sitzung nicht mehr gültig';

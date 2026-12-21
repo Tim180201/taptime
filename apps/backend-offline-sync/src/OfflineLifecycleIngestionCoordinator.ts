@@ -110,6 +110,7 @@ interface LeaseItemRow extends QueryResultRow {
   readonly issued_at: Date;
   readonly expires_at: Date;
   readonly item_id: string;
+  readonly target_masked: boolean;
   readonly lease_schema_version: number;
   readonly item_type: 'nfc_assignment' | 'manual_target' | 'manual_break';
   readonly subject_type: 'work' | 'break';
@@ -453,7 +454,7 @@ export class OfflineLifecycleIngestionCoordinator implements OfflineLifecycleIng
         `SELECT lease.id AS lease_id, lease.installation_id, lease.identity_binding_id,
                 lease.membership_id, lease.membership_row_version, lease.membership_role,
                 lease.lease_schema_version,
-                lease.issued_at, lease.expires_at, item.id AS item_id, item.assignment_id,
+                lease.issued_at, lease.expires_at, item.id AS item_id, item.target_masked, item.assignment_id,
                 item.nfc_tag_id, item.subject_type, item.target_type, item.target_customer_id,
                 item.item_type, item.assignment_row_version, item.target_row_version
          FROM taptime_server.offline_capture_leases AS lease
@@ -478,7 +479,7 @@ export class OfflineLifecycleIngestionCoordinator implements OfflineLifecycleIng
         || lease.lease_schema_version !== (request.command.provenanceVersion === 4 ? 3 : request.command.provenanceVersion)
         || lease.subject_type !== commandSubject(request.command)
         || lease.target_type !== commandTargetType(request.command)
-        || lease.target_customer_id !== commandTargetId(request.command)
+        || (lease.target_masked ? lease.assignment_id : lease.target_customer_id) !== commandTargetId(request.command)
         || !leaseTriggerMatches(lease, request.command)
       ) {
         await rollback(client);
@@ -612,6 +613,9 @@ export class OfflineLifecycleIngestionCoordinator implements OfflineLifecycleIng
         const activeBreak = await findActiveBreak(client, actor, activeTimeEntry);
         const previousWorkEvent = await findPreviousCanonicalWorkEvent(client, workEvent);
         const decision = this.businessEngine.evaluate(workEvent, {
+          targetNotAssigned: (await query<{ missing: boolean }>(client,
+            'SELECT taptime_server.target_not_assigned_v1($1,$2,$3,false) AS missing',
+            [actor.organization_id, lease.target_type, lease.target_customer_id])).rows[0]!.missing,
           serverNow: createTimestamp(serverTime.rows[0]!.now.toISOString()),
           workLocationUnavailable: locationUnavailable,
           administrationStoppedBeforeTrigger: (await client.query(

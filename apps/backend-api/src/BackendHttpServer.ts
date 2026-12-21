@@ -10,7 +10,7 @@ import { isLockScreenCapability, isLockScreenCapabilityRequest, isLockScreenActi
   LOCK_SCREEN_V2_ACCEPT, isLockScreenCapabilityResultV2, isLockScreenActionResultV2 } from '@taptime/mobile-work-contract';
 import { parseArchiveRequest, type ArchiveKind } from '@taptime/mobile-work-contract';
 import { MANAGED_PEOPLE_ACCEPT_V7, MANAGED_PEOPLE_ACCEPT_V6, parseSearchRequest, type SearchKind, type SearchReader } from '@taptime/mobile-work-contract';
-import { isTargetAssignmentChangeRequest, parseTargetAssignmentQuery, parseQuotaAlertsQuery } from '@taptime/mobile-work-contract';
+import { isTargetAssignmentChangeRequest, isStrictAssignmentRequest, ASSIGNMENT_REVIEW_ACCEPT, parseTargetAssignmentQuery, parseQuotaAlertsQuery } from '@taptime/mobile-work-contract';
 import { isIsoTimestamp } from '@taptime/core';
 import {isInspectTagRequest,isRemoveNfcTagRequest} from '@taptime/mobile-work-contract';
 import {isManageCustomerRequest, isManageCustomerRequestV2} from '@taptime/mobile-work-contract';
@@ -114,6 +114,8 @@ export const BACKEND_HTTP_ROUTES = Object.freeze({
   '/v2/customers/hours/detail': 'customer_hours_detail',
   '/v3/customers/hours/detail': 'customer_hours_detail_v3',
   '/v1/customers/hours/person-days': 'customer_person_days',
+  '/v1/administration/strict-assignments/query': 'admin_strict_assignments_query',
+  '/v1/administration/strict-assignments/change': 'admin_strict_assignments_change',
   '/v1/administration/target-assignments/change': 'admin_target_assignment_change',
   '/v1/administration/target-assignments/query': 'admin_target_assignment_query',
   '/v2/customers/quota-alerts/query': 'customer_quota_alerts',
@@ -804,6 +806,20 @@ async function handleRequest(
     }
     return;
   }
+  if (route === 'admin_strict_assignments_query' || route === 'admin_strict_assignments_change') {
+    if (!isStrictAssignmentRequest(body, route === 'admin_strict_assignments_change')) {
+      respondError(response, 400, 'invalid_request'); return;
+    }
+    if (!dependencies.administration.strictAssignments) { respondError(response, 503, 'service_unavailable'); return; }
+    const result = await withTimeout(dependencies.administration.strictAssignments(accessToken, body), timeoutMilliseconds);
+    if (result.status === 'succeeded') {
+      respondJson(response, 200, { enabled: result.enabled, unassignedCount: result.unassignedCount });
+    } else {
+      respondError(response, result.status === 'forbidden' ? 403 : result.status === 'unauthorized' ? 401
+        : result.status === 'invalid_request' ? 400 : 409, result.status);
+    }
+    return;
+  }
   if (route === 'admin_target_assignment_change') {
     if (!isTargetAssignmentChangeRequest(body)) { respondError(response, 400, 'invalid_request'); return; }
     if (!dependencies.administration.changeTargetAssignment) { respondError(response, 503, 'service_unavailable'); return; }
@@ -910,12 +926,12 @@ async function handleRequest(
   }
   if (route === 'manual_lifecycle' || route === 'manual_lifecycle_v2') {
     await handleManualLifecycle(response, accessToken, body, dependencies, options,
-      correlationId, timeoutMilliseconds, acceptsTimeDetails(request.headers.accept), (request.headers.accept === TIME_DETAILS_ACCEPT_V3 || request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT), request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT, route === 'manual_lifecycle_v2');
+      correlationId, timeoutMilliseconds, acceptsTimeDetails(request.headers.accept), (acceptsLocationDecisions(request.headers.accept) || request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT), request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT, route === 'manual_lifecycle_v2');
     return;
   }
   if (route === 'manual_break_lifecycle') {
     await handleManualBreakLifecycle(response, accessToken, body, dependencies, options,
-      correlationId, timeoutMilliseconds, acceptsTimeDetails(request.headers.accept), (request.headers.accept === TIME_DETAILS_ACCEPT_V3 || request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT), request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT);
+      correlationId, timeoutMilliseconds, acceptsTimeDetails(request.headers.accept), (acceptsLocationDecisions(request.headers.accept) || request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT), request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT);
     return;
   }
   if (route === 'admin_project_query') {
@@ -1433,7 +1449,7 @@ async function handleRequest(
       dependencies,
       options,
       correlationId,
-      timeoutMilliseconds, 1, acceptsTimeDetails(request.headers.accept), request.headers.accept === TIME_DETAILS_ACCEPT_V3);
+      timeoutMilliseconds, 1, acceptsTimeDetails(request.headers.accept), acceptsLocationDecisions(request.headers.accept));
     return;
   }
   if (route === 'offline_lifecycle_v2') {
@@ -1445,12 +1461,12 @@ async function handleRequest(
       options,
       correlationId,
       timeoutMilliseconds,
-      2, acceptsTimeDetails(request.headers.accept), request.headers.accept === TIME_DETAILS_ACCEPT_V3);
+      2, acceptsTimeDetails(request.headers.accept), acceptsLocationDecisions(request.headers.accept));
     return;
   }
   if (route === 'offline_lifecycle_v3') {
     await handleOfflineLifecycle(response, accessToken, body, dependencies, options,
-      correlationId, timeoutMilliseconds, 3, acceptsTimeDetails(request.headers.accept), request.headers.accept === TIME_DETAILS_ACCEPT_V3);
+      correlationId, timeoutMilliseconds, 3, acceptsTimeDetails(request.headers.accept), acceptsLocationDecisions(request.headers.accept));
     return;
   }
   if (route === 'restore_evidence' || route === 'restore_evidence_v2') {
@@ -1460,7 +1476,8 @@ async function handleRequest(
     try {
       const result = await withTimeout(dependencies.offlineLifecycleIngestor.recover({accessToken,command:body}),timeoutMilliseconds);
       respondJson(response,result.status === 'authority_rejected' ? 401 : result.status === 'conflict' ? 409
-        : result.status === 'recovery_rejected' ? 422 : 200,result);
+        : result.status === 'recovery_rejected' ? 422 : 200,
+        negotiatedLifecycleResult(response, result));
     } catch (error) {
       if (isOrganizationPausedError(error)) { respondError(response,403,'organization_paused'); return; }
       emitOfflineDiagnostic(options.onDiagnostic,correlationId); respondError(response,503,'service_unavailable');
@@ -1489,12 +1506,12 @@ async function handleRequest(
       return;
     }
     await handleOfflineLifecycle(response, accessToken, body, dependencies, options, correlationId,
-      timeoutMilliseconds, 6, acceptsTimeDetails(request.headers.accept), request.headers.accept === TIME_DETAILS_ACCEPT_V3, true);
+      timeoutMilliseconds, 6, acceptsTimeDetails(request.headers.accept), acceptsLocationDecisions(request.headers.accept), true);
     return;
   }
   if (route === 'offline_lifecycle_v4' || route === 'offline_lifecycle_v5' || route === 'offline_lifecycle_v6') {
     await handleOfflineLifecycle(response, accessToken, body, dependencies, options,
-      correlationId, timeoutMilliseconds, route === 'offline_lifecycle_v6' ? 6 : route === 'offline_lifecycle_v5' ? 5 : 4, acceptsTimeDetails(request.headers.accept), request.headers.accept === TIME_DETAILS_ACCEPT_V3);
+      correlationId, timeoutMilliseconds, route === 'offline_lifecycle_v6' ? 6 : route === 'offline_lifecycle_v5' ? 5 : 4, acceptsTimeDetails(request.headers.accept), acceptsLocationDecisions(request.headers.accept));
     return;
   }
   if (route === 'offline_reconciliation') {
@@ -1505,7 +1522,7 @@ async function handleRequest(
       dependencies,
       options,
       correlationId,
-      timeoutMilliseconds, 1, acceptsTimeDetails(request.headers.accept), request.headers.accept === TIME_DETAILS_ACCEPT_V3);
+      timeoutMilliseconds, 1, acceptsTimeDetails(request.headers.accept), acceptsLocationDecisions(request.headers.accept));
     return;
   }
   if (route === 'offline_reconciliation_v2') {
@@ -1517,7 +1534,7 @@ async function handleRequest(
       options,
       correlationId,
       timeoutMilliseconds,
-      2, acceptsTimeDetails(request.headers.accept), request.headers.accept === TIME_DETAILS_ACCEPT_V3);
+      2, acceptsTimeDetails(request.headers.accept), acceptsLocationDecisions(request.headers.accept));
     return;
   }
   if (route === 'offline_review_state') {
@@ -1549,7 +1566,7 @@ async function handleRequest(
     dependencies,
     options,
     correlationId,
-    timeoutMilliseconds, acceptsTimeDetails(request.headers.accept), (request.headers.accept === TIME_DETAILS_ACCEPT_V3 || request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT), request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT, route === 'lifecycle_v2');
+    timeoutMilliseconds, acceptsTimeDetails(request.headers.accept), (acceptsLocationDecisions(request.headers.accept) || request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT), request.headers.accept === RECOVERY_LIFECYCLE_ACCEPT, route === 'lifecycle_v2');
 }
 
 async function handleHealth(
@@ -1773,9 +1790,9 @@ async function handleManualLifecycle(
     );
     switch (result.status) {
       case 'restore_review_required': respondRestoreReviewRequired(response, includeRecoveryState); return;
-      case 'synchronized': respondJson(response, 200, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions)); return;
-      case 'deferred': respondJson(response, 202, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions)); return;
-      case 'conflict': respondJson(response, 409, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions)); return;
+      case 'synchronized': respondJson(response, 200, negotiatedLifecycleResult(response, result, includeTimeDetails, includeLocationDecisions)); return;
+      case 'deferred': respondJson(response, 202, negotiatedLifecycleResult(response, result, includeTimeDetails, includeLocationDecisions)); return;
+      case 'conflict': respondJson(response, 409, negotiatedLifecycleResult(response, result, includeTimeDetails, includeLocationDecisions)); return;
       case 'rejected': respondError(response, 401, 'unauthorized'); return;
       default: return result satisfies never;
     }
@@ -1826,9 +1843,9 @@ async function handleManualBreakLifecycle(
     );
     switch (result.status) {
       case 'restore_review_required': respondRestoreReviewRequired(response, includeRecoveryState); return;
-      case 'synchronized': respondJson(response, 200, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions)); return;
-      case 'deferred': respondJson(response, 202, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions)); return;
-      case 'conflict': respondJson(response, 409, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions)); return;
+      case 'synchronized': respondJson(response, 200, negotiatedLifecycleResult(response, result, includeTimeDetails, includeLocationDecisions)); return;
+      case 'deferred': respondJson(response, 202, negotiatedLifecycleResult(response, result, includeTimeDetails, includeLocationDecisions)); return;
+      case 'conflict': respondJson(response, 409, negotiatedLifecycleResult(response, result, includeTimeDetails, includeLocationDecisions)); return;
       case 'rejected': respondError(response, 401, 'unauthorized'); return;
       default: return result satisfies never;
     }
@@ -2566,6 +2583,15 @@ async function handleReviewAdjudication(
   );
 }
 
+function negotiatedReviewItems<Value>(response: ServerResponse, value: Value): Value {
+  if (!value || typeof value !== 'object' || !('items' in value) || !Array.isArray(value.items)) return value;
+  if (!value.items.some(item => item?.reviewReason === 'target_not_assigned')) return value;
+  response.setHeader('Vary', 'Accept');
+  if (response.req.headers.accept === ASSIGNMENT_REVIEW_ACCEPT) return value;
+  return { ...value, items: value.items.map(item => item.reviewReason === 'target_not_assigned'
+    ? { ...item, reviewReason: 'server_lifecycle_deferred' } : item) };
+}
+
 async function handleTimeReviewRead<Value>(
   response: ServerResponse,
   options: BackendHttpServerOptions,
@@ -2587,7 +2613,7 @@ async function handleTimeReviewRead<Value>(
         respondJson(
           response,
           200,
-          { status: 'ready', ...result.value },
+          { status: 'ready', ...negotiatedReviewItems(response, result.value) },
           maximumBytes,
         );
         return;
@@ -3042,13 +3068,13 @@ async function handleLifecycle(
     switch (result.status) {
       case 'restore_review_required': respondRestoreReviewRequired(response, includeRecoveryState); return;
       case 'synchronized':
-        respondJson(response, 200, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions, acceptsProof));
+        respondJson(response, 200, negotiatedLifecycleResult(response, result, includeTimeDetails, includeLocationDecisions, acceptsProof));
         return;
       case 'deferred':
-        respondJson(response, 202, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions, acceptsProof));
+        respondJson(response, 202, negotiatedLifecycleResult(response, result, includeTimeDetails, includeLocationDecisions, acceptsProof));
         return;
       case 'conflict':
-        respondJson(response, 409, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions, acceptsProof));
+        respondJson(response, 409, negotiatedLifecycleResult(response, result, includeTimeDetails, includeLocationDecisions, acceptsProof));
         return;
       case 'rejected':
         respondError(response, 401, 'unauthorized');
@@ -3273,10 +3299,10 @@ async function handleOfflineLifecycle(
     const responseResult = version >= 4 ? result : legacyOfflineLifecycleResult(result);
     switch (responseResult.status) {
       case 'synchronized':
-        respondJson(response, 200, negotiatedLifecycleResult(responseResult, includeTimeDetails, includeLocationDecisions, version === 6));
+        respondJson(response, 200, negotiatedLifecycleResult(response, responseResult, includeTimeDetails, includeLocationDecisions, version === 6));
         return;
       case 'review_pending':
-        respondJson(response, 202, negotiatedLifecycleResult(responseResult, includeTimeDetails, includeLocationDecisions, version === 6));
+        respondJson(response, 202, negotiatedLifecycleResult(response, responseResult, includeTimeDetails, includeLocationDecisions, version === 6));
         return;
       case 'pending':
         if (
@@ -3285,10 +3311,10 @@ async function handleOfflineLifecycle(
         ) {
           response.setHeader('Retry-After', String(responseResult.retryAfterSeconds));
         }
-        respondJson(response, 202, negotiatedLifecycleResult(responseResult, includeTimeDetails, includeLocationDecisions, version === 6));
+        respondJson(response, 202, negotiatedLifecycleResult(response, responseResult, includeTimeDetails, includeLocationDecisions, version === 6));
         return;
       case 'conflict':
-        respondJson(response, 409, negotiatedLifecycleResult(responseResult, includeTimeDetails, includeLocationDecisions, version === 6));
+        respondJson(response, 409, negotiatedLifecycleResult(response, responseResult, includeTimeDetails, includeLocationDecisions, version === 6));
         return;
       case 'authority_rejected':
         respondError(response, 401, 'unauthorized');
@@ -3345,7 +3371,7 @@ async function handleOfflineReconciliation(
     );
     switch (result.status) {
       case 'ready':
-        respondJson(response, 200, negotiatedLifecycleResult(result, includeTimeDetails, includeLocationDecisions));
+        respondJson(response, 200, negotiatedLifecycleResult(response, result, includeTimeDetails, includeLocationDecisions));
         return;
       case 'authority_rejected':
         respondError(response, 401, 'unauthorized');
@@ -3404,6 +3430,7 @@ export function requestRoute(url: string | undefined): Route | null {
 
 function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code'] | null {
   switch (route) {
+    case 'admin_strict_assignments_query': case 'admin_strict_assignments_change':
     case 'admin_target_assignment_change': case 'admin_target_assignment_query': return 'administration_failed';
     case 'customer_quota_alerts': return 'mobile_work_failed';
     case 'health':
@@ -3543,6 +3570,7 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
 
 function isAdministrationRoute(route: Route): boolean {
   if (route === 'admin_sun_start' || route === 'admin_sun_step') return true;
+  if (route === 'admin_strict_assignments_query' || route === 'admin_strict_assignments_change') return true;
   if (route === 'admin_target_assignment_change' || route === 'admin_target_assignment_query') return true;
   return route === 'admin_tag_inspect_v3' || route === 'admin_tag_inspect_v2' || route === 'admin_tag_remove' || route === 'admin_tag_inspect' || route === 'admin_tag_reuse' || route === 'admin_customer_manage' || route === 'admin_customer_manage_v2' || route === 'admin_customer_quota' || route === 'admin_customer_quota_v2' || route === 'admin_create_customer'
     || route === 'admin_resend_employee_account_invitation'
@@ -4707,10 +4735,14 @@ function respondJson(
 // D-077: old closed reason enums understand this temporal escalation. Keep every
 // key/status/archive byte unchanged; the precise reason stays persisted internally.
 function acceptsTimeDetails(accept: string | undefined): boolean {
-  return accept === TIME_DETAILS_ACCEPT || accept === TIME_DETAILS_ACCEPT_V3 || accept === RECOVERY_LIFECYCLE_ACCEPT;
+  return accept === TIME_DETAILS_ACCEPT || acceptsLocationDecisions(accept) || accept === RECOVERY_LIFECYCLE_ACCEPT;
 }
 
-function negotiatedLifecycleResult<T>(value: T, includeTimeDetails: boolean, includeLocationDecisions = false, includeProofReasons = false): T {
+function acceptsLocationDecisions(accept: string | undefined): boolean {
+  return accept === TIME_DETAILS_ACCEPT_V3 || accept === ASSIGNMENT_REVIEW_ACCEPT;
+}
+
+function negotiatedLifecycleResult<T>(response: ServerResponse, value: T, includeTimeDetails?: boolean, includeLocationDecisions = false, includeProofReasons = false): T {
   // Customer deletion is persisted precisely; existing mobile protocol versions use the historical-config reason.
   const map = (item: unknown): unknown => {
     if (Array.isArray(item)) return item.map(map);
@@ -4718,6 +4750,11 @@ function negotiatedLifecycleResult<T>(value: T, includeTimeDetails: boolean, inc
     const escalation = (item as {status?: unknown}).status === 'escalation_required';
     return Object.fromEntries(Object.entries(item).map(([key, value]) => {
       if (key !== 'reason') return [key, map(value)];
+      if (value === 'target_not_assigned' && response.req.headers.accept !== ASSIGNMENT_REVIEW_ACCEPT) {
+        return [key, 'work_event_precedes_previous_accepted_work_event'];
+      }
+      // Restore responses previously returned all of their other reasons verbatim.
+      if (includeTimeDetails === undefined) return [key, value];
       if (!includeProofReasons && isCaptureProofReviewReason(value)) {
         return [key, escalation ? 'work_event_precedes_previous_accepted_work_event' : 'historical_configuration_not_valid'];
       }

@@ -238,3 +238,17 @@ it('T106: future device time becomes an unchanged review event at the engine bou
   expect(new BusinessEngine().evaluate(event,input)).toMatchObject({status:'escalation_required',reason:'capture_time_out_of_bounds',workEvent:event});
   expect(new BusinessEngine().evaluate({...event,occurredAt:createTimestamp('2026-10-06T10:05:00.000Z')},input).status).toBe('time_entry_started');
 });
+
+it('routes a missing assignment to review without losing the event or turning a stop into a start', () => {
+  const event = buildWorkEvent('tap', '2026-07-13T10:00:00.000Z');
+  const engine = new BusinessEngine(() => TimeEntryId('new'));
+  const strict = { ...context(null, null), targetNotAssigned: true };
+  expect(engine.evaluate(event, strict)).toEqual({ status: 'escalation_required', reason: 'target_not_assigned', workEvent: event });
+  const active = buildStartedTimeEntry(buildWorkEvent('earlier', '2026-07-13T08:00:00.000Z'));
+  expect(engine.evaluate(event, { ...strict, activeTimeEntryForUser: active }).status).toBe('time_entry_stopped');
+  const pause: WorkEvent = { id: event.id, occurredAt: event.occurredAt, organizationId, triggeredBy: userId,
+    subject: { type: 'break' }, trigger: { type: 'manual' } };
+  expect(engine.evaluate(pause, { ...strict, activeTimeEntryForUser: active }).status).toBe('break_started');
+  expect(engine.evaluate({ ...event, target: otherTarget }, { ...strict, activeTimeEntryForUser: active }))
+    .toMatchObject({ status: 'escalation_required', reason: 'target_not_assigned' });
+});

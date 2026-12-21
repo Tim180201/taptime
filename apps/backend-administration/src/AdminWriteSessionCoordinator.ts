@@ -1,5 +1,5 @@
 import { boundedSearchPage, createSearchContext, createTargetAssignmentContext } from '@taptime/mobile-work-contract/server-search';
-import { isTargetAssignmentChangeRequest, type TargetAssignmentChangeRequest, type TargetAssignmentChangeResult,
+import { isTargetAssignmentChangeRequest, isStrictAssignmentRequest, type StrictAssignmentRequest, type StrictAssignmentResult, type TargetAssignmentChangeRequest, type TargetAssignmentChangeResult,
   type TargetAssignmentQueryRequest, type TargetAssignmentQueryResult, type TargetAssignmentItem } from '@taptime/mobile-work-contract';
 import type { SearchRequests, SearchReadResult, SearchSetupResponse } from '@taptime/mobile-work-contract';
 import {isRemoveNfcTagRequest,type RemoveNfcTagRequest,type RemoveNfcTagResult,type InspectTagResultV2,type InspectTagResultV3} from '@taptime/mobile-work-contract';
@@ -1014,6 +1014,16 @@ export class AdminWriteSessionCoordinator {
           ...('expectedRowVersion' in request ? [request.expectedRowVersion] : [])]);
       return {disposition:'commit',value:{status:result.rows[0]!.result}};
     },null);
+  }
+
+  async strictAssignments(accessToken: string, request: StrictAssignmentRequest): Promise<StrictAssignmentResult> {
+    if (!isStrictAssignmentRequest(request, 'enabled' in request)) return { status: 'invalid_request' };
+    return this.runWithAuthority<StrictAssignmentResult>(accessToken, request.expectedMembershipId as MembershipId,
+      request.commandId ?? null, {}, async client => {
+        const row = await client.query<{ result: StrictAssignmentResult }>(
+          'SELECT taptime_server.strict_assignments_v1($1,$2) result', [request.enabled ?? null, request.commandId ?? null]);
+        return { disposition: 'commit', value: row.rows[0]!.result };
+      });
   }
 
   async changeTargetAssignment(command: TargetAssignmentChangeRequest & { readonly accessToken: string }): Promise<TargetAssignmentChangeResult> {

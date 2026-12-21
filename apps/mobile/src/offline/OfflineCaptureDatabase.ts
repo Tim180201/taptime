@@ -758,7 +758,11 @@ export class OfflineCaptureDatabase {
       const database = this.requireReady();
       if (typeof lookup === 'string' && !lowercaseSha256Pattern.test(lookup)) return null;
       const selection = typeof lookup === 'string' ? 'item.lookup_value = ?'
-        : 'item.assignment_id = ? AND item.nfc_tag_id = ? AND item.target_id IS ?';
+        // A fresh scan and an older lease can disagree about masking. Only
+        // the same work card may bridge that change. Use the lease for evidence.
+        : `item.assignment_id = ? AND item.nfc_tag_id = ?
+           AND (item.target_id IS ? OR (item.subject_type = 'work' AND ? IS NOT NULL
+             AND (item.target_id = item.assignment_id OR ? = item.assignment_id)))`;
       const row = await database.getFirstAsync<LeaseLookupRow>(
         `SELECT generation.lease_id, item.item_id, item.assignment_id, item.nfc_tag_id,
                 item.subject_type, item.target_type, item.target_id, item.display_name,
@@ -772,7 +776,7 @@ export class OfflineCaptureDatabase {
            AND owner.capture_invalidated = 0
            AND item.item_type = 'nfc_assignment'
            AND ${selection}`,
-        typeof lookup === 'string' ? [lookup] : [lookup.assignmentId, lookup.nfcTagId, lookup.customerId],
+        typeof lookup === 'string' ? [lookup] : [lookup.assignmentId, lookup.nfcTagId, lookup.customerId, lookup.customerId, lookup.customerId],
       );
       if (row === null) return null;
       const common = {

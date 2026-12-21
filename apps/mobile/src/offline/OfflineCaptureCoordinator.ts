@@ -148,6 +148,7 @@ export type ManualOfflineAcknowledgement =
         | 'break_stopped'
         | 'break_without_active_time_entry_rejected'
         | 'work_trigger_during_break_rejected'
+        | 'target_not_assigned'
         | 'work_location_unavailable'
         | 'escalation_required';
     };
@@ -177,11 +178,11 @@ export interface ManualOfflineCapturePort {
   hasUnconfirmedCapture?(): Promise<boolean>;
 }
 
+export type OfflineManualTargets =
+  | { readonly status: 'ready'; readonly targets: readonly SafeWorkTarget[]; readonly workModeEnabled?: boolean; readonly validUntil?: number }
+  | { readonly status: 'unavailable' | 'protected' };
 export interface OfflineManualCaptureCapability extends ManualOfflineCapturePort {
-  readOfflineManualTargets(): Promise<
-    | { readonly status: 'ready'; readonly targets: readonly SafeWorkTarget[]; readonly workModeEnabled?: boolean }
-    | { readonly status: 'unavailable' | 'protected' }
-  >;
+  readOfflineManualTargets(): Promise<OfflineManualTargets>;
 }
 
 export class OfflineCaptureCoordinator implements ProductScanCapability {
@@ -1479,7 +1480,9 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       return;
     }
     this.visibleWorkEventId = workEventId;
-    this.presenter.appended(workEventId, item.subjectType === 'break' ? '' : item.displayName);
+    const masked = item.subjectType === 'work' && item.targetId === item.assignmentId;
+    this.presenter.appended(workEventId, item.subjectType === 'break' ? '' : item.displayName,
+      false, undefined, masked ? 'target_not_assigned' : null);
     const queueCount = await database.queueCount();
     if (!this.isCurrent(generation)) return;
     if (capture.sunProof && mode === 'authenticated' && queueCount === 1
@@ -1551,6 +1554,15 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
         && !sameActiveCaptureContext(context, expectedOfflineContext)
       )
     ) return { status: 'protected' };
+    // The target list may have been open since before expiry. Validate the
+    // monotonic clock at the tap as well. NFC evidence is saved independently.
+    const active = this.ownTimeDisplay.activeRecord;
+    const stopping = active?.targetType === target.targetType && active.targetId === target.targetId;
+    if (context.role === 'employee' && target.targetType !== 'general_work' && !stopping) {
+      const elapsed = sample.elapsedRealtimeMilliseconds - context.activationMonotonicMilliseconds;
+      if (sample.bootMarker !== context.activationBootMarker || elapsed < 0
+        || Date.parse(context.issuedAt) + elapsed >= Date.parse(context.expiresAt)) return { status: 'unavailable' };
+    }
     // A stop remains a mode-less toggle even if the server now considers the person idle.
     const enabled = mode === 'offline' ? context.workModeEnabled : this.session.capture()?.session.workModeEnabled;
     const chosenMode = enabled ? workMode : undefined;
@@ -1693,10 +1705,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     return { status: 'saved', workEventId:visibleId, localBreakOutcome };
   }
 
-  async readOfflineManualTargets(): Promise<
-    | { readonly status: 'ready'; readonly targets: readonly SafeWorkTarget[]; readonly workModeEnabled?: boolean }
-    | { readonly status: 'unavailable' | 'protected' }
-  > {
+  async readOfflineManualTargets(): Promise<OfflineManualTargets> {
     const generation = this.generation;
     const restorationSnapshot = this.offlineRestorationSnapshot;
     const expectedContext = this.offlineCaptureContext;
@@ -1709,7 +1718,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       if(context===null || !this.isCaptureCurrent(generation,mode,null) || !this.session.isCurrent(snapshot))return {status:'protected'};
       const targets=await database.listActiveManualTargets(context.leaseId);
       if(!this.isCaptureCurrent(generation,mode,null) || !this.session.isCurrent(snapshot))return {status:'protected'};
-      return {status:'ready',targets, ...(snapshot.session.workModeEnabled ? {workModeEnabled:true} : {})};
+      return {status:'ready',targets, ...(context.role==='employee'?{validUntil:context.validUntil}:{}), ...(snapshot.session.workModeEnabled ? {workModeEnabled:true} : {})};
     }
     if (
       this.captureMode !== 'offline'
@@ -1729,7 +1738,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       !this.isCaptureCurrent(generation, 'offline', restorationSnapshot)
       || !this.session.isOfflineRestorationSnapshotCurrent(restorationSnapshot)
     ) return { status: 'protected' };
-    return { status: 'ready', targets, ...(currentContext.workModeEnabled ? {workModeEnabled:true} : {}) };
+    return { status: 'ready', targets, ...(currentContext.role==='employee'?{validUntil:currentContext.validUntil}:{}), ...(currentContext.workModeEnabled ? {workModeEnabled:true} : {}) };
   }
 
   private async publishReady(
@@ -1798,7 +1807,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
 
   private async readValidAuthenticatedContext(
     snapshot: ProductScanSessionSnapshot,
-  ): Promise<ActiveOfflineCaptureContext | null> {
+  ): Promise<(ActiveOfflineCaptureContext & {validUntil:number}) | null> {
     const context = await this.readValidOfflineContext();
     return context !== null
       && context.organizationId === snapshot.session.organizationId
@@ -1809,8 +1818,11 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       : null;
   }
 
-  private async readValidOfflineContext(): Promise<ActiveOfflineCaptureContext | null> {
-    return (await this.readValidOfflineClock())?.context??null;
+  private async readValidOfflineContext(): Promise<(ActiveOfflineCaptureContext & {validUntil:number}) | null> {
+    const clock = await this.readValidOfflineClock();
+    if (!clock) return null;
+    const remaining = Date.parse(clock.context.expiresAt) - clock.estimatedServerTime;
+    return { ...clock.context, validUntil: this.now().getTime() + remaining };
   }
 
   private async readValidOfflineClock():Promise<{context:ActiveOfflineCaptureContext;estimatedServerTime:number}|null>{
@@ -1832,7 +1844,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     const wallTime = this.now().getTime();
     if (
       !Number.isFinite(estimatedServerTime)
-      || estimatedServerTime > Date.parse(context.expiresAt)
+      || estimatedServerTime >= Date.parse(context.expiresAt)
       || Math.abs(wallTime - estimatedServerTime) > OFFLINE_CLOCK_TOLERANCE_MILLISECONDS
     ) return null;
     return {context,estimatedServerTime};
@@ -1877,7 +1889,9 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       if('workEventId' in schedulerState){
         const expected=(this.lastPrediction??this.ownTimeDisplay).decisions.get(schedulerState.workEventId??'');
         if(schedulerState.status==='server_decision'&&schedulerState.decision.status==='time_entry_started')this.ownTimeServerIds.set(schedulerState.workEventId,schedulerState.decision.timeEntryId);
-        const actual=schedulerState.status==='server_decision'?schedulerState.decision.status:schedulerState.status;
+        const actual = schedulerState.status !== 'server_decision' ? schedulerState.status
+          : schedulerState.decision.status === 'escalation_required' && schedulerState.decision.reason === 'target_not_assigned'
+            ? schedulerState.decision.reason : schedulerState.decision.status;
         if(expected&&expected!==actual){this.ownTimeDiverged=true;
           this.publishOwnTime({...EMPTY_OWN_TIME_DISPLAY,owner:this.ownTimeBaseOwner,notice:actual==='review_pending'
             ?'Der Server hat die Erfassung zur Prüfung vorgemerkt. Es gilt der Serverstand.'
@@ -2340,7 +2354,7 @@ function decisionOutcome(decision: OfflineCanonicalDecision): ProductScanOutcome
     case 'work_trigger_during_break_rejected':
       return { status: 'work_trigger_during_break_rejected' };
     case 'escalation_required':
-      return { status: decision.reason === 'work_location_unavailable' ? 'work_location_unavailable' : 'escalation_required' };
+      return { status: decision.reason === 'work_location_unavailable' || decision.reason === 'target_not_assigned' ? decision.reason : 'escalation_required' };
     default:
       return decision satisfies never;
   }

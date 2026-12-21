@@ -160,6 +160,8 @@ export interface ManualLifecycleIngestor {
 }
 
 export interface AdministrationCoordinator {
+  strictAssignments?(accessToken: string, request: import('@taptime/mobile-work-contract').StrictAssignmentRequest):
+    Promise<import('@taptime/mobile-work-contract').StrictAssignmentResult>;
   changeTargetAssignment?(command: import('@taptime/mobile-work-contract').TargetAssignmentChangeRequest & { readonly accessToken: string }): Promise<import('@taptime/mobile-work-contract').TargetAssignmentChangeResult>;
   queryTargetAssignments?(command: { readonly accessToken: string; readonly request: import('@taptime/mobile-work-contract').TargetAssignmentQueryRequest }): Promise<import('@taptime/mobile-work-contract').TargetAssignmentQueryResult>;
   querySearch?: import('@taptime/mobile-work-contract').SearchReader<'setup_customers' | 'setup_tags'>['querySearch'];
@@ -312,6 +314,8 @@ export interface BackendApiDependencies {
 export type BackendApiRoute =
   | 'branding'
   | 'lock_screen_capability' | 'lock_screen_action'
+  | 'admin_strict_assignments_query'
+  | 'admin_strict_assignments_change'
   | 'admin_target_assignment_change'
   | 'admin_target_assignment_query'
   | 'customer_quota_alerts'

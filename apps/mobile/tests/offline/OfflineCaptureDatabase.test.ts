@@ -129,6 +129,24 @@ describe('OfflineCaptureDatabase state machine', () => {
     await expect(store.bindOwner(owner())).resolves.toEqual({ status: 'ready' });
   });
 
+  it('T150 preserves the same card across a change of assignment while keeping the tag and assignment bound', async () => {
+    const store = new OfflineCaptureDatabase(async () => new NodeSqliteOfflineConnection(), installationBinding);
+    expect(await store.initialize()).toEqual({status:'ready'});
+    await store.bindOwner(owner());
+    for (const masked of [false,true]) {
+      const page = leasePage(masked);
+      const activation = await store.activateLease({page,activationBootMarker:'boot-1',activationMonotonicMilliseconds:10_000});
+      expect(activation.status).toBe('ready');
+      const resolved = {assignmentId:ids.assignment,nfcTagId:ids.tag,customerId:masked ? ids.customer : ids.assignment};
+      expect(await store.lookupActiveItem(resolved)).toMatchObject({targetId:page.items[0]!.targetId});
+      for (const patch of [{assignmentId:ids.item},{nfcTagId:ids.item},{customerId:null}]) {
+        expect(await store.lookupActiveItem({...resolved,...patch})).toBeNull();
+      }
+      if (!masked) expect(await store.lookupActiveItem({...resolved,customerId:ids.item})).toBeNull();
+    }
+    await store.close();
+  });
+
   it('activates a complete manifest atomically and preserves it on a tampered replacement',
     async () => {
       const { store } = await readyStore();
@@ -388,6 +406,15 @@ describe('T179 conditional stop in SQLite', () => {
     return {sql,store,draft};
   }
 
+  it('T150 never matches a masked customer reference to a break card', async () => {
+    const {store} = await setup();
+    try {
+      const card = {assignmentId:ids.assignment,nfcTagId:ids.tag};
+      expect(await store.lookupActiveItem({...card,customerId:null})).toMatchObject({subjectType:'break'});
+      expect(await store.lookupActiveItem({...card,customerId:ids.assignment})).toBeNull();
+    } finally { await store.close(); }
+  });
+
   it('reserves space for both actions and counts drafts against the limit', async () => {
     const {sql,store,draft} = await setup();
     try {
@@ -592,18 +619,18 @@ function owner() {
   };
 }
 
-function leasePage(): OfflineCaptureLeasePage {
+function leasePage(masked = false): OfflineCaptureLeasePage {
   const items = [{
     itemId: ids.item,
     lookup: '2'.repeat(64),
     assignmentId: ids.assignment,
     nfcTagId: ids.tag,
     targetType: 'customer' as const,
-    targetId: ids.customer,
-    displayName: 'Kunde',
+    targetId: masked ? ids.assignment : ids.customer,
+    displayName: masked ? 'Karte zur Prüfung' : 'Kunde',
   }];
   return {
-    leaseId: ids.lease,
+    leaseId: masked ? '50000000-0000-4000-8000-000000000002' : ids.lease,
     installationId: ids.installation,
     identityBindingId: ids.identityBinding,
     userId: ids.user,
@@ -615,7 +642,7 @@ function leasePage(): OfflineCaptureLeasePage {
     expiresAt: '2026-07-18T22:00:00.000Z',
     configurationRevision: '3'.repeat(64),
     itemCount: 1,
-    serializedBytes: JSON.stringify(items).length,
+    serializedBytes: new TextEncoder().encode(JSON.stringify(items)).length,
     manifestDigest: mobileManifestDigest(items),
     items,
     nextCursor: null,

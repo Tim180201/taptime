@@ -37,6 +37,7 @@ const expected:Record<string,string>={
  work_event_precedes_active_time_entry:'Alex Berger hat am 20.07.2026 um 11:00 erfasst, aber die laufende Zeit hat erst später begonnen.',
  work_event_precedes_active_break:'Alex Berger hat am 20.07.2026 um 11:00 erfasst, aber die laufende Pause hat erst später begonnen.',
  work_event_precedes_previous_accepted_work_event:'Alex Berger hat am 20.07.2026 um 11:00 erfasst; das liegt vor der zuletzt bestätigten Erfassung.',
+ target_not_assigned:'Das Arbeitsziel war Alex Berger am 20.07.2026 um 11:00 nicht zugeordnet. Prüfen Sie, ob eine Vertretung vorlag.',
  work_location_unavailable:'Alex Berger durfte am 20.07.2026 am Standort von Werkstatt keine Zeit erfassen.',
  administration_stopped:'Die Zeit von Alex Berger wurde am 20.07.2026 um 11:00 von der Verwaltung beendet; diese Erfassung kam danach.',
 };

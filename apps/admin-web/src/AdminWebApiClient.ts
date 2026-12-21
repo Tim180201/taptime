@@ -8,6 +8,10 @@ import { parseReviewDaysRequest, parseReviewDaysResponse, REVIEW_DAYS_MAXIMUM_BY
 import { TIME_ENTRY_EXPORT_MAXIMUM_BYTES } from '@taptime/time-entry-export-contract';
 import { parseArchiveRequest, isArchiveResponse, MANAGED_PEOPLE_ACCEPT_V7, type ArchiveKind, type ArchiveRequests, type ArchiveResponses } from '@taptime/mobile-work-contract';
 import {parseQuotaAlertsResponse,parseTargetAssignmentsResponse} from '../../mobile/src/search/search';
+import {
+  ASSIGNMENT_REVIEW_ACCEPT, isStrictAssignmentRequest, isStrictAssignmentState,
+  type StrictAssignmentRequest, type StrictAssignmentState,
+} from '@taptime/mobile-work-contract';
 import {parseQuotaAlertsQuery,parseTargetAssignmentQuery,isTargetAssignmentChangeRequest,type QuotaAlertsQueryRequest,type QuotaAlertsQueryResponse,type TargetAssignmentQueryRequest,type TargetAssignmentQueryResponse,type TargetAssignmentChangeRequest,type TargetAssignmentChangeResult} from '@taptime/mobile-work-contract';
 import { parseMembershipSearchResponse, parseSearchRequest, MANAGED_PEOPLE_ACCEPT_V6, type SearchKind, type SearchRequests, type SearchResponses } from '@taptime/mobile-work-contract';
 import { parseSearchResponse, searchPaths } from '../../mobile/src/search/search';
@@ -114,6 +118,7 @@ export interface AdminWebApiPort {
   queryReviewDays?(token: string, request: ReviewDaysRequest): Promise<ApiResult<ReviewDaysResponse>>;
   queryArchive?<K extends ArchiveKind>(token: string, kind: K, request: ArchiveRequests[K]): Promise<ApiResult<ArchiveResponses[K]>>;
   quotaAlerts?(token:string,request:QuotaAlertsQueryRequest):Promise<ApiResult<QuotaAlertsQueryResponse>>;
+  strictAssignments?(token:string,request:StrictAssignmentRequest):Promise<ApiResult<StrictAssignmentState>>;
   targetAssignments?(token:string,request:TargetAssignmentQueryRequest):Promise<ApiResult<TargetAssignmentQueryResponse>>;
   changeTargetAssignment?(token:string,request:TargetAssignmentChangeRequest):Promise<ApiResult<TargetAssignmentChangeResult>>;
   querySearch?<K extends SearchKind>(token:string,kind:K,request:SearchRequests[K]):Promise<ApiResult<SearchResponses[K]>>;
@@ -320,6 +325,12 @@ export class AdminWebApiClient implements AdminWebApiPort {
   async quotaAlerts(token:string,request:QuotaAlertsQueryRequest):Promise<ApiResult<QuotaAlertsQueryResponse>> {
     if(!parseQuotaAlertsQuery(request))return {status:'invalid_response'};
     return this.request('/v2/customers/quota-alerts/query',token,'POST',request,parseQuotaAlertsResponse);
+  }
+  async strictAssignments(token:string,request:StrictAssignmentRequest):Promise<ApiResult<StrictAssignmentState>> {
+    const change = request.enabled !== undefined;
+    if (!isStrictAssignmentRequest(request, change)) return {status:'invalid_response'};
+    const path = change ? '/v1/administration/strict-assignments/change' : '/v1/administration/strict-assignments/query';
+    return this.request(path, token, 'POST', request, value => isStrictAssignmentState(value) ? value : null);
   }
   async targetAssignments(token:string,request:TargetAssignmentQueryRequest):Promise<ApiResult<TargetAssignmentQueryResponse>> {
     const parsed=parseTargetAssignmentQuery(request);if(!parsed)return {status:'invalid_response'};
@@ -872,7 +883,8 @@ export class AdminWebApiClient implements AdminWebApiPort {
       // The browser revalidates this private response for the same Authorization header.
       // A 304 supplies the previously validated representation to fetch.
       const cache = path === '/v1/branding' ? 'no-cache' : 'no-store';
-      const accept = path === '/v2/administration/managed-active-summary' ? MANAGED_PEOPLE_ACCEPT_V7
+      const accept = path === '/v5/administration/review-items/query' ? ASSIGNMENT_REVIEW_ACCEPT
+        : path === '/v2/administration/managed-active-summary' ? MANAGED_PEOPLE_ACCEPT_V7
         : ['/v1/mobile/own-time/query','/v2/administration/time-records/query','/v2/administration/managed-person-time',
           '/v2/administration/review-days/query','/v1/customers/hours/person-days','/v3/customers/hours/detail'].includes(path) ? WORK_MODE_ACCEPT
         : path === '/v2/session' ? WEB_SESSION_V3

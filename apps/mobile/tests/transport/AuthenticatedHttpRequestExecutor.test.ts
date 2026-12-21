@@ -33,6 +33,16 @@ class CountingAuthentication implements AuthenticatedRequestCapability {
 }
 
 describe('AuthenticatedHttpRequestExecutor', () => {
+  it('T150 requests assignment decisions only for lifecycle and restore evidence', async () => {
+    const fetchRequest = vi.fn<typeof fetch>(async () => Response.json({}));
+    const executor = new AuthenticatedHttpRequestExecutor(new FixedAuthentication(),fetchRequest);
+    for (const path of ['v1/lifecycle-events','v6/lifecycle-events/offline','v2/lifecycle-events/reconcile','v1/restore-recovery/evidence','v1/mobile/own-time/query']) {
+      await executor.post(new URL('https://api.example/'+path),'{}',{includeTimeDetails:true});
+      const version = path.includes('own-time') ? 'v3' : 'v4';
+      expect(fetchRequest.mock.lastCall?.[1]).toMatchObject({headers:{Accept:`application/vnd.taptime.time-details.${version}+json`}});
+    }
+  });
+
   it('T103 negotiates active capture without changing legacy calendar negotiation', async () => {
     const fetchRequest = vi.fn<typeof fetch>(async()=>Response.json({}));
     const executor = new AuthenticatedHttpRequestExecutor(new FixedAuthentication(),fetchRequest);

@@ -36,6 +36,8 @@ export function presentOutcome(status: ProductScanOutcome['status']): ScanScreen
       return { title: 'Keine Arbeitszeit aktiv', message: 'Deine Zeiten bleiben unverändert. Starte zuerst eine Arbeitszeit, um eine Pause zu erfassen.', tone: 'warning' };
     case 'work_trigger_during_break_rejected':
       return { title: 'Pause ist aktiv', message: 'Dein Arbeitsziel bleibt unverändert. Beende die Pause über „Pause beenden“.', tone: 'warning' };
+    case 'target_not_assigned':
+      return { title: 'Zur Prüfung erfasst', message: 'Dieses Arbeitsziel ist dir nicht zugeordnet. Deine Erfassung wird von der Verwaltung geprüft.', tone: 'warning' };
     case 'work_location_unavailable':
       return { title: 'Arbeitsziel nicht verfügbar', message: 'Das Arbeitsziel ist keinem für dich berechtigten Standort zugeordnet. Deine Arbeitszeit bleibt unverändert; bitte die Verwaltung um Prüfung.', tone: 'warning' };
     case 'escalation_required':

@@ -1,9 +1,10 @@
-import type {TargetAssignmentChangeRequest,TargetAssignmentChangeResult,TargetAssignmentQueryResponse} from '@taptime/mobile-work-contract';
+import type {StrictAssignmentState,TargetAssignmentChangeRequest,TargetAssignmentChangeResult,TargetAssignmentQueryResponse} from '@taptime/mobile-work-contract';
 import type {PageResult} from '../../mobile/src/search/search';
 export type AssignmentSelector={membershipId:string}|{targetType:'customer'|'project';targetId:string};
 export type AssignmentPair=Omit<TargetAssignmentChangeRequest,'expectedMembershipId'|'commandId'>;
 export type AssignmentQuery=AssignmentSelector&{search:string|null;cursor:string|null};
 export interface AssignmentCapability {
+  strictAssignments?(enabled?:boolean):Promise<StrictAssignmentState|null>;
   readTargetAssignments?(request:AssignmentQuery):Promise<PageResult<TargetAssignmentQueryResponse>>;
   changeTargetAssignment?(pair:AssignmentPair):Promise<TargetAssignmentChangeResult>;
 }

@@ -376,6 +376,37 @@ describe('T140 confirmed baseline and RAM projection with the real queue',()=>{
       await vi.waitFor(async()=>expect(await h.database().readConfirmedOwnTime(session)).toBeNull());
     }finally{await h.close();}
   });
+  it.each(['restart','backwards'])('T150 does not reuse an unverifiable clock to start a customer after %s', async mode => {
+    const h = await accountHarness();
+    try {
+      const lease = (await h.database().readActiveCaptureContext())!;
+      if (mode === 'restart') {
+        vi.spyOn(h.database(),'readActiveCaptureContext').mockResolvedValue({...lease,activationBootMarker:'previous-boot'});
+      } else h.elapseMonotonic(-1);
+      expect(await h.coordinator.captureManual(target)).toMatchObject({status:'unavailable'});
+      expect(await h.database().queueCount()).toBe(0);
+    } finally { await h.close(); }
+  });
+
+  it('T150 refuses an expired manual start even when the offline view remained open', async () => {
+    const h = await accountHarness();
+    try {
+      await confirm(h);
+      const lease = (await h.database().readActiveCaptureContext())!;
+      const open = {status:'ready',validUntil:Date.parse(lease.expiresAt)};
+      expect(await h.coordinator.readOfflineManualTargets()).toMatchObject(open);
+      h.suspend();
+      await vi.waitFor(() => expect(h.coordinator.getState().status).toBe('offline_ready'));
+      expect(await h.coordinator.readOfflineManualTargets()).toMatchObject(open);
+      const elapsed = Date.parse(lease.expiresAt)-Date.parse(lease.issuedAt);
+      h.tick(elapsed);
+      h.elapseMonotonic(elapsed);
+      expect(await h.coordinator.captureManual(target)).toMatchObject({status:'unavailable'});
+      expect(await h.database().queueCount()).toBe(0);
+      expect(await h.coordinator.readOfflineManualTargets()).toEqual({status:'protected'});
+    } finally { await h.close(); }
+  });
+
   it('an expired grant and a baseline older than the grant both suppress the provisional clock',async()=>{
     const h=await accountHarness();
     try{
@@ -2175,6 +2206,7 @@ describe('OfflineCaptureCoordinator', () => {
 
     await expect(coordinator.readOfflineManualTargets()).resolves.toEqual({
       status: 'ready',
+      validUntil: Date.parse(context.expiresAt),
       targets: [{
         targetType: 'project',
         targetId: ids.customer,
