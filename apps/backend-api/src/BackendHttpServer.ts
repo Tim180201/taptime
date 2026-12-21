@@ -4,7 +4,7 @@ import { SUN_LIFECYCLE_PATH, WORK_MODE_ACCEPT } from '@taptime/mobile-work-contr
 import {validateManualLifecycleRequestV2, isBackfillTimeRequestV2} from '@taptime/mobile-work-contract';
 import {MONTH_CLOSE_RESPONSE_BYTES,isMonthCloseRequest, isSelfTimeChangesRequest, validateTimeRecordCorrectionRequestV3, validateTimeRecordCorrectionRequestV2, parseRestoreReviewRequestV2} from '@taptime/time-review-contract';
 import { isRestoreEvidenceCommandV1, isSunCaptureEvidence } from '@taptime/offline-sync-contract';
-import { isPersonnelNumber, isWorkWageType } from '@taptime/administration-contract';
+import { isStoredPersonnelNumber, isWorkWageType } from '@taptime/administration-contract';
 import { RECOVERY_REVIEW_MAXIMUM_RESPONSE_BYTES, RECOVERY_LIFECYCLE_ACCEPT, parseRestoreReviewRequest, parseReviewDaysRequest, REVIEW_DAYS_MAXIMUM_BYTES } from '@taptime/time-review-contract';
 import { isLockScreenCapability, isLockScreenCapabilityRequest, isLockScreenActionRequest, isLockScreenCapabilityResult, isLockScreenActionResult,
   LOCK_SCREEN_V2_ACCEPT, isLockScreenCapabilityResultV2, isLockScreenActionResultV2 } from '@taptime/mobile-work-contract';
@@ -1094,10 +1094,11 @@ async function handleRequest(
   if (route === 'admin_personnel_change' || route === 'admin_wage_change') {
     const personal = route === 'admin_personnel_change';
     const fields = personal ? ['targetMembershipId','personnelNumber'] : ['workWageType'];
+    // Only the stored receipt can distinguish a pre-084 retry from a new command.
     if (!isRecord(body) || !hasExactKeys(body,['expectedMembershipId','commandId','expectedRowVersion',...fields])
       || !isCanonicalUuid(body.expectedMembershipId) || !isCanonicalUuid(body.commandId)
       || !Number.isSafeInteger(body.expectedRowVersion) || (body.expectedRowVersion as number) < 1
-      || (personal ? !isCanonicalUuid(body.targetMembershipId) || !isPersonnelNumber(body.personnelNumber) : !isWorkWageType(body.workWageType))) {
+      || (personal ? !isCanonicalUuid(body.targetMembershipId) || !isStoredPersonnelNumber(body.personnelNumber) : !isWorkWageType(body.workWageType))) {
       respondError(response,400,'invalid_request'); return;
     }
     const command = { accessToken, expectedMembershipId: MembershipId(body.expectedMembershipId), commandId: body.commandId,

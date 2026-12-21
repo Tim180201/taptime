@@ -25,20 +25,22 @@ BEGIN
     OR requested_command_id IS NULL OR requested_expected_row_version IS NULL OR requested_expected_row_version < 1
     OR requested_command_id::text IS DISTINCT FROM NULLIF(current_setting('app.correlation_id', true), '')
     OR (requested_value IS NOT NULL AND NOT (requested_value COLLATE "C" ~
-      CASE WHEN requested_target_membership_id IS NULL THEN '^[0-9]{1,6}$' ELSE '^[0-9A-Za-z][0-9A-Za-z-]{0,19}$' END))
+      CASE WHEN requested_target_membership_id IS NULL THEN '^[0-9]{1,6}$' ELSE '^[0-9A-Za-z-]{1,20}$' END))
   THEN RETURN QUERY SELECT 'invalid_request', NULL::bigint, false; RETURN; END IF;
   IF NOT taptime_server.has_current_time_export_authority(org)
     OR NOT EXISTS (SELECT 1 FROM taptime_server.organizations o WHERE o.id = org AND o.status = 'active')
   THEN RETURN QUERY SELECT 'forbidden', NULL::bigint, false; RETURN; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('taptime:payroll-command:' || org::text || ':' || requested_command_id::text, 0));
   SELECT r.* INTO receipt FROM taptime_server.payroll_command_receipts r WHERE r.organization_id = org AND r.command_id = requested_command_id;
-  IF FOUND THEN
-    IF receipt.actor_user_id = actor_user AND receipt.actor_membership_id = actor_member
-      AND receipt.target_membership_id IS NOT DISTINCT FROM requested_target_membership_id
-      AND receipt.requested_value IS NOT DISTINCT FROM requested_value AND receipt.expected_row_version = requested_expected_row_version
-    THEN RETURN QUERY SELECT 'succeeded', receipt.result_row_version, true;
-    ELSE RETURN QUERY SELECT 'command_id_conflict', NULL::bigint, false; END IF;
-    RETURN;
+  -- A leading hyphen is valid only for an exact retry of a pre-084 receipt.
+  IF FOUND AND receipt.actor_user_id = actor_user AND receipt.actor_membership_id = actor_member
+    AND receipt.target_membership_id IS NOT DISTINCT FROM requested_target_membership_id
+    AND receipt.requested_value IS NOT DISTINCT FROM requested_value AND receipt.expected_row_version = requested_expected_row_version
+  THEN RETURN QUERY SELECT 'succeeded', receipt.result_row_version, true; RETURN;
+  ELSIF starts_with(requested_value, '-') THEN
+    RETURN QUERY SELECT 'invalid_request', NULL::bigint, false; RETURN;
+  ELSIF FOUND THEN
+    RETURN QUERY SELECT 'command_id_conflict', NULL::bigint, false; RETURN;
   END IF;
   IF requested_target_membership_id IS NULL THEN
     SELECT o.work_wage_type, o.row_version INTO previous_value, previous_version

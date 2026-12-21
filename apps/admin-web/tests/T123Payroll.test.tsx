@@ -150,3 +150,38 @@ it('T123 hides payroll actions from location managers and ignores late session r
   const pending=cap.coordinator.readMembershipPayroll(renameSelf);await cap.coordinator.signOut();finish();
   expect((await pending).status).toBe('error');expect(cap.coordinator.getState().status).toBe('signed_out');
 });
+
+it('T183 shows a former employee’s legacy number verbatim without an edit form', async () => {
+  const cap = await createPayrollCapability();
+  cap.numbers.set(renameEmployee, '-0007');
+  render(<PersonnelNumberChange administration={cap.coordinator} membershipId={renameEmployee} departed />);
+  fireEvent.click(screen.getByRole('button', { name: 'Personalnummer' }));
+  expect(await screen.findByText('-0007')).toBeVisible();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Schließen' }));
+  expect(cap.payrollCommands).toEqual([]);
+});
+
+it('T183 keeps the one-time field usable after a duplicate and retains leading zeroes', async () => {
+  const cap = await createPayrollCapability();
+  cap.numbers.set(renameEmployee, null);
+  const save = vi.spyOn(cap.coordinator, 'setPersonnelNumber')
+    .mockResolvedValueOnce({ status: 'error', message: 'Diese Personalnummer ist bereits vergeben.' });
+  render(<PersonnelNumberChange administration={cap.coordinator} membershipId={renameEmployee} departed />);
+  fireEvent.click(screen.getByRole('button', { name: 'Personalnummer' }));
+  const input = await screen.findByRole('textbox', { name: 'Personalnummer' });
+  const enter = (value: string) => {
+    fireEvent.change(input, { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: 'Personalnummer speichern' }));
+  };
+  enter('-00');
+  expect(save).not.toHaveBeenCalled();
+  enter('0001');
+  expect(await screen.findByRole('alert')).toHaveTextContent('vergeben');
+  expect(input).toHaveValue('0001');
+  enter('0001-A');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(save.mock.calls[0]![3]).not.toBe(save.mock.calls[1]![3]);
+  expect(cap.numbers.get(renameEmployee)).toBe('0001-A');
+});

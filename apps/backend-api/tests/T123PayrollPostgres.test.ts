@@ -26,7 +26,11 @@ const actor = (role: string, organizationId = org) => ({ userId: randomUUID(), m
 const admin = actor('administrator'), manager = actor('standortleitung'), employee = actor('employee'),
   departed = actor('employee'), foreign = actor('administrator', otherOrg);
 const legacy = actor('employee'), missing = actor('employee');
-const actors = { admin, manager, employee, departed, foreign, legacy, missing };
+const secondAdmin = actor('administrator'), oldCommand = randomUUID();
+let oldVersion: number;
+const unconfirmedCommand = randomUUID();
+let preUpgradeAttempt: unknown;
+const actors = { admin, secondAdmin, manager, employee, departed, foreign, legacy, missing };
 async function asRole<T>(role: string, who: typeof admin, work: (client: PoolClient) => Promise<T>, command = randomUUID()) {
   const client = await db.connect();
   try {
@@ -58,7 +62,12 @@ beforeAll(async () => {
       [who.membershipId, who.organizationId, who.userId, who.role, `SYNTHETISCH ${name}`]);
     await db.query("INSERT INTO taptime_server.identity_bindings(id,user_id,issuer,subject) VALUES(gen_random_uuid(),$1,'https://t123.invalid',$2)", [who.userId, who.userId]);
   }
-  expect(await writeNumber(admin, legacy, await version(legacy), '-001')).toBe('succeeded');
+  oldVersion = await version(secondAdmin);
+  expect(await writeNumber(admin, secondAdmin, oldVersion, '-007', oldCommand)).toBe('succeeded');
+  preUpgradeAttempt = await personnel('-002', 'admin', secondAdmin, unconfirmedCommand).catch((error: unknown) => error);
+  const beforeUpgrade = await version(legacy), legacyCommand = randomUUID();
+  expect(await writeNumber(admin, legacy, beforeUpgrade, '-001', legacyCommand)).toBe('succeeded');
+  expect(await writeNumber(admin, legacy, beforeUpgrade, '-001', legacyCommand)).toBe('succeeded');
   await seedRecord('2026-07-14T08:00Z', '2026-07-14T09:00Z', [], missing.userId);
   await db.query('UPDATE taptime_server.memberships SET revoked_at=clock_timestamp(),row_version=row_version+1 WHERE id=$1', [missing.membershipId]);
   await applyMigrationSet(db, migrations.filter(m => m.version >= '084'));
@@ -92,13 +101,15 @@ const wage = async (value: string | null, who: keyof typeof actors = 'admin') =>
   accessToken: who, expectedMembershipId: MembershipId(actors[who].membershipId), commandId: randomUUID(),
   expectedRowVersion: Number((await db.query('SELECT row_version FROM taptime_server.organizations WHERE id=$1', [actors[who].organizationId])).rows[0].row_version), workWageType: value });
 
-it('preserves pre-upgrade numbers and rejects new leading hyphens before the database call', async () => {
+it('preserves pre-upgrade numbers and rejects new leading hyphens without changing the row', async () => {
   expect(await memberships.readMembershipPayroll({ accessToken: 'admin', expectedMembershipId: MembershipId(admin.membershipId),
     targetMembershipId: MembershipId(legacy.membershipId) })).toMatchObject({ status: 'succeeded', personnelNumber: '-001' });
   const v = await version(legacy);
+  expect(await personnel('-002', 'admin', legacy, randomUUID(), v)).toEqual({ status: 'invalid_request' });
+  expect(await version(legacy)).toBe(v);
   const connect = vi.spyOn(db, 'connect');
   try {
-    expect(await personnel('-002', 'admin', legacy, randomUUID(), v)).toEqual({ status: 'invalid_request' });
+    expect(await personnel('-00_', 'admin', legacy, randomUUID(), v)).toEqual({ status: 'invalid_request' });
     expect(connect).not.toHaveBeenCalled();
   } finally { connect.mockRestore(); }
 });
@@ -118,13 +129,16 @@ it('reads legacy numbers through the portal client and rejects new leading hyphe
     const token = 'admin.header.signature';
     const row = await client.readMembershipPayroll(token, admin.membershipId, legacy.membershipId);
     expect(row).toMatchObject({ status: 'succeeded', value: { personnelNumber: '-001' } });
-    const response = await fetch(origin + '/v1/administration/memberships/personnel-number', {
+    const expectedRowVersion = await version(legacy);
+    const submit = (personnelNumber: string) => fetch(origin + '/v1/administration/memberships/personnel-number', {
       method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ expectedMembershipId: admin.membershipId, targetMembershipId: legacy.membershipId,
-        commandId: randomUUID(), expectedRowVersion: await version(legacy), personnelNumber: '-002' }),
+        commandId: randomUUID(), expectedRowVersion, personnelNumber }),
     });
-    expect(response.status).toBe(400);
+    expect((await submit('-00_')).status).toBe(400);
     expect(save).not.toHaveBeenCalled();
+    expect((await submit('-002')).status).toBe(400);
+    expect(await version(legacy)).toBe(expectedRowVersion);
   } finally { save.mockRestore(); await closeServer(server); }
 });
 
@@ -344,3 +358,119 @@ it('T123 monthly sums equal completed v4 rows in one snapshot: pauses, correctio
   expect(await memberships.readPayrollSettings({accessToken:'admin',expectedMembershipId:MembershipId(admin.membershipId),
     fromInclusive:'2026-08-31T22:00:00.000Z',toExclusive:'2026-09-30T22:00:00.000Z'})).toMatchObject({status:'succeeded',missingPersonnelNumberCount:1});
 },30_000);
+
+// VORPRUEFUNG T-183 F1
+it('T183 replays the committed pre-084 receipt for -001 after the upgrade', async () => {
+  const receipt = (await db.query(`SELECT command_id, expected_row_version, result_row_version, requested_value
+    FROM taptime_server.payroll_command_receipts WHERE organization_id=$1 AND target_membership_id=$2`,
+    [org, legacy.membershipId])).rows;
+  expect(receipt).toHaveLength(1);
+  const old = receipt[0];
+  expect(old.requested_value).toBe('-001');
+  const retry = await personnel(old.requested_value, 'admin', legacy, old.command_id, Number(old.expected_row_version));
+  const sql = await writeNumber(admin, legacy, Number(old.expected_row_version), old.requested_value, old.command_id);
+  expect(await version(legacy)).toBe(Number(old.result_row_version));
+  expect((await db.query('SELECT id FROM taptime_server.audit_events WHERE correlation_id=$1', [old.command_id])).rows).toHaveLength(1);
+  const server = createBackendHttpServer({ employeeEnrollment: memberships } as unknown as BackendApiDependencies);
+  await listen(server);
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+  let http;
+  try {
+    const response = await fetch(origin + '/v1/administration/memberships/personnel-number', {
+      method: 'POST', headers: { authorization: 'Bearer admin.header.signature', 'content-type': 'application/json' },
+      body: JSON.stringify({ expectedMembershipId: admin.membershipId, targetMembershipId: legacy.membershipId,
+        commandId: old.command_id, expectedRowVersion: Number(old.expected_row_version), personnelNumber: old.requested_value }),
+    });
+    http = response.status;
+  } finally { await closeServer(server); }
+  expect({ retry, sql, http }).toEqual({
+    http: 200,
+    retry: { status: 'succeeded', idempotentRetry: true, rowVersion: Number(old.result_row_version) },
+    sql: 'succeeded',
+  });
+});
+
+it('T183 rolls back a new leading hyphen even with the pre-084 writer', async () => {
+  expect(preUpgradeAttempt).toEqual(new Error('Invalid new personnel number'));
+  expect((await db.query('SELECT command_id FROM taptime_server.payroll_command_receipts WHERE command_id=$1',
+    [unconfirmedCommand])).rows).toEqual([]);
+  expect((await db.query('SELECT id FROM taptime_server.audit_events WHERE correlation_id=$1',
+    [unconfirmedCommand])).rows).toEqual([]);
+});
+
+it('T183 accepts only the exact legacy command, even after a later edit', async () => {
+  const v = oldVersion;
+  expect(await personnel('-007', 'admin', secondAdmin, randomUUID(), v)).toEqual({ status: 'invalid_request' });
+  expect(await personnel('-002', 'admin', secondAdmin, oldCommand, v)).toEqual({ status: 'invalid_request' });
+  expect(await personnel('-007', 'admin', employee, oldCommand, v)).toEqual({ status: 'invalid_request' });
+  expect(await personnel('-007', 'admin', secondAdmin, oldCommand, v + 1)).toEqual({ status: 'invalid_request' });
+  expect(await personnel('-007', 'secondAdmin', secondAdmin, oldCommand, v)).toEqual({ status: 'invalid_request' });
+  expect(await personnel('-007', 'foreign', secondAdmin, oldCommand, v)).toEqual({ status: 'invalid_request' });
+  expect(await personnel('-007', 'manager', secondAdmin, oldCommand, v)).toEqual({ status: 'forbidden' });
+  expect((await personnel('L-007', 'admin', secondAdmin)).status).toBe('succeeded');
+  const edited = await version(secondAdmin);
+  expect(await personnel('-007', 'admin', secondAdmin, oldCommand, v)).toEqual({
+    status: 'succeeded', idempotentRetry: true, rowVersion: v + 1,
+  });
+  expect(await version(secondAdmin)).toBe(edited);
+});
+
+async function formerForPayroll(name: string, withTime = false) {
+  const person = actor('employee');
+  await db.query('INSERT INTO taptime_server.users(id) VALUES ($1)', [person.userId]);
+  await db.query(`INSERT INTO taptime_server.memberships(id,organization_id,user_id,role,display_name)
+    VALUES ($1,$2,$3,'employee',$4)`, [person.membershipId,org,person.userId,name]);
+  if (withTime) await seedRecord('2026-04-14T08:00Z', '2026-04-14T09:00Z', [], person.userId);
+  await db.query('UPDATE taptime_server.memberships SET revoked_at=clock_timestamp(),row_version=row_version+1 WHERE id=$1',
+    [person.membershipId]);
+  return person;
+}
+
+it('T183 keeps completed and in-flight V7 CSV stable and includes the number in fresh V5 and V7 exports', async () => {
+  const { TimeEntryExportCoordinator } = await import('@taptime/backend-time-export');
+  const exporter = new TimeEntryExportCoordinator(db, verifier);
+  const person = await formerForPayroll('Synthetisch April', true);
+  const request = { expectedMembershipId: admin.membershipId, fromInclusive: '2026-03-31T22:00:00.000Z',
+    toExclusive: '2026-04-30T22:00:00.000Z' };
+  const csv = async (format: 5 | 7, afterSnapshotRead?: () => Promise<void>) => {
+    const command = { accessToken: 'admin', request, correlationId: randomUUID() };
+    const result = format === 7 ? await exporter.exportTimeEntriesV7(command, afterSnapshotRead ? { afterSnapshotRead } : {})
+      : await exporter.exportTimeEntriesV5(command);
+    if (result.status !== 'succeeded') throw new Error(result.status);
+    expect(result.rowCount).toBe(1);
+    return { text: new TextDecoder().decode(result.bytes), correlation: command.correlationId };
+  };
+  const original = await csv(7);
+  expect(original.text).toContain('"";"Synthetisch April";"04.2026";"1,00"');
+  expect(original.text).toContain('Personalnummer fehlt');
+  const trace = async () => (await db.query('SELECT * FROM taptime_server.audit_events WHERE correlation_id=$1',
+    [original.correlation])).rows;
+  const previousAudit = await trace();
+  expect(previousAudit).toHaveLength(1);
+  const inFlight = await csv(7, async () => {
+    expect((await personnel('00042-Z','admin',person)).status).toBe('succeeded');
+  });
+  expect(inFlight.text).toBe(original.text);
+  for (const format of [5,7] as const) {
+    const fresh = await csv(format);
+    expect(fresh.text).toContain('"00042-Z";"Synthetisch April";"04.2026";"1,00"');
+    expect(fresh.text).not.toContain('Personalnummer fehlt');
+  }
+  expect(await trace()).toEqual(previousAudit);
+});
+
+it('T183 awards a contested number to exactly one of two former staff and preserves the other row', async () => {
+  const a = await formerForPayroll('Synthetisch Alpha'), b = await formerForPayroll('Synthetisch Beta');
+  const read = async () => (await db.query('SELECT * FROM taptime_server.memberships WHERE id=ANY($1::uuid[]) ORDER BY id',
+    [[a.membershipId,b.membershipId]])).rows;
+  const before = await read();
+  const results = await Promise.all([a,b].map(p => personnel('RACE-01','admin',p)));
+  expect(results.map(r => r.status).sort()).toEqual(['personnel_number_conflict','succeeded']);
+  const winner = results[0]!.status === 'succeeded' ? a : b;
+  expect(await read()).toEqual(before.map(row => row.id === winner.membershipId
+    ? {...row, personnel_number:'RACE-01', row_version:String(Number(row.row_version)+1)} : row));
+  const audit = (await db.query(`SELECT entity_id,actor_user_id,payload FROM taptime_server.audit_events
+    WHERE entity_id=ANY($1::uuid[]) AND event_type='PersonnelNumberChanged'`, [[a.membershipId,b.membershipId]])).rows;
+  expect(audit).toMatchObject([{entity_id:winner.membershipId,actor_user_id:admin.userId,
+    payload:{oldValue:null,newValue:'RACE-01',membershipId:admin.membershipId}}]);
+});

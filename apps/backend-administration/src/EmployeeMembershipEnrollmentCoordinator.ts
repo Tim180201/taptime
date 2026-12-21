@@ -832,7 +832,7 @@ export class EmployeeMembershipEnrollmentCoordinator {
   async setPersonnelNumber(command: RevokeMembershipCommand & { personnelNumber: string | null },
     controls: EmployeeEnrollmentCoordinatorControls = {},
   ): Promise<PayrollMutationResult> {
-    if (!isCanonicalUuid(command.targetMembershipId) || !isPersonnelNumber(command.personnelNumber)) return { status: 'invalid_request' };
+    if (!isCanonicalUuid(command.targetMembershipId) || !isStoredPersonnelNumber(command.personnelNumber)) return { status: 'invalid_request' };
     return this.setPayrollValue(command, command.targetMembershipId, command.personnelNumber, controls);
   }
 
@@ -852,6 +852,8 @@ export class EmployeeMembershipEnrollmentCoordinator {
       const row = (await client.query('SELECT * FROM taptime_server.set_payroll_value_v1($1,$2,$3,$4)',
         [command.commandId, target, command.expectedRowVersion, value])).rows[0];
       if (row?.result_status === 'succeeded' && validRowVersion(Number(row.row_version)) && typeof row.idempotent_retry === 'boolean') {
+        // Roll back even against a pre-084 writer if it tries to assign a legacy number.
+        if (target !== null && !row.idempotent_retry && !isPersonnelNumber(value)) throw new Error('Invalid new personnel number');
         return { status: 'succeeded', rowVersion: Number(row.row_version), idempotentRetry: row.idempotent_retry } as const;
       }
       const failures: Exclude<PayrollMutationStatus, 'succeeded'>[] = ['invalid_request','forbidden','target_unavailable','already_departed','stale_row_version','command_id_conflict','personnel_number_conflict'];

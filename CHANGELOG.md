@@ -12,6 +12,7 @@
 - Die wöchentliche Sicherheitsprüfung zeigt zurückgestellte Paketmeldungen mit Grund und Frist getrennt von neuen oder geänderten Meldungen an.
 - Als Administrator kannst du im Archiv eine fehlende Personalnummer einmal nachtragen. Danach bleibt sie unveränderlich.
 - Neue Personalnummern beginnen mit einem Buchstaben oder einer Ziffer. Vorhandene Nummern bleiben gültig.
+- Wird ein bereits bestätigter Auftrag für eine Personalnummer mit führendem Bindestrich nach dem Update erneut gesendet, erhältst du die ursprüngliche Bestätigung.
 
 - Im Betreiber-Web kannst du die Seite nach einem Anzeigefehler neu laden.
 - Das Portal behält den ersten Menüklick direkt nach dem Laden bei.

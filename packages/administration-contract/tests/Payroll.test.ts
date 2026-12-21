@@ -16,3 +16,13 @@ it('allows a hyphen only after the first letter or digit of a new personnel numb
     expect(isPersonnelNumber(value), String(value)).toBe(true);
   }
 });
+
+it('T183 accepts exactly ASCII letters or digits at the start and preserves the old read alphabet', () => {
+  const first = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+  for (const char of [...Array.from({ length: 128 }, (_, code) => String.fromCharCode(code)), 'ä', '１', '🙂']) {
+    const value = char + '-'.repeat(19);
+    expect(isPersonnelNumber(value), JSON.stringify(char)).toBe(first.includes(char));
+    expect(isStoredPersonnelNumber(value), JSON.stringify(char)).toBe((first + '-').includes(char));
+    expect(isPersonnelNumber(value + '0')).toBe(false);
+  }
+});
