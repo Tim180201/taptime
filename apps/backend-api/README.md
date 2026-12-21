@@ -184,7 +184,12 @@ on the query route. Append only the blockers and overlaps from these pages. The 
 `status: "ready"`, eligibility, blockers by person and month, overlap names, `closedThrough` and a nullable
 `closed` receipt. Only the receipt confirms a close. Retrying the same month returns its existing receipt.
 
-The first close includes all earlier months and their unresolved cases. Subsequent closes advance one month.
+When overlaps exist, the response includes an opaque `overlapVersion` for the entire list.
+Check that it stays the same across notice pages. Send the displayed version only on the close
+request. Omitting it means no overlaps were displayed. If the affected people have changed under
+the lock, the month remains open. Show the updated notices before retrying.
+
+The first close includes all earlier months, their overlaps and unresolved cases. Subsequent closes advance one month.
 The effective start determines the month, including for overnight shifts. A close freezes net seconds per
 person and the distinct person count. Payroll continues to export effective times. Corrections record the
 per-month delta after clipped breaks, including both sides of a move. An administrator creates the immutable

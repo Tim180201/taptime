@@ -73,7 +73,7 @@ async function correct(c:PoolClient,id:string,start:string,why:string|null,versi
   await actor(c,who);
   const extra=version===1?'':version===2?',NULL':',NULL,NULL,NULL';
   const sql='SELECT * FROM taptime_server.correct_time_record_v'+version+"($1,$2,$3,$4,repeat('b',64),$5,$6,$7,$8,$9,$10"+extra+')';
-  const row=(await c.query(sql,[org,who.user,who.member,randomUUID(),id,base,rev,start,end(start),why])).rows[0];
+  const row=(await c.query(sql,[who.org,who.user,who.member,randomUUID(),id,base,rev,start,end(start),why])).rows[0];
   expect(row.result_status).toBe('committed');
 }
 async function cancel(c:PoolClient,id:string,code:string|null,who=admin){
@@ -381,6 +381,136 @@ it('does not trust an older repeatable-read snapshot after waiting',()=>transact
   await denied(c,()=>close(c),'25000');
 }));
 
+
+// VORPRUEFUNG T-152 F1
+it('F1 zeigt vor dem ersten Abschluss auch die Überschneidung im mitgeschlossenen Vormonat',()=>transaction(async c=>{
+  const feb='2026-02-01';
+  await backfill(c,'2026-02-10T09:00:00Z',null);
+  const second=await backfill(c,'2026-02-10T11:00:00Z',null);
+  await correct(c,second,'2026-02-10T09:30:00Z',null);
+  expect((await read(c,feb)).overlaps).toEqual(['Employee A']);
+  const preview=await read(c,march);
+  expect(preview.eligible).toBe(true);
+  await close(c,march);
+  expect((await read(c,feb)).closed.seconds).toBe(7200);
+  expect(preview.overlaps).toContain('Employee A');
+}));
+
+it('Vorprüfung trennt Berührung, Verschachtelung und stornierte Zeiten',()=>transaction(async c=>{
+  await backfill(c,inMarch,null,admin,2,'2026-03-28T11:00:00Z');
+  const b=await backfill(c,'2026-03-28T11:00:00Z',null);
+  expect((await read(c)).overlaps).toEqual([]);
+  await correct(c,b,'2026-03-28T09:00:00Z',null);
+  expect((await read(c)).overlaps).toEqual(['Employee A']);
+  await cancel(c,b,'duplicate');
+  expect(await close(c)).toMatchObject({overlaps:[],closed:{seconds:4*3600}});
+}));
+
+it('Vorprüfung verrechnet Verschieben, Nachtrag und Storno mit tatsächlich exportierten Sekunden',()=>transaction(async c=>{
+  const id=await backfill(c,inMarch,null);
+  const payroll=async()=>{
+    await actor(c,admin,'taptime_time_exporter');
+    const data=await c.query("SELECT work_duration_seconds FROM taptime_server.read_effective_time_entry_export_v5($1,'2026-02-28T23:00Z','2026-03-31T22:00Z')",[org]);
+    return data.rows.reduce((n,r)=>n+Number(r.work_duration_seconds),0);
+  };
+  const receipt=(await close(c)).closed;
+  const sent=await payroll();
+  expect(sent).toBe(3600);
+  await correct(c,id,inApril,reason);
+  const extra=await backfill(c,inMarch,reason,admin,2,'2026-03-28T08:30:00Z');
+  expect(await payroll()).toBe(5400);
+  await cancel(c,extra,'duplicate');
+  const page=await read(c);
+  expect(page.closed).toEqual(receipt);
+  const deltas=page.changes.map((r:{deltaSeconds:number})=>r.deltaSeconds);
+  expect(deltas).toEqual([-5400,5400,-3600]);
+  expect(await payroll()).toBe(sent+deltas.reduce((n:number,v:number)=>n+v,0));
+  const next=await close(c,april);
+  expect(next.closed.seconds).toBe(3600);
+  expect(next.changes).toEqual([]);
+}));
+
+it('Vorprüfung dokumentiert Nachtrag mit Notiz einmal und Folgekommentar mit null Stunden',()=>transaction(async c=>{
+  await close(c);
+  await actor(c);
+  const request={commandId:randomUUID(),expectedMembershipId:admin.member,targetMembershipId:admin.member,
+    targetType:'customer',targetId:ids.customerA,startedAt:inMarch,stoppedAt:end(inMarch),reason,comment:'Erster Hinweis'};
+  const saved=(await c.query('SELECT taptime_server.backfill_time_record_v2($1) as r',[request])).rows[0].r;
+  expect(saved.status).toBe('committed');
+  const comment={commandId:randomUUID(),expectedMembershipId:admin.member,timeRecordId:saved.timeRecordId,comment:'Weitere Notiz'};
+  for(const idempotentRetry of [false,true]) {
+    const row=(await c.query('SELECT taptime_server.comment_time_record_v1($1) as r',[comment])).rows[0].r;
+    expect(row).toMatchObject({status:'committed',idempotentRetry});
+  }
+  expect((await read(c)).changes).toMatchObject([{reason:comment.comment,deltaSeconds:0},{reason,deltaSeconds:3600}]);
+}));
+
+it.each([0,1,2])('Vorprüfung nimmt einen geschlossenen Monat bei offenem Beleg über Weg %i in die Liste auf',family=>transaction(async c=>{
+  await resolve(c,admin,ids.legacyReviewEventA);
+  await close(c);
+  const id=await evidence(c,family,inApril);
+  await resolve(c,admin,id,inMarch,family);
+  expect(await read(c)).toMatchObject({closed:{seconds:0},changes:[{reason,deltaSeconds:3600}]});
+  expect((await close(c,april)).closed.seconds).toBe(0);
+}));
+
+it.each([true,false])('Vorprüfung READ COMMITTED mit Sperrwarten und Rollback, Abschluss zuerst = %s',async firstClose=>{
+  const a=await pool.connect(),b=await pool.connect();
+  try {
+    await a.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+    await b.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+    await b.query("SET LOCAL lock_timeout='6s'");
+    const waits=await waitForLock(b);
+    if(firstClose) {
+      expect((await close(a)).closed.seconds).toBe(0);
+      const edit=backfill(b,inMarch,null);
+      await waits();
+      await a.query('ROLLBACK');
+      expect(await edit).toBeTruthy();
+      expect((await read(b)).closed).toBeNull();
+      expect((await close(b)).closed.seconds).toBe(3600);
+    } else {
+      await backfill(a,inMarch,null);
+      const closing=close(b);
+      await waits();
+      await a.query('ROLLBACK');
+      expect((await closing).closed.seconds).toBe(0);
+    }
+  } finally {
+    await a.query('ROLLBACK');await b.query('ROLLBACK');a.release();b.release();
+  }
+});
+
+it('Vorprüfung rechnet eine abgeschnittene Pause im Abschluss, in der Liste und im Lohnexport gleich',()=>transaction(async c=>{
+  const id=randomUUID(),start=randomUUID(),finish=randomUUID();
+  const from='2026-07-21T09:00:00Z',to='2026-07-21T09:30:00Z';
+  for(const [event,instant] of [[start,from],[finish,to]]){
+    await c.query(`INSERT INTO taptime_server.work_events(id,organization_id,triggered_by_user_id,occurred_at,subject_type,trigger_type,
+      content_hash,content_hash_algorithm,content_hash_version) VALUES($1,$2,$3,$4,'break','manual',repeat('a',64),'sha256',3)`,
+      [event,org,employee.user,instant]);
+  }
+  await c.query(`INSERT INTO taptime_server.break_intervals(id,organization_id,user_id,time_entry_id,status,start_work_event_id,started_at,started_via)
+    VALUES($1,$2,$3,$4,'started',$5,$6,'manual')`,[id,org,employee.user,ids.activeEntryA,start,from]);
+  await c.query(`UPDATE taptime_server.break_intervals SET status='stopped',stopped_at=$1,stop_work_event_id=$2,
+    stopped_via='manual',row_version=row_version+1 WHERE id=$3`,[to,finish,id]);
+  for(const [event,kind] of [[start,'break_started'],[finish,'break_stopped']]){
+    await c.query(`INSERT INTO taptime_server.canonical_decisions(work_event_id,organization_id,actor_user_id,subject_type,decision_type,
+      time_entry_id,break_interval_id,engine_version,decision_payload) VALUES($1,$2,$3,'break',$4,$5,$6,'test','{}')`,
+      [event,org,employee.user,kind,ids.activeEntryA,id]);
+  }
+  await stop(c);
+  await resolve(c,admin,ids.legacyReviewEventA);
+  const july='2026-07-01';
+  // 8 h am Vortag + 08–11 Uhr minus 30 min Pause.
+  expect((await close(c,july)).closed.seconds).toBe(10.5*3600);
+  await correct(c,ids.activeEntryA,'2026-07-21T09:15:00Z',reason,1,admin,2,0);
+  // 09:15–10:15 minus die restlichen 15 min Pause.
+  expect((await read(c,july)).changes).toMatchObject([{deltaSeconds:(0.75-2.5)*3600}]);
+  await actor(c,admin,'taptime_time_exporter');
+  const result=await c.query("SELECT * FROM taptime_server.read_effective_time_entry_export_v5($1,'2026-06-30T22:00Z','2026-07-31T22:00Z')",[org]);
+  expect(Number(result.rows[0].work_duration_seconds)).toBe(8.75*3600);
+}));
+
 it('measures a pilot month with D-152 peak volume and checks the sums against the generated intervals',()=>transaction(async c=>{
   const count=Number((await c.query('SELECT taptime_server.maximum_time_entry_export_rows_v1()/2 AS n')).rows[0].n);
   const people=Array.from({length:200},()=>randomUUID());
@@ -405,6 +535,20 @@ it('measures a pilot month with D-152 peak volume and checks the sums against th
   people.forEach((id,i)=>expect(totals[id]).toBe(Math.ceil((count-i)/people.length)*1800));
   console.info('T152 pilot',count,'entries',people.length,'people',elapsed.toFixed(1),'ms');
 }),60000);
+
+it('keeps the first close precise and excludes earlier overlaps from later months',()=>transaction(async c=>{
+  await backfill(c,'2026-02-10T09:00:00Z',null);
+  const id=await backfill(c,'2026-02-10T11:00:00Z',null);
+  await correct(c,id,'2026-02-10T09:30:00Z',null);
+  const preview=await read(c);
+  expect(preview.overlaps).toEqual(['Employee A']);
+  await actor(c);
+  const submit=async(version:string)=>(await c.query('SELECT taptime_server.close_month_v1($1,$2) AS page',[march,version])).rows[0].page;
+  expect(await submit('')).toMatchObject({closed:null,eligible:true,overlaps:['Employee A']});
+  expect(await submit(preview.overlapVersion)).toMatchObject({closed:{seconds:0},overlaps:[]});
+  expect((await read(c,'2026-02-01')).closed.seconds).toBe(7200);
+  expect((await read(c,april)).overlaps).toEqual([]);
+}));
 
 async function waitForLock(c:PoolClient){
   const pid=(await c.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
@@ -470,4 +614,61 @@ it('uses the deployed edit statuses and paginates without repeating rows',async(
   if(tail.status!=='ready')throw new Error('Missing second page');
   expect(tail.value.nextCursor).toBeNull();
   expect(new Set([...head.value.changes,...tail.value.changes].map(row=>row.id)).size).toBe(51);
+});
+
+// VORPRUEFUNG T-152 F3
+it('F3 zeigt eine während des Sperrwartens neu entstandene Überschneidung vor dem Abschluss',async()=>{
+  // Wie im Portal zuerst die letzte Vorschau, dann die getrennte Abschlussanfrage.
+  // Juni ist unabhängig von den früheren Abschlüssen. Die Buchungen bleiben für diesen letzten Test stehen.
+  const a=await pool.connect(),b=await pool.connect();
+  const june='2026-06-01';
+  try {
+    await a.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+    await b.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+    await b.query("SET LOCAL lock_timeout='6s'");
+    const waits=await waitForLock(b);
+    await backfill(a,'2026-06-10T09:00:00Z',null);
+    const id=await backfill(a,'2026-06-10T11:00:00Z',null);
+    await correct(a,id,'2026-06-10T09:30:00Z',null);
+    const seen=await read(b,june);
+    expect(seen).toMatchObject({closed:null,eligible:true,overlaps:[]});
+    const closing=close(b,june);
+    await waits();
+    await a.query('COMMIT');
+    const result=await closing;
+    expect(result.overlaps).toEqual(['Employee A']);
+    // Eine bereits gezeigte Überschneidung darf den Abschluss nicht verhindern.
+    // Eine erstmals in der Abschlussantwort genannte Person kam für den Hinweis zu spät.
+    expect({seen:seen.overlaps,closed:result.closed,newNames:result.overlaps})
+      .toMatchObject({closed:null});
+  } finally {
+    await a.query('ROLLBACK');await b.query('ROLLBACK');a.release();b.release();
+  }
+});
+
+it('checks the displayed people even when the edit committed before the close request',async()=>{
+  const review=new TimeReviewCoordinator(pool,pool,verifier);
+  const request={expectedMembershipId:foreign.member,month:'2026-03',cursor:null};
+  const command={accessToken:tokens.adminB,request};
+  expect(await review.monthClose(command,false)).toMatchObject({status:'ready',value:{overlaps:[],eligible:true}});
+  const c=await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const person={...foreign,user:randomUUID(),member:randomUUID(),role:'employee'};
+    await c.query('INSERT INTO taptime_server.users(id) VALUES($1)',[person.user]);
+    await c.query("INSERT INTO taptime_server.memberships(id,organization_id,user_id,role,display_name) VALUES($1,$2,$3,'employee','Kim')",
+      [person.member,person.org,person.user]);
+    await backfill(c,inMarch,reason,foreign,2,end(inMarch),person);
+    const later='2026-03-28T10:00:00Z';
+    const id=await backfill(c,later,reason,foreign,2,end(later),person);
+    await correct(c,id,'2026-03-28T07:30:00Z',reason,1,foreign);
+    await c.query('COMMIT');
+  } finally {await c.query('ROLLBACK');c.release();}
+  const updated=await review.monthClose(command,true);
+  expect(updated).toMatchObject({status:'ready',value:{closed:null,eligible:true,overlaps:['Kim']}});
+  if(updated.status!=='ready' || !updated.value.overlapVersion) throw new Error('Missing version');
+  const confirmed={...command,request:{...request,overlapVersion:updated.value.overlapVersion}};
+  const result=await review.monthClose(confirmed,true);
+  expect(result).toMatchObject({status:'ready',value:{closed:{people:1,seconds:7200}}});
+  expect(await review.monthClose(command,true)).toEqual(result);
 });

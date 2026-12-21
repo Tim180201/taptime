@@ -3,7 +3,7 @@ import {shiftMonth} from '@taptime/core';
 import type {MonthClosePage, MonthCorrection, TimeChangeSnapshot} from '@taptime/time-review-contract';
 import type {AdminWebCapability} from '../contracts';
 import {canonicalRoutePath, defaultRoute, monthLabel, type AdminRoute} from '../navigation';
-import {formatZonedDateTime} from '../timeZone';
+import {formatExactZonedDateTime,formatZonedDateTime} from '../timeZone';
 import {navigateFromLink} from '../viewHelpers';
 import {DataTable} from '../ui';
 
@@ -13,11 +13,11 @@ const hours = (seconds:number) => (seconds/3600).toLocaleString('de-DE',{
 function describe(value:TimeChangeSnapshot|null) {
   if (!value) return '–';
   const mode=value.workMode==='online'?' · Online':value.workMode==='onsite'?' · Vor Ort':'';
-  return [value.target+mode, formatZonedDateTime(value.startedAt)+' – '+formatZonedDateTime(value.stoppedAt)].join(' · ');
+  return [value.target+mode, formatExactZonedDateTime(value.startedAt)+' – '+formatExactZonedDateTime(value.stoppedAt)].join(' · ');
 }
 const headers=['Person','Vorher','Nachher','Änderung in Stunden','Geändert von','Zeitpunkt','Grund'];
 function cells(c:MonthCorrection) {
-  return [c.person,describe(c.before),describe(c.after),hours(c.deltaSeconds),c.actor,formatZonedDateTime(c.at),c.reason];
+  return [c.person,describe(c.before),describe(c.after),hours(c.deltaSeconds),c.actor,formatExactZonedDateTime(c.at),c.reason];
 }
 export function correctionCsv(changes:readonly MonthCorrection[]) {
   // Neutralize spreadsheet formulas, including after invisible leading whitespace.
@@ -92,15 +92,20 @@ export function MonthClose({month,administration,refreshKey,navigate,exportActio
       if (current.current!==generation) return;
       if (!fresh) throw new Error();
       setPage(fresh);
-      if (JSON.stringify(fresh.overlaps)!==JSON.stringify(page.overlaps)) {
+      if (fresh.overlapVersion!==page.overlapVersion || JSON.stringify(fresh.overlaps)!==JSON.stringify(page.overlaps)) {
         setError('Die Überschneidungen haben sich geändert. Bitte prüfen Sie den Hinweis.'); return;
       }
       if (action==='export') { await send!(); return; }
       if (!fresh.eligible) return;
-      const result=await administration.monthClose!(month,'close');
+      const result=fresh.overlapVersion
+        ? await administration.monthClose!(month,'close',null,fresh.overlapVersion)
+        : await administration.monthClose!(month,'close');
       if (current.current!==generation) return;
       if (!result) throw new Error();
       setPage(result);
+      if (result.eligible && !result.closed) {
+        setError('Der Monat ist noch offen. Die Überschneidungen haben sich geändert. Bitte prüfen Sie die Angaben, bevor Sie erneut auf „Monat abschließen“ klicken.');
+      }
     } catch {
       if (current.current===generation) setError(action==='close'
         ? 'Der Abschluss konnte nicht bestätigt werden. Bitte laden Sie den Stand erneut.'
@@ -134,7 +139,7 @@ export function MonthClose({month,administration,refreshKey,navigate,exportActio
         })}</ul>
       </div>}
       {!!page?.overlaps.length && <p role="status" className="access-notice">
-        Überschneidende Zeiten bei {page.overlaps.join(', ')}. Bitte vor der Abrechnung prüfen. Beide Zeiten zählen mit.
+        Überschneidende Zeiten bei {page.overlaps.join(', ')}. {!page.closedThrough && 'Der Hinweis umfasst auch frühere Monate. '}Bitte vor der Abrechnung prüfen. Beide Zeiten zählen mit.
       </p>}
       {page?.eligible && <div><p>Für den ganzen Betrieb. Danach können nur Administratoren Zeiten mit Grund korrigieren. Der Monat bleibt geschlossen.</p>
         <button className="primary-action" type="button" disabled={busy} onClick={()=>void run('close')}>Monat abschließen</button></div>}

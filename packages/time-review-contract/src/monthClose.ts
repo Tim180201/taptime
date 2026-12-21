@@ -5,6 +5,7 @@ import {isSelfTimeChangesRequest, isTimeChangeCursor, isTimeChangeSnapshot, SELF
 export const MONTH_CLOSE_RESPONSE_BYTES = 256 * 1024;
 export interface MonthCloseRequest extends SelfTimeChangesRequest {
   readonly noticeOffset?: number;
+  readonly overlapVersion?: string;
 }
 export interface MonthBlocker {
   readonly membershipId: string;
@@ -28,6 +29,7 @@ export interface MonthClosePage {
   readonly closed: { readonly actor: string; readonly at: string; readonly people: number; readonly seconds: number } | null;
   readonly blockers: readonly MonthBlocker[];
   readonly overlaps: readonly string[];
+  readonly overlapVersion?: string;
   readonly changes: readonly MonthCorrection[];
   readonly nextCursor: SelfTimeChangePosition | null;
   readonly nextNoticeOffset?: number;
@@ -43,7 +45,14 @@ function period(value: unknown): value is string {
 function natural(value: unknown): value is number {
   return typeof value==='number' && Number.isSafeInteger(value) && value>=0;
 }
+function isOverlapVersion(value:unknown): value is string {
+  return typeof value==='string' && /^[a-f0-9]{64}$/.test(value);
+}
 export function isMonthCloseRequest(v:unknown, close:boolean): v is MonthCloseRequest {
+  if (typeof v==='object' && v!==null && 'overlapVersion' in v) {
+    const {overlapVersion,...request}=v;
+    return close && isOverlapVersion(overlapVersion) && isSelfTimeChangesRequest(request) && request.cursor===null;
+  }
   if (typeof v==='object' && v!==null && 'noticeOffset' in v) {
     const {noticeOffset,...request}=v;
     return !close && natural(noticeOffset) && noticeOffset>0 && isSelfTimeChangesRequest(request);
@@ -52,6 +61,10 @@ export function isMonthCloseRequest(v:unknown, close:boolean): v is MonthCloseRe
 }
 export function isMonthClosePage(v:unknown): v is MonthClosePage {
   const keys=['month','closedThrough','eligible','closed','blockers','overlaps','changes','nextCursor'];
+  if (typeof v==='object' && v!==null && 'overlapVersion' in v) {
+    if (!isOverlapVersion(v.overlapVersion)) return false;
+    keys.push('overlapVersion');
+  }
   if (typeof v==='object' && v!==null && 'nextNoticeOffset' in v) {
     if (!natural(v.nextNoticeOffset) || !v.nextNoticeOffset) return false;
     keys.push('nextNoticeOffset');

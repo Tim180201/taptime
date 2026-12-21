@@ -394,15 +394,16 @@ export class AdminWebApiClient implements AdminWebApiPort {
       },false,false,MONTH_CLOSE_RESPONSE_BYTES);
     const first=await fetchPage(request,close);
     if (first.status!=='succeeded' || !first.value.nextNoticeOffset) return first;
+    const {expectedMembershipId,month,cursor}=request;
     const {nextNoticeOffset,...page}=first.value;
     const blockers=[...page.blockers],overlaps=[...page.overlaps];
     let offset:number|undefined=nextNoticeOffset;
     while (offset!==undefined) {
       if (offset!==blockers.length+overlaps.length) return {status:'invalid_response'};
       // Even if this began with a close, follow-up pages are always reads.
-      const next=await fetchPage({...request,noticeOffset:offset},false);
+      const next=await fetchPage({expectedMembershipId,month,cursor,noticeOffset:offset},false);
       if (next.status!=='succeeded') return next;
-      if (next.value.closedThrough!==page.closedThrough || next.value.eligible!==page.eligible
+      if (next.value.overlapVersion!==page.overlapVersion || next.value.closedThrough!==page.closedThrough || next.value.eligible!==page.eligible
         || !next.value.blockers.length && !next.value.overlaps.length) return {status:'invalid_response'};
       blockers.push(...next.value.blockers);
       overlaps.push(...next.value.overlaps);

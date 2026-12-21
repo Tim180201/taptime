@@ -210,7 +210,7 @@ export class TimeReviewCoordinator implements TimeReviewPort {
         if (actor.membership_role!=='administrator') return {status:'authority_rejected' as const};
         const period=request.month+'-01';
         const {rows}=close
-          ? await client.query('SELECT taptime_server.close_month_v1($1) AS page',[period])
+          ? await client.query('SELECT taptime_server.close_month_v1($1,$2) AS page',[period,request.overlapVersion??''])
           : await client.query('SELECT taptime_server.read_month_close_v1($1,$2,$3) AS page',
             [period,request.cursor?.at??null,request.cursor?.id??null]);
         const page=monthPage(rows[0].page,request.noticeOffset);

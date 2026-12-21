@@ -11,7 +11,10 @@
 - Im Lohnexport können Administratoren vergangene Monate für den ganzen Betrieb abschließen. Stunden je Person und Nutzungszahl bleiben zum Abschlussstand erhalten.
 - Vor dem Abschluss führt das Portal zu laufenden Zeiten, offenen Prüffällen und Wiederaufnahmen.
 - Vor Abschluss und Lohnexport zeigt das Portal, wessen Zeiten sich überschneiden.
+- Beim ersten Monatsabschluss weist das Portal auch auf Überschneidungen in früheren Monaten hin.
+- Ändert sich beim Abschließen die Liste der Personen mit überschneidenden Zeiten, bleibt der Monat offen. Sie können den neuen Hinweis prüfen und erneut abschließen.
 - Abgeschlossene Monate können nur Administratoren mit Begründung korrigieren. Die Korrekturliste zeigt jede Änderung und lässt sich als CSV herunterladen.
+- In der Korrekturliste und der CSV sehen Sie Uhrzeiten mit Sekunden und Zeitversatz. So lassen sich die beiden Stunden bei der Zeitumstellung unterscheiden.
 - Erfassungen, die erst nach dem Abschluss ankommen, bleiben zur Prüfung durch einen Administrator erhalten.
 - Bei der alten Online-Erfassung kommen Zeitangaben, die mehr als fünf Minuten zurückliegen, zur Prüfung.
 

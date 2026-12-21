@@ -2226,3 +2226,34 @@ describe('SUN administration through authenticated HTTP', () => {
     expect((await postProduct(path+'start',await token(ids.subjectB),b)).status).toBe(200);
   });
 });
+
+it.each(['/v1/lifecycle-events','/v2/lifecycle-events'])('Vorprüfung alte Accept-Fassung auf %s, Monatsende und Wiederholung',async path=>{
+  const c=await installerPool.connect();
+  try {
+    await c.query('BEGIN');
+    await c.query(`SELECT set_config('app.organization_id',organization_id::text,true),set_config('app.user_id',user_id::text,true),
+      set_config('app.membership_id',id::text,true),set_config('app.membership_role',role,true)
+      FROM taptime_server.memberships WHERE id=$1`,[ids.membershipA2]);
+    await c.query('SET LOCAL ROLE taptime_time_review_writer');
+    expect((await c.query("SELECT taptime_server.close_month_v1('2026-09-01') AS result")).rows[0].result.closed).toBeTruthy();
+    await c.query('COMMIT');
+  } finally {await c.query('ROLLBACK');c.release();}
+  const session=await token(ids.subjectA);
+  for(const [number,at,reason] of [[711,'2026-09-30T21:59:59.999Z','month_closed'],
+    [712,'2026-09-30T22:00:00.000Z','automatic_window_elapsed']] as const){
+    const command=lifecycleBody({event:number,receipt:number,occurredAt:at});
+    const body=JSON.stringify(command);
+    for(const idempotentRetry of [false,true]) {
+      const result=await rawRequest(apiOrigin,{method:'POST',path,body,headers:{
+        authorization:'Bearer '+session,accept:'application/vnd.taptime.time-details.v2+json',
+        'content-type':'application/json','content-length':String(Buffer.byteLength(body))}});
+      expect(result.status).toBe(202);
+      expect(JSON.parse(result.text)).toEqual({status:'deferred',evidenceStored:true,idempotentRetry,
+        workEventId:command.workEvent.id,receiptId:command.receipt.id});
+    }
+    const proof=await installerPool.query(`SELECT a.payload->>'reason' AS reason,d.work_event_id FROM taptime_server.audit_events a
+      LEFT JOIN taptime_server.canonical_decisions d USING(organization_id,work_event_id)
+      WHERE a.event_type='LifecycleDeferred' AND a.work_event_id=$1`,[command.workEvent.id]);
+    expect(proof.rows).toEqual([{reason,work_event_id:null}]);
+  }
+});

@@ -1924,11 +1924,11 @@ export class AdminWebCoordinator implements AdminWebCapability {
     }
   }
 
-  async monthClose(month:string, action:'query'|'close', cursor:import('@taptime/time-review-contract').SelfTimeChangePosition|null=null) {
+  async monthClose(month:string, action:'query'|'close', cursor:import('@taptime/time-review-contract').SelfTimeChangePosition|null=null, overlapVersion?:string) {
     const session=this.session,generation=this.generation,epoch=this.refreshEpoch;
     if (!session || session.role!=='administrator' || !this.api.monthClose || this.state.status!=='ready') return null;
     const result=await this.auth.withAccessToken(token=>this.api.monthClose!(token,
-      {expectedMembershipId:session.membershipId,month,cursor},action==='close')).catch(()=>null);
+      {expectedMembershipId:session.membershipId,month,cursor,...(overlapVersion ? {overlapVersion} : {})},action==='close')).catch(()=>null);
     if (session!==this.session || generation!==this.generation || epoch!==this.refreshEpoch) return null;
     if (result?.status==='rejected') await this.rejectOutsideAuthentication(generation,'Bitte melden Sie sich erneut an.');
     return result?.status==='succeeded' ? result.value : null;

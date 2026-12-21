@@ -329,13 +329,16 @@ DECLARE
   until_at timestamptz:=(period+interval '1 month') AT TIME ZONE 'Europe/Berlin';
   blockers jsonb;
   overlap_names jsonb;
+  overlap_version text;
   closed jsonb;
   changes jsonb:='[]';
 BEGIN
   IF period IS NULL OR NOT isfinite(period) OR extract(day FROM period)<>1
      OR (after_at IS NULL)<>(after_id IS NULL) THEN RAISE EXCEPTION 'Invalid month' USING ERRCODE='22023'; END IF;
   SELECT max(month_start) INTO latest FROM taptime_server.month_closures WHERE organization_id=org;
-  blockers:=taptime_server.month_blockers_v1(org,CASE WHEN latest IS NULL THEN '-infinity' ELSE from_at END,until_at);
+  -- All notices must cover exactly the months included in the first close.
+  IF latest IS NULL THEN from_at:='-infinity'; END IF;
+  blockers:=taptime_server.month_blockers_v1(org,from_at,until_at);
   -- Include adjacent months: the previous maximum also catches nested intervals.
   WITH ordered AS (
     SELECT user_id,effective_started_at AS start_at,coalesce(effective_stopped_at,transaction_timestamp()) AS end_at,
@@ -347,8 +350,10 @@ BEGIN
       AND (effective_stopped_at IS NULL OR effective_stopped_at>effective_started_at)
     WINDOW by_person AS (PARTITION BY user_id ORDER BY effective_started_at,time_record_id)
   )
-  SELECT coalesce(jsonb_agg(coalesce(nullif(m.display_name,''),'Name fehlt') ORDER BY m.display_name,m.id),'[]')
-    INTO overlap_names FROM taptime_server.memberships m WHERE m.organization_id=org AND m.user_id IN (
+  -- A fixed-size version covers the whole list across pages, including namesakes.
+  SELECT coalesce(jsonb_agg(coalesce(nullif(m.display_name,''),'Name fehlt') ORDER BY m.display_name,m.id),'[]'),
+    encode(sha256(convert_to(jsonb_agg(jsonb_build_array(m.id,m.display_name) ORDER BY m.id)::text,'UTF8')),'hex')
+    INTO overlap_names,overlap_version FROM taptime_server.memberships m WHERE m.organization_id=org AND m.user_id IN (
       SELECT user_id FROM ordered WHERE start_at>=from_at AND start_at<until_at
         AND (previous_end>start_at OR next_start<end_at));
 
@@ -374,7 +379,8 @@ BEGIN
   RETURN jsonb_build_object('month',to_char(period,'YYYY-MM'),'closedThrough',to_char(latest,'YYYY-MM'),
     'closed',closed,'blockers',blockers,'overlaps',overlap_names,'changes',changes,
     'eligible',period<date_trunc('month',clock_timestamp() AT TIME ZONE 'Europe/Berlin')
-        AND (latest IS NULL OR period=latest+interval '1 month') AND blockers='[]'::jsonb);
+        AND (latest IS NULL OR period=latest+interval '1 month') AND blockers='[]'::jsonb)
+    || CASE WHEN overlap_version IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('overlapVersion',overlap_version) END;
 END $$;
 ALTER FUNCTION taptime_server.inspect_month_v1(uuid,date,timestamptz,uuid) OWNER TO taptime_time_review_read_function_owner;
 REVOKE ALL ON FUNCTION taptime_server.inspect_month_v1(uuid,date,timestamptz,uuid) FROM PUBLIC;
@@ -396,7 +402,7 @@ REVOKE ALL ON FUNCTION taptime_server.read_month_close_v1(date,timestamptz,uuid)
 GRANT EXECUTE ON FUNCTION taptime_server.read_month_close_v1(date,timestamptz,uuid) TO taptime_time_review_reader;
 
 -- Period is the idempotency key. A repeat observes the same immutable receipt.
-CREATE FUNCTION taptime_server.close_month_v1(period date)
+CREATE FUNCTION taptime_server.close_month_v1(period date, seen_version text DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
   org uuid:=nullif(current_setting('app.organization_id',true),'')::uuid;
@@ -406,11 +412,19 @@ DECLARE
 BEGIN
   IF current_setting('role',true) IS DISTINCT FROM 'taptime_time_review_writer' OR org IS NULL
     THEN RAISE EXCEPTION 'Time target capability rejected' USING ERRCODE='42501'; END IF;
+  -- Direct one-argument SQL calls compare with the start of this command.
+  -- The portal supplies the displayed version (empty string for no overlaps).
+  IF seen_version IS NULL THEN
+    IF taptime_server.is_month_admin_v1(org,member) IS NOT TRUE
+      THEN RAISE EXCEPTION 'Time target capability rejected' USING ERRCODE='42501'; END IF;
+    seen_version:=coalesce(taptime_server.inspect_month_v1(org,period,NULL,NULL)->>'overlapVersion','');
+  END IF;
   PERFORM taptime_server.lock_month_v1(org,true);
   IF taptime_server.is_month_admin_v1(org,member) IS NOT TRUE
     THEN RAISE EXCEPTION 'Time target capability rejected' USING ERRCODE='42501'; END IF;
   preview:=taptime_server.inspect_month_v1(org,period,NULL,NULL);
   IF (preview->>'eligible')::boolean IS NOT TRUE THEN RETURN preview; END IF;
+  IF seen_version<>coalesce(preview->>'overlapVersion','') THEN RETURN preview; END IF;
   closed_time:=clock_timestamp();
   WITH person AS (
     SELECT date_trunc('month',r.effective_started_at AT TIME ZONE 'Europe/Berlin')::date AS month_start,
@@ -430,9 +444,9 @@ BEGIN
     UNION ALL SELECT org,period,closed_time,member,'{}'::jsonb,0 WHERE NOT EXISTS (SELECT FROM totals WHERE month_start=period);
   RETURN taptime_server.inspect_month_v1(org,period,NULL,NULL);
 END $$;
-ALTER FUNCTION taptime_server.close_month_v1(date) OWNER TO taptime_time_review_write_function_owner;
-REVOKE ALL ON FUNCTION taptime_server.close_month_v1(date) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION taptime_server.close_month_v1(date) TO taptime_time_review_writer;
+ALTER FUNCTION taptime_server.close_month_v1(date,text) OWNER TO taptime_time_review_write_function_owner;
+REVOKE ALL ON FUNCTION taptime_server.close_month_v1(date,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION taptime_server.close_month_v1(date,text) TO taptime_time_review_writer;
 
 
 -- D-177: restrict both index bounds before grouping effective records by Berlin month.

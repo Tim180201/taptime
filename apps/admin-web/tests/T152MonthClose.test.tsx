@@ -105,3 +105,106 @@ it('rejects a response for a different month and calls only the requested endpoi
   expect(await client.monthClose('a',{...request,month:'2026-04'},false)).toMatchObject({status:'invalid_response'});
   expect(fetcher.mock.calls.map(([url])=>String(url))).toEqual(['/v1/administration/month-close','/v1/administration/month-close/query']);
 });
+
+// VORPRUEFUNG T-152 F2
+it.each([
+  ['Zeitumstellung','2026-10-25T00:15:00.000Z','2026-10-25T00:45:00.000Z','2026-10-25T01:15:00.000Z','2026-10-25T01:45:00.000Z'],
+  ['Sekunden','2026-03-10T10:15:00.000Z','2026-03-10T10:45:00.000Z','2026-03-10T10:15:30.000Z','2026-03-10T10:45:30.000Z'],
+])('F2 unterscheidet Vorher und Nachher in der CSV bei %s',(_,start,end,newStart,newEnd)=>{
+  const change={...row,person:'Test',reason:'Zeit verschoben',deltaSeconds:0,
+    before:{...row.before,startedAt:start,stoppedAt:end},after:{...row.before,startedAt:newStart,stoppedAt:newEnd}};
+  const [,before,after]=correctionCsv([change]).split('\r\n')[1]!.split(';');
+  expect(before).toContain('Kurs');
+  expect(after).toContain('Kurs');
+  expect(after).not.toEqual(before);
+});
+
+it('Vorprüfung unterbricht den Abschluss bei einer seit dem Laden neuen Überschneidung',async()=>{
+  const {monthClose}=setup({...open,overlaps:[]});
+  const button=await screen.findByText('Monat abschließen');
+  monthClose.mockResolvedValueOnce(open);
+  fireEvent.click(button);
+  await screen.findByText(/Überschneidende Zeiten bei Kim/);
+  expect(monthClose.mock.calls.map(args=>args[1])).toEqual(['query','query']);
+  monthClose.mockResolvedValueOnce(open).mockResolvedValueOnce(closed);
+  fireEvent.click(button);
+  await screen.findByText(/Abgeschlossen am/);
+  expect(monthClose).toHaveBeenLastCalledWith(month,'close');
+});
+
+it('Vorprüfung prüft neue laufende Zeiten vor dem Abschluss erneut',async()=>{
+  const {monthClose}=setup(open);
+  const button=await screen.findByText('Monat abschließen');
+  monthClose.mockResolvedValueOnce({...open,eligible:false,blockers:[
+    {kind:'running',person:'Pia',count:1,membershipId:id,month}]});
+  fireEvent.click(button);
+  await screen.findByText(/1 offener Fall/);
+  expect(monthClose.mock.calls.map(args=>args[1])).toEqual(['query','query']);
+  expect(screen.queryByText('Monat abschließen')).toBeNull();
+});
+
+it('Vorprüfung lädt für die CSV auch die dritte Korrekturseite einmal und in Reihenfolge',async()=>{
+  const {monthClose}=setup({...closed,changes:[row]});
+  const csv=await screen.findByText('Korrekturen als CSV');
+  const createObjectURL=vi.fn((_blob:Blob)=>'blob:test');
+  vi.stubGlobal('URL',{createObjectURL,revokeObjectURL:vi.fn()});
+  const click=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
+  for(const n of [3,2,1]){
+    const change={...row,id:id.slice(0,-1)+n,reason:'Seite '+n};
+    monthClose.mockResolvedValueOnce({...closed,changes:[change],nextCursor:n>1?{id:change.id,at:change.at}:null});
+  }
+  fireEvent.click(csv);
+  await waitFor(()=>expect(click).toHaveBeenCalledOnce());
+  const reader=new FileReader();
+  const text=await new Promise(resolve=>{
+    reader.onload=()=>resolve(reader.result);
+    reader.readAsText(createObjectURL.mock.calls[0]![0]);
+  });
+  expect(String(text).match(/Seite \d/g)).toEqual(['Seite 3','Seite 2','Seite 1']);
+});
+
+it('shows both occurrences of a repeated local time and seconds in the correction table',async()=>{
+  setup({...closed,changes:[{...row,deltaSeconds:0,
+    before:{...row.before,startedAt:'2026-10-25T00:15:30.000Z',stoppedAt:'2026-10-25T00:45:30.000Z'},
+    after:{...row.before,startedAt:'2026-10-25T01:15:30.000Z',stoppedAt:'2026-10-25T01:45:30.000Z'}}]});
+  const times=await screen.findAllByText(/Kurs .*02:15:30.*02:45:30/);
+  expect(times).toHaveLength(2);
+  expect(times[0]!.textContent).not.toEqual(times[1]!.textContent);
+});
+
+it('shows changed notices returned under lock and only retries on another click',async()=>{
+  const {monthClose}=setup({...open,overlaps:[]});
+  const button=await screen.findByText('Monat abschließen');
+  const updated={...open,overlapVersion:'a'.repeat(64)};
+  monthClose.mockResolvedValueOnce({...open,overlaps:[]}).mockResolvedValueOnce(updated);
+  fireEvent.click(button);
+  await screen.findByText(/Überschneidende Zeiten bei Kim/);
+  expect(screen.getByRole('alert')).toHaveTextContent('Der Monat ist noch offen');
+  expect(screen.queryByText(/Abgeschlossen am/)).toBeNull();
+  expect(monthClose).toHaveBeenCalledTimes(3);
+  monthClose.mockResolvedValueOnce(updated).mockResolvedValueOnce(closed);
+  fireEvent.click(button);
+  await screen.findByText(/Abgeschlossen am/);
+  expect(monthClose).toHaveBeenLastCalledWith(month,'close',null,updated.overlapVersion);
+});
+
+it('rechecks the version even when the new person has the same name',async()=>{
+  const {monthClose}=setup({...open,overlapVersion:'a'.repeat(64)});
+  const button=await screen.findByText('Monat abschließen');
+  monthClose.mockResolvedValueOnce({...open,overlapVersion:'b'.repeat(64)});
+  fireEvent.click(button);
+  await screen.findByText(/Überschneidungen haben sich geändert/);
+  expect(monthClose.mock.calls.map(args=>args[1])).toEqual(['query','query']);
+});
+
+it('does not combine different overlap versions across pages or repeat a version on reads',async()=>{
+  const input={expectedMembershipId:id,month,cursor:null};
+  const fetcher=vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({status:'ready',...open,overlapVersion:'b'.repeat(64),nextNoticeOffset:1}))
+    .mockResolvedValueOnce(Response.json({status:'ready',...open,overlapVersion:'c'.repeat(64)}));
+  const client=new AdminWebApiClient(fetcher);
+  const request={...input,overlapVersion:'a'.repeat(64)};
+  expect(await client.monthClose('a',request,true)).toMatchObject({status:'invalid_response'});
+  expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual(request);
+  expect(JSON.parse(String(fetcher.mock.calls[1]![1]?.body))).toEqual({...input,noticeOffset:1});
+});

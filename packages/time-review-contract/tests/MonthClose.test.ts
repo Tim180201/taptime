@@ -26,3 +26,18 @@ it.each([{closedThrough:null},{eligible:true},{closed:null},{closed:{...page.clo
   {changes:[{...change,before:{...change.before,extra:'x'}}]}, {changes:[{...change,at:'invalid'}]},
   {overlaps:[{}]}, {blockers:[{count:0}]}, {nextCursor:{...cursor,id:'invalid'}},{unexpected:true}])(
   'rejects malformed or contradictory data %#',delta=>expect(isMonthClosePage({...page,...delta})).toBe(false));
+
+it('accepts a complete overlap version only on a close without pagination',()=>{
+  const overlapVersion='b'.repeat(64);
+  const request={expectedMembershipId:id,month:page.month,cursor:null,overlapVersion};
+  expect(isMonthCloseRequest(request,true)).toBe(true);
+  expect(isMonthClosePage({...page,overlapVersion})).toBe(true);
+  expect(isMonthCloseRequest(request,false)).toBe(false);
+  expect(isMonthCloseRequest({...request,cursor},true)).toBe(false);
+  expect(isMonthCloseRequest({...request,noticeOffset:1},true)).toBe(false);
+  expect(isMonthCloseRequest({...request,month:'2026-13'},true)).toBe(false);
+  for (const invalid of [null,[],[overlapVersion],'',overlapVersion+'1','z'.repeat(64)]) {
+    expect(isMonthCloseRequest({...request,overlapVersion:invalid},true)).toBe(false);
+    expect(isMonthClosePage({...page,overlapVersion:invalid})).toBe(false);
+  }
+});
