@@ -613,6 +613,7 @@ export class OfflineLifecycleIngestionCoordinator implements OfflineLifecycleIng
         const activeBreak = await findActiveBreak(client, actor, activeTimeEntry);
         const previousWorkEvent = await findPreviousCanonicalWorkEvent(client, workEvent);
         const decision = this.businessEngine.evaluate(workEvent, {
+          assignmentReviewRequired: lease.target_masked,
           targetNotAssigned: (await query<{ missing: boolean }>(client,
             'SELECT taptime_server.target_not_assigned_v1($1,$2,$3,false) AS missing',
             [actor.organization_id, lease.target_type, lease.target_customer_id])).rows[0]!.missing,

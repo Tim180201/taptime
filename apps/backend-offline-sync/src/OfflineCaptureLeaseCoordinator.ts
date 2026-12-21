@@ -29,6 +29,7 @@ import type {
   AuthenticatedOfflineCaptureLeaseIssueCommand,
   AuthenticatedOfflineCaptureLeasePageCommand,
   OfflineCaptureLeaseIssuer,
+  LeaseResult,
 } from './types.js';
 
 export const OFFLINE_LEASE_ROLE = 'taptime_offline_lease_issuer';
@@ -154,7 +155,7 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
 
   async issue(
     request: AuthenticatedOfflineCaptureLeaseIssueCommand,
-  ): Promise<OfflineCaptureLeaseResult> {
+  ): Promise<LeaseResult<OfflineCaptureLeaseResult>> {
     const { command } = request;
     if (
       !isCanonicalOfflineUuid(command.commandId)
@@ -181,14 +182,13 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
       const actor = await resolveActiveActor(
         client,
         verification.identity.issuer,
-        verification.identity.subject,
+        verification.identity.subject, request.assignmentReview,
       );
-      if (actor === null) {
+      if (actor === null || actor === 'app_update_required') {
         await rollback(client);
         transactionOpen = false;
-        return { status: 'authority_rejected' };
+        return { status: actor ?? 'authority_rejected' };
       }
-      await setOfflineActorContext(client, actor);
       await query(
         client,
         `SELECT pg_catalog.pg_advisory_xact_lock(
@@ -219,7 +219,7 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
           transactionOpen = false;
           return { status: 'unavailable' };
         }
-        const page = await readLeasePage(client, actor.organization_id, prior.lease_id, null, 100);
+        const page = await readLeasePage(client, actor.organization_id, prior.lease_id, null, 100, request.assignmentReview);
         await query(client, 'COMMIT');
         transactionOpen = false;
         return page === null
@@ -291,10 +291,10 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
         `INSERT INTO taptime_server.offline_capture_leases (
            id, organization_id, installation_id, identity_binding_id, user_id,
            membership_id, membership_row_version, membership_role, issued_at, expires_at,
-           configuration_revision, item_count, serialized_bytes, manifest_digest
+           configuration_revision, item_count, serialized_bytes, manifest_digest, assignment_review_supported
          ) VALUES (
            $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7::bigint, $8,
-           $9::timestamptz, $10::timestamptz, $11, $12, $13, $14
+           $9::timestamptz, $10::timestamptz, $11, $12, $13, $14, $15
          )`,
         [
           leaseId,
@@ -311,6 +311,7 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
           items.length,
           serializedBytes,
           manifestDigest,
+          request.assignmentReview === true,
         ],
       );
       if (
@@ -339,7 +340,7 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
           lookupKeyDigest,
         ],
       );
-      const page = await readLeasePage(client, actor.organization_id, leaseId, null, 100);
+      const page = await readLeasePage(client, actor.organization_id, leaseId, null, 100, request.assignmentReview);
       await query(client, 'COMMIT');
       transactionOpen = false;
       return page === null
@@ -355,7 +356,7 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
 
   async readPage(
     request: AuthenticatedOfflineCaptureLeasePageCommand,
-  ): Promise<OfflineCaptureLeaseResult> {
+  ): Promise<LeaseResult<OfflineCaptureLeaseResult>> {
     const { command } = request;
     if (
       !isCanonicalOfflineUuid(command.leaseId)
@@ -383,20 +384,20 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
       const actor = await resolveActiveActor(
         client,
         verification.identity.issuer,
-        verification.identity.subject,
+        verification.identity.subject, request.assignmentReview,
       );
-      if (actor === null) {
+      if (actor === null || actor === 'app_update_required') {
         await rollback(client);
         transactionOpen = false;
-        return { status: 'authority_rejected' };
+        return { status: actor ?? 'authority_rejected' };
       }
-      await setOfflineActorContext(client, actor);
       const page = await readLeasePage(
         client,
         actor.organization_id,
         command.leaseId,
         afterItemId,
         command.limit,
+        request.assignmentReview,
       );
       await query(client, 'COMMIT');
       transactionOpen = false;
@@ -413,7 +414,7 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
 
   async issueV2(
     request: AuthenticatedOfflineCaptureLeaseIssueCommand,
-  ): Promise<OfflineCaptureLeaseResultV2> {
+  ): Promise<LeaseResult<OfflineCaptureLeaseResultV2>> {
     const { command } = request;
     if (
       !isCanonicalOfflineUuid(command.commandId)
@@ -440,14 +441,13 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
       const actor = await resolveActiveActor(
         client,
         verification.identity.issuer,
-        verification.identity.subject,
+        verification.identity.subject, request.assignmentReview,
       );
-      if (actor === null) {
+      if (actor === null || actor === 'app_update_required') {
         await rollback(client);
         transactionOpen = false;
-        return { status: 'authority_rejected' };
+        return { status: actor ?? 'authority_rejected' };
       }
-      await setOfflineActorContext(client, actor);
       await query(
         client,
         `SELECT pg_catalog.pg_advisory_xact_lock(
@@ -484,6 +484,7 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
           prior.lease_id,
           null,
           100,
+          request.assignmentReview,
         );
         await query(client, 'COMMIT');
         transactionOpen = false;
@@ -583,10 +584,10 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
            id, organization_id, installation_id, identity_binding_id, user_id,
            membership_id, membership_row_version, membership_role, issued_at, expires_at,
            configuration_revision, item_count, serialized_bytes, manifest_digest,
-           lease_schema_version, manifest_version
+           lease_schema_version, manifest_version, assignment_review_supported
          ) VALUES (
            $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7::bigint, $8,
-           $9::timestamptz, $10::timestamptz, $11, $12, $13, $14, 2, 2
+           $9::timestamptz, $10::timestamptz, $11, $12, $13, $14, 2, 2, $15
          )`,
         [
           leaseId,
@@ -603,6 +604,7 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
           items.length,
           serializedBytes,
           manifestDigest,
+          request.assignmentReview === true,
         ],
       );
       if (
@@ -632,7 +634,7 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
           lookupKeyDigest,
         ],
       );
-      const page = await readLeasePageV2(client, actor.organization_id, leaseId, null, 100);
+      const page = await readLeasePageV2(client, actor.organization_id, leaseId, null, 100, request.assignmentReview);
       await query(client, 'COMMIT');
       transactionOpen = false;
       return page === null
@@ -648,7 +650,7 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
 
   async readPageV2(
     request: AuthenticatedOfflineCaptureLeasePageCommand,
-  ): Promise<OfflineCaptureLeaseResultV2> {
+  ): Promise<LeaseResult<OfflineCaptureLeaseResultV2>> {
     const { command } = request;
     if (
       !isCanonicalOfflineUuid(command.leaseId)
@@ -676,20 +678,20 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
       const actor = await resolveActiveActor(
         client,
         verification.identity.issuer,
-        verification.identity.subject,
+        verification.identity.subject, request.assignmentReview,
       );
-      if (actor === null) {
+      if (actor === null || actor === 'app_update_required') {
         await rollback(client);
         transactionOpen = false;
-        return { status: 'authority_rejected' };
+        return { status: actor ?? 'authority_rejected' };
       }
-      await setOfflineActorContext(client, actor);
       const page = await readLeasePageV2(
         client,
         actor.organization_id,
         command.leaseId,
         afterItemId,
         command.limit,
+        request.assignmentReview,
       );
       await query(client, 'COMMIT');
       transactionOpen = false;
@@ -706,7 +708,7 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
 
   async issueV3(
     request: AuthenticatedOfflineCaptureLeaseIssueCommand,
-  ): Promise<OfflineCaptureLeaseResultV3> {
+  ): Promise<LeaseResult<OfflineCaptureLeaseResultV3>> {
     const { command } = request;
     if (
       !isCanonicalOfflineUuid(command.commandId)
@@ -727,13 +729,12 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
       transactionOpen = true;
       await query(client, `SET LOCAL ROLE ${OFFLINE_LEASE_ROLE}`);
       const actor = await resolveActiveActor(
-        client, verification.identity.issuer, verification.identity.subject,
+        client, verification.identity.issuer, verification.identity.subject, request.assignmentReview,
       );
-      if (actor === null) {
+      if (actor === null || actor === 'app_update_required') {
         await rollback(client); transactionOpen = false;
-        return { status: 'authority_rejected' };
+        return { status: actor ?? 'authority_rejected' };
       }
-      await setOfflineActorContext(client, actor);
       await query(client,
         `SELECT pg_catalog.pg_advisory_xact_lock(
            pg_catalog.hashtextextended(pg_catalog.encode($1::bytea, 'hex'), 0)
@@ -756,7 +757,7 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
           await rollback(client); transactionOpen = false;
           return { status: 'unavailable' };
         }
-        const page = await readLeasePageV3(client, actor.organization_id, prior.lease_id, null, 100);
+        const page = await readLeasePageV3(client, actor.organization_id, prior.lease_id, null, 100, request.assignmentReview);
         await query(client, 'COMMIT'); transactionOpen = false;
         return page === null ? { status: 'unavailable' }
           : { status: 'ready', page, idempotentRetry: true };
@@ -832,13 +833,13 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
            id, organization_id, installation_id, identity_binding_id, user_id,
            membership_id, membership_row_version, membership_role, issued_at, expires_at,
            configuration_revision, item_count, serialized_bytes, manifest_digest,
-           lease_schema_version, manifest_version
+           lease_schema_version, manifest_version, assignment_review_supported
          ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
-           $7::bigint, $8, $9::timestamptz, $10::timestamptz, $11, $12, $13, $14, 3, 3)`,
+           $7::bigint, $8, $9::timestamptz, $10::timestamptz, $11, $12, $13, $14, 3, 3, $15)`,
         [leaseId, actor.organization_id, installation.id, actor.identity_binding_id,
           actor.user_id, actor.membership_id, actor.membership_row_version,
           actor.membership_role, issuedAt, expiresAt, configurationRevision,
-          items.length, serializedBytes, manifestDigest]);
+          items.length, serializedBytes, manifestDigest, request.assignmentReview === true]);
       if (expiresAt.getTime() - issuedAt.getTime()
         !== OFFLINE_CAPTURE_LEASE_LIFETIME_MILLISECONDS) {
         throw new Error('Database returned an invalid offline v3 lease lifetime');
@@ -852,7 +853,7 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
            $7::uuid, $8::bytea, $9::bytea, 3)`,
         [actor.organization_id, command.commandId, actor.user_id, actor.membership_id,
           actor.identity_binding_id, installation.id, leaseId, bindingDigest, lookupKeyDigest]);
-      const page = await readLeasePageV3(client, actor.organization_id, leaseId, null, 100);
+      const page = await readLeasePageV3(client, actor.organization_id, leaseId, null, 100, request.assignmentReview);
       await query(client, 'COMMIT'); transactionOpen = false;
       return page === null ? { status: 'unavailable' }
         : { status: 'ready', page, idempotentRetry: false };
@@ -864,7 +865,7 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
 
   async readPageV3(
     request: AuthenticatedOfflineCaptureLeasePageCommand,
-  ): Promise<OfflineCaptureLeaseResultV3> {
+  ): Promise<LeaseResult<OfflineCaptureLeaseResultV3>> {
     const { command } = request;
     if (!isCanonicalOfflineUuid(command.leaseId) || !isOfflineAsciiCursor(command.cursor)
       || !Number.isSafeInteger(command.limit) || command.limit < 1
@@ -881,14 +882,13 @@ export class OfflineCaptureLeaseCoordinator implements OfflineCaptureLeaseIssuer
       await query(client, 'BEGIN ISOLATION LEVEL READ COMMITTED'); transactionOpen = true;
       await query(client, `SET LOCAL ROLE ${OFFLINE_LEASE_ROLE}`);
       const actor = await resolveActiveActor(client, verification.identity.issuer,
-        verification.identity.subject);
-      if (actor === null) {
+        verification.identity.subject, request.assignmentReview);
+      if (actor === null || actor === 'app_update_required') {
         await rollback(client); transactionOpen = false;
-        return { status: 'authority_rejected' };
+        return { status: actor ?? 'authority_rejected' };
       }
-      await setOfflineActorContext(client, actor);
       const page = await readLeasePageV3(client, actor.organization_id, command.leaseId,
-        afterItemId, command.limit);
+        afterItemId, command.limit, request.assignmentReview);
       await query(client, 'COMMIT'); transactionOpen = false;
       return page === null ? { status: 'unavailable' }
         : { status: 'ready', page, idempotentRetry: true };
@@ -903,7 +903,8 @@ async function resolveActiveActor(
   client: PoolClient,
   issuer: string,
   subject: string,
-): Promise<ActorRow | null> {
+  assignmentReview: true | undefined,
+): Promise<ActorRow | 'app_update_required' | null> {
   const result = await query<ActorRow>(
     client,
     `SELECT identity_binding_id, user_id, organization_id, membership_id,
@@ -914,7 +915,18 @@ async function resolveActiveActor(
   if (result.rows.length > 1) {
     throw new Error('Offline actor resolver returned multiple active Memberships');
   }
-  return result.rows[0] ?? null;
+  const actor = result.rows[0];
+  if (!actor) return null;
+  await setOfflineActorContext(client, actor);
+  // The actor lookup already holds FOR SHARE on the organization. Never
+  // gate uploads of existing evidence, only lease issue and page reads.
+  if (!assignmentReview && actor.membership_role === 'employee') {
+    const setting = await query<{strict_assignments_enabled:boolean}>(client,
+      'SELECT strict_assignments_enabled FROM taptime_server.organizations WHERE id=$1',
+      [actor.organization_id]);
+    if (setting.rows[0]?.strict_assignments_enabled !== false) return 'app_update_required';
+  }
+  return actor;
 }
 
 async function findOrCreateInstallation(
@@ -1106,7 +1118,8 @@ async function insertItemsV3(
 
 // A receipt replay or a later page must not revive names after revocation.
 // Never edit an issued manifest. Deny the whole read and let the client renew.
-const visibleLease = `NOT EXISTS (
+// After switch-off, an old reader must not resume a masked manifest.
+const visibleLease = `(NOT assignment_review_supported OR $3::boolean) AND NOT EXISTS (
   SELECT 1 FROM taptime_server.offline_capture_lease_items i
   WHERE i.organization_id = $1::uuid AND i.lease_id = $2::uuid AND NOT i.target_masked
     AND taptime_server.target_not_assigned_v1(i.organization_id,i.target_type,i.target_customer_id,true)
@@ -1118,6 +1131,7 @@ async function readLeasePage(
   leaseId: string,
   afterItemId: string | null,
   limit: number,
+  assignmentReview?: true,
 ): Promise<OfflineCaptureLeasePage | null> {
   const lease = await query<LeaseRow>(
     client,
@@ -1128,7 +1142,7 @@ async function readLeasePage(
      FROM taptime_server.offline_capture_leases
      WHERE organization_id = $1::uuid AND id = $2::uuid
        AND ${visibleLease}`,
-    [organizationId, leaseId],
+    [organizationId, leaseId, assignmentReview === true],
   );
   const header = lease.rows[0];
   if (
@@ -1185,6 +1199,7 @@ async function readLeasePageV2(
   leaseId: string,
   afterItemId: string | null,
   limit: number,
+  assignmentReview?: true,
 ): Promise<OfflineCaptureLeasePageV2 | null> {
   const lease = await query<LeaseRow>(
     client,
@@ -1195,7 +1210,7 @@ async function readLeasePageV2(
      FROM taptime_server.offline_capture_leases
      WHERE organization_id = $1::uuid AND id = $2::uuid
        AND ${visibleLease}`,
-    [organizationId, leaseId],
+    [organizationId, leaseId, assignmentReview === true],
   );
   const header = lease.rows[0];
   if (
@@ -1280,6 +1295,7 @@ async function readLeasePageV3(
   leaseId: string,
   afterItemId: string | null,
   limit: number,
+  assignmentReview?: true,
 ): Promise<OfflineCaptureLeasePageV3 | null> {
   const lease = await query<LeaseRow>(client,
     `SELECT id, installation_id, identity_binding_id, user_id, organization_id,
@@ -1288,7 +1304,7 @@ async function readLeasePageV3(
             lease_schema_version, manifest_version
      FROM taptime_server.offline_capture_leases
      WHERE organization_id = $1::uuid AND id = $2::uuid
-       AND ${visibleLease}`, [organizationId, leaseId]);
+       AND ${visibleLease}`, [organizationId, leaseId, assignmentReview === true]);
   const header = lease.rows[0];
   if (header === undefined || header.lease_schema_version !== 3
     || header.manifest_version !== 3) return null;

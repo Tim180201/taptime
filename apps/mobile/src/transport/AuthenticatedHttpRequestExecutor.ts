@@ -103,7 +103,9 @@ export class AuthenticatedHttpRequestExecutor implements AuthenticatedJsonPostPo
           const response = await this.fetchRequest(endpoint.href, {
             method: body === undefined ? 'GET' : 'POST',
             headers: {
-              Accept: options?.includeWorkMode ? WORK_MODE_ACCEPT : options?.includePeopleSearch === true ? MANAGED_PEOPLE_ACCEPT_V6 : options?.includeSelectedMonth === true ? MANAGED_PEOPLE_ACCEPT_V5 : options?.includePackageUsage === true ? MANAGED_PEOPLE_ACCEPT_V4 : options?.includeMonthHours === true ? MANAGED_PEOPLE_ACCEPT_V3 : options?.includeDeparted === true ? MANAGED_PEOPLE_ACCEPT_V2 : options?.includeActiveCapture === true ? TIME_CALENDAR_ACCEPT_V2 : options?.includeCalendarBreaks === true ? TIME_CALENDAR_ACCEPT : options?.includeTimeDetails === true
+              Accept: endpoint.pathname === '/v3/offline-capture-leases' || endpoint.pathname === '/v3/offline-capture-leases/page'
+                ? ASSIGNMENT_REVIEW_ACCEPT
+                : options?.includeWorkMode ? WORK_MODE_ACCEPT : options?.includePeopleSearch === true ? MANAGED_PEOPLE_ACCEPT_V6 : options?.includeSelectedMonth === true ? MANAGED_PEOPLE_ACCEPT_V5 : options?.includePackageUsage === true ? MANAGED_PEOPLE_ACCEPT_V4 : options?.includeMonthHours === true ? MANAGED_PEOPLE_ACCEPT_V3 : options?.includeDeparted === true ? MANAGED_PEOPLE_ACCEPT_V2 : options?.includeActiveCapture === true ? TIME_CALENDAR_ACCEPT_V2 : options?.includeCalendarBreaks === true ? TIME_CALENDAR_ACCEPT : options?.includeTimeDetails === true
                 ? (endpoint.pathname.includes('/lifecycle-events') || endpoint.pathname.endsWith('/restore-recovery/evidence')) ? ASSIGNMENT_REVIEW_ACCEPT : TIME_DETAILS_ACCEPT
                 : 'application/json',
               Authorization: `Bearer ${accessToken()}`,

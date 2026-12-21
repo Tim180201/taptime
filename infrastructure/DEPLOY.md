@@ -225,6 +225,30 @@ der drei abgeschlossenen Monate mit einer Nachkommastelle.
 Für offene Monate berechnet jeder Abruf die Zahlen neu. Ab dem Abschluss gilt für beide Anzeigen und den
 Durchschnitt die festgehaltene Nutzungszahl, auch nach Korrekturen.
 
+## Strenge Zuordnung einspielen (T-150, Migration 085)
+
+1. API und Portal gemeinsam ausliefern. Migration 085 lässt die Zuordnung überall ausgeschaltet.
+   Die Apps aktualisieren, mit Netz öffnen und ausstehende Erfassungen abgleichen. Im Portal unter
+   „Einrichtung → Kunden und Projekte“ die Gerätezahl erneut prüfen. Jede noch gültige alte Offline-Freigabe
+   eines aktiven Zugangs sperrt das Einschalten bis zum Ablauf, auch nach einem App-Update.
+2. **Vor dem ersten Einschalten den Rückweg festlegen.** Für T-150 kommt die Rücknahme auf `2123eca` nur
+   infrage, solange nachweislich kein Betrieb die Funktion je eingeschaltet hat. Änderungen während
+   der Prüfung und Rücknahme ausschließen. Alle Schalter müssen aus sein, das Protokoll darf keine
+   Aktivierung (`StrictAssignmentsChanged` mit `enabled=true`) enthalten und es dürfen weder maskierte
+   Freigaben (`target_masked`) noch Entscheidungen mit `target_not_assigned` vorliegen. Bei unvollständiger
+   Historie oder nach der ersten Aktivierung nur einen kompatiblen Server einsetzen. Ausschalten und
+   Fristablauf reichen nicht aus. Auf Geräten können noch Belege warten, die der alte Server ablehnt.
+   Schema und Warteschlangen behalten. Nach einer irrtümlichen Rücknahme zuerst die kompatible Fassung
+   wiederherstellen, dann unter „Übertragung“ auf „Jetzt senden“ tippen und den Prüffall kontrollieren. Die übrigen Rücknahmesperren gelten weiter.
+3. Nach dem Einschalten die App auf **allen Geräten** mit Netz neu öffnen und die neue Freigabe prüfen.
+   Auch eine aktualisierte App kann mit der bisherigen Freigabe offline noch „Zeit läuft“ anzeigen,
+   während der Server die Erfassung zur Prüfung vorlegt. Bis zur Erneuerung oder zum Ablauf beachten.
+4. **PO-Probe im separaten Testsystem** mit erfundenen Daten. Alte App öffnen, Sperre und Gerätezahl
+   prüfen. Nach dem Update und Ablauf der alten Freigabe einschalten, mit Netz neu laden, dann ohne Netz
+   eine fremde Kundenkarte antippen. Die App muss „Zur Prüfung erfasst“ zeigen. Vor dem Abgleich ausschalten.
+   Nach dem Abgleich genau einen Prüffall und keine neue Arbeitszeit prüfen. Bei Ablauf der Freigabe muss
+   „Allgemeine Arbeit“ ausgewählt bleiben.
+
 ## Monatsabschluss prüfen (T-152, Migration 082)
 
 API und Portal gemeinsam ausliefern. Es sind keine neuen Schlüssel oder App-Builds erforderlich. Im Protokoll

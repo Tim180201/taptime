@@ -4,6 +4,17 @@ ALTER TABLE taptime_server.organizations ADD COLUMN strict_assignments_enabled b
 GRANT SELECT(strict_assignments_enabled),UPDATE(strict_assignments_enabled)
   ON taptime_server.organizations TO taptime_admin_setup_data_function_owner;
 
+-- Issuance records the negotiated capability on the immutable grant. A newer
+-- grant never invalidates an older offline copy. Pre-085 grants default to legacy.
+ALTER TABLE taptime_server.offline_capture_leases
+  ADD COLUMN assignment_review_supported boolean NOT NULL DEFAULT false;
+GRANT SELECT(organization_id,installation_id,membership_id,expires_at,assignment_review_supported)
+  ON taptime_server.offline_capture_leases TO taptime_admin_setup_data_function_owner;
+GRANT SELECT(id,strict_assignments_enabled) ON taptime_server.organizations TO taptime_offline_lease_issuer;
+CREATE POLICY organizations_lease_setting ON taptime_server.organizations
+  FOR SELECT TO taptime_offline_lease_issuer
+  USING (id = nullif(current_setting('app.organization_id',true),'')::uuid);
+
 -- The dedicated command writes its own immutable audit receipt below. Retain the
 -- previous audit trigger for all other updates, including location changes.
 CREATE OR REPLACE TRIGGER organizations_administrative_audit AFTER UPDATE ON taptime_server.organizations
@@ -21,6 +32,8 @@ DECLARE
   previous boolean;
   prior jsonb;
   missing integer;
+  devices integer;
+  outcome text := 'succeeded';
 BEGIN
   IF current_setting('role',true) IS DISTINCT FROM 'taptime_admin_setup'
     OR taptime_server.has_current_admin_setup_authority(org) IS NOT TRUE
@@ -32,11 +45,23 @@ BEGIN
 
   IF wanted IS NOT NULL THEN
     SELECT strict_assignments_enabled INTO previous FROM taptime_server.organizations WHERE id=org FOR UPDATE;
+  END IF;
+  -- lock_offline_active_actor_v1 holds FOR SHARE on this organization through
+  -- lease issuance. Count in a fresh snapshot after acquiring FOR UPDATE.
+  SELECT count(DISTINCT l.installation_id) INTO devices
+    FROM taptime_server.offline_capture_leases l
+    JOIN taptime_server.memberships m ON m.organization_id=l.organization_id AND m.id=l.membership_id
+    WHERE l.organization_id=org AND m.revoked_at IS NULL
+      AND NOT l.assignment_review_supported AND l.expires_at >= statement_timestamp();
+
+  IF wanted IS NOT NULL THEN
     SELECT payload INTO prior FROM taptime_server.audit_events
       WHERE organization_id=org AND correlation_id=command::text AND event_type='StrictAssignmentsChanged';
     IF FOUND THEN
       IF prior->>'membershipId' IS DISTINCT FROM actor::text OR (prior->>'enabled')::boolean IS DISTINCT FROM wanted
       THEN RETURN jsonb_build_object('status','command_id_conflict'); END IF;
+    ELSIF wanted AND NOT previous AND devices > 0 THEN
+      outcome := 'devices_outdated';
     ELSE
       IF wanted <> previous THEN
         UPDATE taptime_server.organizations SET strict_assignments_enabled=wanted,row_version=row_version+1 WHERE id=org;
@@ -53,8 +78,9 @@ BEGIN
       AND NOT EXISTS (SELECT 1 FROM taptime_server.target_assignments a
         WHERE a.organization_id=org AND a.membership_id=m.id AND a.ended_at IS NULL
           AND taptime_server.target_assignment_is_selectable_v1(m.id,a.target_type,a.target_id));
-  RETURN jsonb_build_object('status','succeeded','enabled',
-    (SELECT strict_assignments_enabled FROM taptime_server.organizations WHERE id=org),'unassignedCount',missing);
+  RETURN jsonb_build_object('status',outcome,'enabled',
+    (SELECT strict_assignments_enabled FROM taptime_server.organizations WHERE id=org),'unassignedCount',missing,
+    'updateRequiredCount',devices);
 END
 $settings$;
 ALTER FUNCTION taptime_server.strict_assignments_v1(boolean,uuid) OWNER TO taptime_admin_setup_data_function_owner;

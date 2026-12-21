@@ -39,3 +39,17 @@ it('does not project a hidden card as a successful start without a network', asy
   expect(presenter.view.getState().moment?.outcome).toBe('target_not_assigned');
   presenter.reset();
 });
+
+it('T150 marks a review in the transfer indicator',async()=>{
+  const {syncIndicator}=await import('../../src/navigation/presentation');
+  expect(syncIndicator({status:'ready',outcome:{status:'target_not_assigned'}})).toMatchObject({
+    kind:'review',label:expect.stringMatching(/Verwaltung geprüft/)});
+});
+it('T150 plays the review feedback',async()=>{
+  const {feedbackKindForOutcome}=await import('../../src/feedback/ScanFeedbackCoordinator');
+  expect(feedbackKindForOutcome({status:'target_not_assigned'})).toBe('pending_confirmation');
+});
+it('T150 manual feedback explains the review',async()=>{
+  const {manualCaptureOutcome}=await import('../../src/work/manualCaptureFeedback');
+  expect(manualCaptureOutcome('target_not_assigned')).toMatch(/nicht zugeordnet.*geprüft/);
+});

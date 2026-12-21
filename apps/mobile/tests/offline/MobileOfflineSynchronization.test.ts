@@ -2358,3 +2358,38 @@ it.each([false,true])('RV179 sends a v11 backlog in order after v12 migration (i
     } finally {scheduler.stop(); await db.close();}
   } finally {await seed.close(); await rm(dir,{recursive:true,force:true});}
 });
+
+it.each(['rollback','unmasked','other conflict'])('T150 keeps only a masked binding conflict retryable (%s)', async kind => {
+  const h = await archiveHarness(undefined,'review_pending',true);
+  try {
+    const original = leasePageV3();
+    const targetId = kind==='unmasked' ? ids.customer1 : ids.assignment1;
+    const items = original.items.map(item => item.itemType==='nfc_assignment' && item.subjectType==='work'
+      ? {...item,targetId,displayName:'Karte zur Prüfung'} : item);
+    const page = {...original,leaseId:ids.event,items,manifestDigest:mobileManifestDigestV3(items),
+      serializedBytes:new TextEncoder().encode(JSON.stringify(items)).byteLength};
+    expect(await h.database.activateLease({page,activationBootMarker:'boot-1',activationMonotonicMilliseconds:100}))
+      .toEqual({status:'ready'});
+    const draft = eventDraft(1);
+    expect(await h.database.appendEvent({...draft,receipt:{id:draft.receipt.id,attemptNumber:1},leaseId:page.leaseId,provenanceVersion:3,workEvent:{
+      id:draft.workEvent.id,occurredAt:draft.workEvent.occurredAt,subject:{type:'work'},
+      trigger:{type:'nfc',assignmentId:ids.assignment1,nfcTagId:ids.tag1},target:{targetType:'customer',targetId},
+    }})).toMatchObject({status:'ready'});
+    const before = await h.connection.getFirstAsync('SELECT command_json FROM offline_event_queue');
+    h.ingest.mockResolvedValueOnce({status:'conflict',reason:kind==='other conflict'?'event_content_conflict':'lease_binding_conflict'});
+    const state = await h.scheduler.trigger('event_append');
+    if (kind!=='rollback') {
+      expect(await h.database.readOwnerReleaseBlock()).toBe('quarantine');
+      return;
+    }
+    expect(state).toMatchObject({status:'transmission_paused',queueCount:1});
+    expect(await h.rows()).toEqual([{work_event_id:eventId(1),queue_state:'pending'}]);
+    expect(await h.connection.getFirstAsync('SELECT command_json FROM offline_event_queue')).toEqual(before);
+    expect(await h.connection.getAllAsync('SELECT * FROM offline_protected_quarantine')).toEqual([]);
+    await h.scheduler.trigger('manual');
+    expect(h.ingest.mock.calls.map(([command])=>command)).toEqual([h.ingest.mock.calls[0]![0],h.ingest.mock.calls[0]![0]]);
+    expect(h.skip).not.toHaveBeenCalled();
+    expect(h.records.size).toBe(1);
+    expect(await h.rows()).toEqual([{work_event_id:eventId(1),queue_state:'confirmed_awaiting_archive'}]);
+  } finally { await h.close(); }
+});

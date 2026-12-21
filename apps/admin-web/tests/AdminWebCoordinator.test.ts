@@ -2217,7 +2217,7 @@ it.each(['employee','standortleitung','administrator'] as const)('T150 only an a
   const auth = new FakeAuth(), api = new FakeApi();
   api.session.mockResolvedValue({status:'succeeded',value:{...administratorSession,role}});
   const strictAssignments = vi.fn<NonNullable<AdminWebApiPort['strictAssignments']>>(async () =>
-    ({status:'succeeded',value:{enabled:true,unassignedCount:0}}));
+    ({status:'succeeded',value:{enabled:true,unassignedCount:0,updateRequiredCount:0}}));
   const coordinator = new AdminWebCoordinator(auth,{...api,strictAssignments},()=>fixedNow);
   await coordinator.signIn('a@example.test','secret');
   expect(coordinator.getState().status).toBe('ready');
@@ -2226,12 +2226,12 @@ it.each(['employee','standortleitung','administrator'] as const)('T150 only an a
     expect(strictAssignments).not.toHaveBeenCalled();
     return;
   }
-  expect(await coordinator.strictAssignments(true)).toEqual({enabled:true,unassignedCount:0});
+  expect(await coordinator.strictAssignments(true)).toEqual({enabled:true,unassignedCount:0,updateRequiredCount:0});
   expect(strictAssignments.mock.calls[0]?.[1]).toEqual({expectedMembershipId:membershipId,enabled:true,commandId:expect.any(String)});
   const pending = deferred<ApiResult<import('@taptime/mobile-work-contract').StrictAssignmentState>>();
   strictAssignments.mockReturnValueOnce(pending.promise);
   const reading = coordinator.strictAssignments();
   await coordinator.signOut();
-  pending.resolve({status:'succeeded',value:{enabled:false,unassignedCount:2}});
+  pending.resolve({status:'succeeded',value:{enabled:false,unassignedCount:2,updateRequiredCount:0}});
   expect(await reading).toBeNull();
 });

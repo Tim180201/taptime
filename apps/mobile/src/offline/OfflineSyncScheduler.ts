@@ -781,6 +781,14 @@ export class OfflineSyncScheduler {
         state: this.publish(generation, { status: 'update_required', queueCount }),
       };
     }
+    // A previous server cannot resolve an opaque customer reference. Keep
+    // this exact receipt at the head for retry instead of reporting a gap.
+    const event = head.command.workEvent;
+    if (result.status === 'conflict' && result.reason === 'lease_binding_conflict'
+      && 'trigger' in event && event.trigger.type === 'nfc'
+      && 'target' in event && event.target.targetId === event.trigger.assignmentId) {
+      return this.pauseTransmission(identity, 'system_failure', queueCount, generation);
+    }
     if (result.status === 'conflict' || result.status === 'permanent_failure') {
       return this.quarantineOrPause(identity, result.reason, queueCount, generation);
     }

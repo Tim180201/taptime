@@ -330,7 +330,8 @@ export class AdminWebApiClient implements AdminWebApiPort {
     const change = request.enabled !== undefined;
     if (!isStrictAssignmentRequest(request, change)) return {status:'invalid_response'};
     const path = change ? '/v1/administration/strict-assignments/change' : '/v1/administration/strict-assignments/query';
-    return this.request(path, token, 'POST', request, value => isStrictAssignmentState(value) ? value : null);
+    return this.request(path, token, 'POST', request, value => isStrictAssignmentState(value) ? value : null,
+      false,false,maximumJsonBodyBytes,false,false,false,false, request.enabled ? [200,409] : [200]);
   }
   async targetAssignments(token:string,request:TargetAssignmentQueryRequest):Promise<ApiResult<TargetAssignmentQueryResponse>> {
     const parsed=parseTargetAssignmentQuery(request);if(!parsed)return {status:'invalid_response'};

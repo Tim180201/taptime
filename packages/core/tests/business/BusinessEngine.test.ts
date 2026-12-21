@@ -252,3 +252,12 @@ it('routes a missing assignment to review without losing the event or turning a 
   expect(engine.evaluate({ ...event, target: otherTarget }, { ...strict, activeTimeEntryForUser: active }))
     .toMatchObject({ status: 'escalation_required', reason: 'target_not_assigned' });
 });
+
+it('keeps a tap marked for review from stopping a shift started on another device', () => {
+  const event = buildWorkEvent('tap', '2026-07-13T10:00:00.000Z');
+  const active = buildStartedTimeEntry(buildWorkEvent('earlier', '2026-07-13T08:00:00.000Z'));
+  const input = {...context(active, null), assignmentReviewRequired:true};
+  expect(new BusinessEngine().evaluate(event,input)).toEqual({
+    status:'escalation_required',reason:'target_not_assigned',workEvent:event,
+  });
+});

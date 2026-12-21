@@ -63,8 +63,12 @@ export const ASSIGNMENT_REVIEW_ACCEPT = 'application/vnd.taptime.time-details.v4
 export type StrictAssignmentRequest = { readonly expectedMembershipId: string } & (
   | { readonly enabled?: never; readonly commandId?: never }
   | { readonly enabled: boolean; readonly commandId: string });
-export interface StrictAssignmentState { readonly enabled: boolean; readonly unassignedCount: number }
-export type StrictAssignmentResult = ({ readonly status: 'succeeded' } & StrictAssignmentState)
+export interface StrictAssignmentState {
+  readonly enabled: boolean;
+  readonly unassignedCount: number;
+  readonly updateRequiredCount: number;
+}
+export type StrictAssignmentResult = ({ readonly status: 'succeeded' | 'devices_outdated' } & StrictAssignmentState)
   | { readonly status: 'invalid_request' | 'forbidden' | 'unauthorized' | 'command_id_conflict' };
 
 export function isStrictAssignmentRequest(value: unknown, change: boolean): value is StrictAssignmentRequest {
@@ -73,6 +77,7 @@ export function isStrictAssignmentRequest(value: unknown, change: boolean): valu
     : Object.keys(value).length === 1;
 }
 export function isStrictAssignmentState(value: unknown): value is StrictAssignmentState {
-  return object(value) && Object.keys(value).length === 2 && typeof value.enabled === 'boolean'
-    && Number.isSafeInteger(value.unassignedCount) && Number(value.unassignedCount) >= 0;
+  return object(value) && Object.keys(value).length === 3 && typeof value.enabled === 'boolean'
+    && Number.isSafeInteger(value.unassignedCount) && Number(value.unassignedCount) >= 0
+    && Number.isSafeInteger(value.updateRequiredCount) && Number(value.updateRequiredCount) >= 0;
 }

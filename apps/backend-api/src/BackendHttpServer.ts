@@ -812,8 +812,8 @@ async function handleRequest(
     }
     if (!dependencies.administration.strictAssignments) { respondError(response, 503, 'service_unavailable'); return; }
     const result = await withTimeout(dependencies.administration.strictAssignments(accessToken, body), timeoutMilliseconds);
-    if (result.status === 'succeeded') {
-      respondJson(response, 200, { enabled: result.enabled, unassignedCount: result.unassignedCount });
+    if (result.status === 'succeeded' || result.status === 'devices_outdated') {
+      respondJson(response, result.status === 'devices_outdated' ? 409 : 200, { enabled: result.enabled, unassignedCount: result.unassignedCount, updateRequiredCount: result.updateRequiredCount });
     } else {
       respondError(response, result.status === 'forbidden' ? 403 : result.status === 'unauthorized' ? 401
         : result.status === 'invalid_request' ? 400 : 409, result.status);
@@ -3159,19 +3159,22 @@ async function handleOfflineCaptureLease(
     respondError(response, 503, 'service_unavailable');
     return;
   }
+  response.setHeader('Vary', 'Accept');
+  const input = { accessToken, command, ...(response.req.headers.accept === ASSIGNMENT_REVIEW_ACCEPT
+    ? { assignmentReview: true as const } : {}) };
   try {
     const result = version === 3
       ? await withTimeout(
-          dependencies.offlineCaptureLeaseIssuer.issueV3!({ accessToken, command }),
+          dependencies.offlineCaptureLeaseIssuer.issueV3!(input),
           timeoutMilliseconds,
         )
       : version === 2
       ? await withTimeout(
-          dependencies.offlineCaptureLeaseIssuer.issueV2!({ accessToken, command }),
+          dependencies.offlineCaptureLeaseIssuer.issueV2!(input),
           timeoutMilliseconds,
         )
       : await withTimeout(
-          dependencies.offlineCaptureLeaseIssuer.issue({ accessToken, command }),
+          dependencies.offlineCaptureLeaseIssuer.issue(input),
           timeoutMilliseconds,
         );
     switch (result.status) {
@@ -3182,6 +3185,9 @@ async function handleOfflineCaptureLease(
           result,
           OFFLINE_LEASE_PAGE_RESPONSE_MAXIMUM_BYTES,
         );
+        return;
+      case 'app_update_required':
+        respondJson(response, 426, {error:{code:'app_update_required',message:APP_UPDATE_MESSAGE}});
         return;
       case 'incomplete_or_oversize':
         respondJson(response, 409, result);
@@ -3222,19 +3228,22 @@ async function handleOfflineCaptureLeasePage(
     respondError(response, 503, 'service_unavailable');
     return;
   }
+  response.setHeader('Vary', 'Accept');
+  const input = { accessToken, command, ...(response.req.headers.accept === ASSIGNMENT_REVIEW_ACCEPT
+    ? { assignmentReview: true as const } : {}) };
   try {
     const result = version === 3
       ? await withTimeout(
-          dependencies.offlineCaptureLeaseIssuer.readPageV3!({ accessToken, command }),
+          dependencies.offlineCaptureLeaseIssuer.readPageV3!(input),
           timeoutMilliseconds,
         )
       : version === 2
       ? await withTimeout(
-          dependencies.offlineCaptureLeaseIssuer.readPageV2!({ accessToken, command }),
+          dependencies.offlineCaptureLeaseIssuer.readPageV2!(input),
           timeoutMilliseconds,
         )
       : await withTimeout(
-          dependencies.offlineCaptureLeaseIssuer.readPage({ accessToken, command }),
+          dependencies.offlineCaptureLeaseIssuer.readPage(input),
           timeoutMilliseconds,
         );
     switch (result.status) {
@@ -3245,6 +3254,9 @@ async function handleOfflineCaptureLeasePage(
           result,
           OFFLINE_LEASE_PAGE_RESPONSE_MAXIMUM_BYTES,
         );
+        return;
+      case 'app_update_required':
+        respondJson(response, 426, {error:{code:'app_update_required',message:APP_UPDATE_MESSAGE}});
         return;
       case 'incomplete_or_oversize':
         respondJson(response, 409, result);

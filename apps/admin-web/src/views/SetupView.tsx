@@ -42,9 +42,15 @@ export function StrictAssignments({load}: {load:(enabled?:boolean)=>Promise<Stri
       </> : <div className="section-tools">
         <p>{value.enabled ? 'Eingeschaltet' : 'Ausgeschaltet'} · {value.unassignedCount === 1
           ? '1 Mitarbeiter hat noch keine Zuordnung.' : `${value.unassignedCount} Mitarbeiter haben noch keine Zuordnung.`}</p>
-        <button type="button" className="secondary" disabled={busy} onClick={() => void update(!value.enabled)}>
+        {value.enabled ? <p>Nach dem Einschalten die App auf allen Geräten mit Netz neu öffnen.
+          Bis die Offline-Freigabe erneuert ist, kann die App für eine Vertretung noch „Zeit läuft“ anzeigen.</p> : null}
+        {!value.enabled && value.updateRequiredCount > 0 ? <>
+          <p>Bitte die App auf {value.updateRequiredCount === 1 ? '1 Gerät' : `${value.updateRequiredCount} Geräten`} aktualisieren
+            und mit Netz öffnen. Erst wenn die alten Offline-Freigaben abgelaufen sind, kannst du die strenge Zuordnung einschalten.</p>
+          <button type="button" className="secondary" disabled={busy} onClick={() => void update()}>Erneut prüfen</button>
+        </> : <button type="button" className="secondary" disabled={busy} onClick={() => void update(!value.enabled)}>
           Strenge Zuordnung {value.enabled ? 'ausschalten' : 'einschalten'}
-        </button>
+        </button>}
       </div>}
     </div>
   </section>;

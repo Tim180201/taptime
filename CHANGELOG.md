@@ -11,9 +11,15 @@
 - Der Betrieb kann die geprüften Basis- und Dienstimages auch dann erneut verwenden, wenn der Anbieter dieselbe Versionsnummer neu vergibt.
 - Die wöchentliche Sicherheitsprüfung zeigt zurückgestellte Paketmeldungen mit Grund und Frist getrennt von neuen oder geänderten Meldungen an.
 - Als Administrator kannst du im Portal die strenge Zuordnung einschalten und siehst vorher, wie viele Mitarbeiter noch keine Zuordnung haben.
+- Vor dem Einschalten siehst du, auf wie vielen Geräten die App noch eine alte Offline-Freigabe hat. Erst nach Ablauf dieser Freigaben kannst du die strenge Zuordnung einschalten.
+- Bei strenger Zuordnung fordert eine ältere App Mitarbeiter zum Aktualisieren auf, bevor sie eine neue Offline-Freigabe bekommen.
+- Nach dem Einschalten erinnert dich das Portal daran, die App auf allen Geräten mit Netz neu zu öffnen.
 - Bei strenger Zuordnung siehst du nur zugeordnete Kunden und Projekte. Eigene bisherige Zeiten behalten ihre Namen und laufende Zeiten kannst du beenden.
 - Wenn deine Offline-Freigabe abläuft, verschwinden Kunden und Projekte auch aus einer geöffneten Auswahl.
+- „Allgemeine Arbeit“ und deine Wahl „Online“ oder „Vor Ort“ bleiben beim Ablauf der Offline-Freigabe ausgewählt.
 - Eine Karte für einen nicht zugeordneten Kunden bleibt auch ohne Netz erfasst. App und Portal erklären, warum die Verwaltung die Erfassung prüft.
+- Zeigt dir die App „Zur Prüfung erfasst“, bleibt die Erfassung auch nach dem Ausschalten der strengen Zuordnung ein Prüffall.
+- Kann eine ältere Serverfassung den Beleg einer Vertretung nicht lesen, hält die App die Übertragung an. Du kannst denselben Beleg später erneut senden.
 
 - Als Administrator kannst du im Archiv eine fehlende Personalnummer einmal nachtragen. Danach bleibt sie unveränderlich.
 - Neue Personalnummern beginnen mit einem Buchstaben oder einer Ziffer. Vorhandene Nummern bleiben gültig.

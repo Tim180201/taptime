@@ -279,3 +279,10 @@ it.each(['/v1/mobile/own-time/query','/v1/administration/managed-person-time'])(
   const excessive=new AuthenticatedHttpRequestExecutor(new FixedAuthentication(),async()=>new Response('x'.repeat(256*1024+1)));
   expect((await excessive.post(new URL(`https://example.invalid${path}`),'{}',{includeTimeDetails:true})).status).toBe('unavailable');
 });
+
+it.each(['/v3/offline-capture-leases','/v3/offline-capture-leases/page'])('T150 negotiates assignment review on %s', async path => {
+  const send = vi.fn<typeof fetch>(async () => Response.json({}));
+  const executor = new AuthenticatedHttpRequestExecutor(new FixedAuthentication(), send);
+  await executor.post(new URL('https://api.example'+path),'{}');
+  expect(send.mock.lastCall?.[1]).toMatchObject({headers:{Accept:'application/vnd.taptime.time-details.v4+json'}});
+});

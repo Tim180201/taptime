@@ -65,14 +65,16 @@ export function OfflineManualCaptureScreen({
   useEffect(() => {
     if (projection.status !== 'ready' || projection.validUntil === undefined) return;
     const timeout = setTimeout(() => {
-      setSelected(null);
+      if (selected?.targetType !== 'general_work') {
+        setSelected(null);
+        setWorkMode(undefined);
+      }
       setSearch('');
-      setWorkMode(undefined);
       setProjection({status:'ready',workModeEnabled:projection.workModeEnabled,
         targets:projection.targets.filter(target => target.targetType === 'general_work')});
     }, Math.max(0, projection.validUntil - Date.now()));
     return () => clearTimeout(timeout);
-  }, [projection]);
+  }, [projection, selected?.targetType]);
   const visible = useMemo(() => projection.status === 'ready'
     ? projection.targets.filter((target) => target.displayName.toLocaleLowerCase('de-DE')
         .includes(search.trim().toLocaleLowerCase('de-DE')))

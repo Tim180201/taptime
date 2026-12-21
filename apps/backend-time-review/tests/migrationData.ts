@@ -27,6 +27,7 @@ export async function assertMigrationDataUnchanged(db: Pool | PoolClient, before
     for (const column of added) {
       const legacyCardKind = table.name === 'nfc_tags' && column === 'card_kind';
       const initiallyOff = (table.name === 'organizations' && column === 'strict_assignments_enabled')
+        || (table.name === 'offline_capture_leases' && column === 'assignment_review_supported')
         || (table.name === 'offline_capture_lease_items' && column === 'target_masked');
       const condition = legacyCardKind ? "IS DISTINCT FROM 'uid'" : initiallyOff ? 'IS DISTINCT FROM false' : 'IS NOT NULL';
       const expected = legacyCardKind ? 'uid' : initiallyOff ? 'false' : 'SQL NULL';

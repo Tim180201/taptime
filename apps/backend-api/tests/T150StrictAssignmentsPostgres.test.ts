@@ -34,6 +34,7 @@ const archive = { requireOffsiteArchive: async () => ({ requiredWalFile: '000000
 const administration = new AdminWriteSessionCoordinator(db, verifier);
 const leases = new OfflineCaptureLeaseCoordinator(db, verifier);
 const server = createBackendHttpServer({
+  offlineCaptureLeaseIssuer: leases,
   administration, mobileWorkReader: new MobileWorkReadCoordinator(db, db, verifier, Buffer.alloc(32, 1).toString('base64url')),
   timeReview: new TimeReviewCoordinator(db, db, verifier), timeSupplement: new TimeSupplementCoordinator(db, verifier),
   manualLifecycleIngestor: new ManualLifecycleIngestionCoordinator(db, verifier, archive),
@@ -180,7 +181,7 @@ it('never promotes an assignment above the work location or tenant', async () =>
   await setStrict();
   expect((await post(targets, { ...page, search: hidden })).body.targets).toEqual([]);
   expect((await post(settings+'query', {expectedMembershipId:admin}, 'admin-a')).body.unassignedCount).toBe(await activeEmployees());
-  const issued = await leases.issueV3({accessToken:'person', command:command()});
+  const issued = await leases.issueV3({assignmentReview:true,accessToken:'person', command:command()});
   expect(issued.status).toBe('ready');
   expect(JSON.stringify(issued)).not.toContain(ids.assignmentA);
   const context = await post('/v1/scan-context/resolve', {organizationId:org,payload:'shared-synthetic-payload'});
@@ -216,7 +217,7 @@ it('lets a running employee pause and stop after revocation, retains named histo
   const path = '/v1/lifecycle-events/manual';
   expect((await post(path,manual(ids.customerA))).body.decision.status).toBe('time_entry_started');
   await assign(false);
-  const issue = await leases.issueV3({ accessToken:'person',command:command() });
+  const issue = await leases.issueV3({ assignmentReview:true, accessToken:'person',command:command() });
   expect(issue.status === 'ready' && issue.page.items.some(i=>i.itemType==='manual_target' && i.targetId===ids.customerA)).toBe(true);
   expect(issue.status === 'ready' && issue.page.items.some(i=>i.itemType==='nfc_assignment' && i.subjectType==='work' && i.targetId===ids.customerA)).toBe(true);
   const source = await readFile(new URL('../../../packages/core/src/business/BusinessEngine.ts',import.meta.url),'utf8');
@@ -232,32 +233,36 @@ it('lets a running employee pause and stop after revocation, retains named histo
   expect(JSON.stringify(await post('/v1/mobile/own-time/query',page))).toContain(hidden);
 });
 it.each(['issue','issueV2','issueV3'] as const)('conceals the customer in %s without losing the card and refuses stale page replay', async method => {
-  const prior = {accessToken:'person',command:command()};
+  const prior = {assignmentReview:true as const,accessToken:'person',command:command()};
   expect(JSON.stringify(await leases[method](prior))).toContain(hidden);
   await setStrict();
   expect((await leases[method](prior)).status).not.toBe('ready');
-  const result = await leases[method]({accessToken:'person',command:command()});
+  const result = await leases[method]({assignmentReview:true,accessToken:'person',command:command()});
   expect(result.status).toBe('ready');
   expect(JSON.stringify(result)).toContain(ids.assignmentA);
   expect(JSON.stringify(result)).not.toContain(hidden);
   expect(JSON.stringify(result)).not.toContain(ids.customerA);
   expect(JSON.stringify(result)).not.toContain(project);
 });
-async function offlineEvidence(manualTarget = false) {
+async function offlineEvidence(manualTarget = false, onLease?: (value:unknown)=>void) {
   const cmd = command();
-  const issued = await leases.issueV3({accessToken:'person',command:cmd});
+  const issued = await leases.issueV3({assignmentReview:true,accessToken:'person',command:cmd});
   if (issued.status!=='ready') throw Error('Missing lease');
-  const card = issued.page.items.find(i=>manualTarget
+  onLease?.(issued.page);
+  return evidenceFromLease(cmd,issued.page,manualTarget);
+}
+function evidenceFromLease(cmd:ReturnType<typeof command>, page:import('@taptime/offline-sync-contract').OfflineCaptureLeasePageV3, manualTarget:boolean) {
+  const card = page.items.find(i=>manualTarget
     ? i.itemType==='manual_target' && i.targetType==='customer' : i.itemType==='nfc_assignment');
   if (card?.subjectType!=='work') throw Error('Missing card');
   const workEventId=randomUUID();
   const evidence = {provenanceVersion:3,organizationId:org,expectedMembershipId:member,deviceSequence:1,
-    installationBinding:cmd.installationBinding,leaseId:issued.page.leaseId,leaseItemId:card.itemId,
+    installationBinding:cmd.installationBinding,leaseId:page.leaseId,leaseItemId:card.itemId,
     clock:{bootMarker:'test-boot',monotonicAnchorMilliseconds:1000,monotonicDeltaMilliseconds:0,
-      wallClockAnchor:issued.page.issuedAt,clockProofVersion:1,clockProofStatus:'verified_same_boot'},
+      wallClockAnchor:page.issuedAt,clockProofVersion:1,clockProofStatus:'verified_same_boot'},
     receipt:{id:randomUUID(),attemptNumber:1},
     workEvent:{id:workEventId,subject:{type:'work'},trigger:card.itemType==='manual_target' ? {type:'manual'} : {type:'nfc',assignmentId:card.assignmentId,nfcTagId:card.nfcTagId},
-      target:{targetType:'customer',targetId:card.targetId},occurredAt:issued.page.issuedAt}};
+      target:{targetType:'customer',targetId:card.targetId},occurredAt:page.issuedAt}};
   return evidence;
 }
 it.each([true,false])('checks a valid old lease again after actual revocation (manual=%s)', async manualTarget => {
@@ -472,4 +477,387 @@ it('does not loosen the customer match for new unmasked scans when the setting i
     workEvent:{...context.body,id:randomUUID(),occurredAt:new Date().toISOString(),target:{targetType:'customer',targetId:ids.assignmentA}},
     receipt:{id:randomUUID(),attemptNumber:1}},'person',legacy);
   expect(result.body).toMatchObject({status:'deferred',evidenceStored:false});
+});
+
+// Vorprüfung T-150. Dieselben Datenbank- und HTTP-Fixtures wie die übrigen Fälle.
+it('T150 project stop preserves the project id across removal and switching', async () => {
+  const path = '/v1/lifecycle-events/manual';
+  await assign(true,project,'project');
+  expect((await post(path,manual(project,'project'))).body.decision.status).toBe('time_entry_started');
+  const start = (await db.query('SELECT id,target_type,target_customer_id FROM taptime_server.time_entries WHERE user_id=$1',[employee])).rows;
+  expect(start).toEqual([{id:expect.any(String),target_type:'project',target_customer_id:project}]);
+  await assign(false,project,'project');
+  expect((await post(settings+'change',change(true),'admin-a')).body.enabled).toBe(true);
+  const remote = await leases.issueV3({assignmentReview:true,accessToken:'person',command:command()});
+  expect(remote.status==='ready' && remote.page.items.some(i=>i.itemType==='manual_target' && i.targetId===project)).toBe(true);
+  const source = await readFile(new URL('../../../packages/core/src/business/BusinessEngine.ts',import.meta.url),'utf8');
+  const interval = Number(source.match(/DUPLICATE_WINDOW_MILLISECONDS\s*=\s*([\d_]+)/)?.[1]?.replaceAll('_',''));
+  expect(Number.isFinite(interval)).toBe(true);
+  await new Promise(resolve=>setTimeout(resolve,interval+100));
+  const stop = await post(path,manual(project,'project'));
+  console.log('Projekt',start,stop.body.decision);
+  expect(stop.body.decision).toMatchObject({status:'time_entry_stopped',timeEntryId:start[0].id});
+  expect((await db.query('SELECT status FROM taptime_server.time_entries WHERE user_id=$1',[employee])).rows).toEqual([{status:'stopped'}]);
+});
+
+it('T150 records both substitute taps as distinct cases, without a time entry', async () => {
+  await setStrict();
+  const first = await offlineEvidence();
+  const second = structuredClone(first);
+  second.deviceSequence++;
+  second.workEvent.id=randomUUID();
+  second.receipt.id=randomUUID();
+  second.clock.monotonicDeltaMilliseconds=15000;
+  second.workEvent.occurredAt=new Date(Date.parse(first.workEvent.occurredAt)+second.clock.monotonicDeltaMilliseconds).toISOString();
+  for (const event of [first,second]) {
+    const reply = await post('/v4/lifecycle-events/offline',event);
+    console.log('Vertretung',event.deviceSequence,reply.body);
+    expect(reply.body).toMatchObject({status:'synchronized',decision:{status:'escalation_required',reason:'target_not_assigned'}});
+  }
+  const review = await post('/v5/administration/review-items/query',{...page,expectedMembershipId:admin},'admin-a');
+  const cases = (review.body as unknown as {items:{reviewReason:string}[]}).items.filter(i=>i.reviewReason==='target_not_assigned');
+  const entries = (await db.query('SELECT id FROM taptime_server.time_entries WHERE user_id=$1',[employee])).rows;
+  console.log('Prüffälle',cases,'Zeiten',entries);
+  expect(cases).toHaveLength(2);
+  expect(entries).toEqual([]);
+});
+
+it.each([true,false])('T150 switch to %s while a running entry is stopped', async enabled => {
+  await setStrict(!enabled);
+  const connection=await db.connect();
+  try {
+    await connection.query('BEGIN');
+    const commandId=randomUUID();
+    const {pid}= (await connection.query(`SELECT pg_backend_pid() AS pid,set_config('app.user_id',$1,true),
+      set_config('app.membership_id',$2,true),set_config('app.organization_id',$3,true),
+      set_config('app.membership_role','administrator',true),set_config('app.correlation_id',$4,true)`,
+      [ids.adminA,admin,org,commandId])).rows[0];
+    await connection.query('SET LOCAL ROLE taptime_admin_setup');
+    const result=(await connection.query('SELECT taptime_server.strict_assignments_v1($1,$2) AS value',[enabled,commandId])).rows[0].value;
+    expect(result.enabled).toBe(enabled);
+    const stop=post('/v1/lifecycle-events/manual',manual(ids.customerA,'customer','12000000-0000-4000-8000-000000000002'),'employee-a');
+    const stage = await Promise.race([stop.then(()=> 'finished'), vi.waitFor(async()=>{
+      expect((await db.query('SELECT EXISTS(SELECT FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))) AS waiting',[pid])).rows[0].waiting).toBe(true);
+    },{interval:10,timeout:2500}).then(()=> 'blocked')]);
+    await connection.query('COMMIT');
+    const outcome=await stop;
+    console.log('Umschalten',enabled,stage,outcome.body);
+    expect(outcome.body.decision.status).toBe('time_entry_stopped');
+    expect((await db.query('SELECT status FROM taptime_server.time_entries WHERE id=$1',[ids.timeEntryA])).rows).toEqual([{status:'stopped'}]);
+  } finally { await connection.query('ROLLBACK');connection.release(); }
+});
+
+async function installedApp() {
+  const {execFileSync} = await import('node:child_process');
+  const {mkdir,mkdtemp,writeFile,rm} = await import('node:fs/promises');
+  const {fileURLToPath}=await import('node:url');
+  const root=fileURLToPath(new URL('../../../.t150-review/',import.meta.url));
+  await mkdir(root,{recursive:true});
+  const dir=await mkdtemp(root+'installed-');
+  const files=['work/ProvisionalOwnTime','screens/tapMoment','scan/presentOutcome','offline/OfflineLifecycleClient',
+    'offline/OfflineEvidence','offline/MobileLookupHmac','transport/AuthenticatedHttpRequestExecutor','transport/strictJson',
+    'offline/OfflineCaptureDatabase','offline/OfflineRestoreEvidence','offline/encoding','transport/versionedAppFetch'];
+  for (const file of files) {
+    await mkdir(dir+'/'+file.split('/')[0],{recursive:true});
+    await writeFile(dir+'/'+file+'.ts',execFileSync('git',['show','a450b2d:apps/mobile/src/'+file+'.ts']));
+  }
+  const load=(path:string)=>import(/* @vite-ignore */ dir+'/'+path+'.ts');
+  return { ...(await load(files[0]!)),...(await load(files[1]!)),...(await load(files[3]!)),
+    ...(await load(files[6]!)),...(await load(files[8]!)),...(await load('transport/versionedAppFetch')),dir,clean:()=>rm(dir,{recursive:true,force:true}) };
+}
+
+it('T150 installed v3 app resends the same serialized masked receipt after client restart',async()=>{
+  await setStrict();
+  const app=await installedApp();
+  try {
+    const sqlitePath=new URL('../../mobile/tests/support/NodeSqliteOfflineConnection.ts',import.meta.url);
+    const {NodeSqliteOfflineConnection}=await import(/* @vite-ignore */ sqlitePath.pathname);
+    let lease:unknown;
+    const evidence=await offlineEvidence(false,value=>{lease=value;});
+    const open=async()=>{
+      const store=new app.OfflineCaptureDatabase(async()=>new NodeSqliteOfflineConnection(app.dir+'/phone.sqlite'),new Uint8Array(32).fill(1));
+      expect(await store.initialize()).toEqual({status:'ready'});
+      expect(await store.bindOwner({organizationId:org,userId:employee,membershipId:member,installationBindingDigest:'1'.repeat(64)})).toEqual({status:'ready'});
+      return store;
+    };
+    const mask=(await db.query('SELECT target_masked, target_customer_id, assignment_id FROM taptime_server.offline_capture_lease_items WHERE id=$1',[evidence.leaseItemId])).rows[0];
+    expect(mask).toEqual({target_masked:true,target_customer_id:ids.customerA,assignment_id:evidence.workEvent.target.targetId});
+    for (const retry of [false,true]) {
+      const store=await open();
+      let saved;
+      try {
+        if(!retry){
+          expect(await store.activateLease({page:lease,activationBootMarker:'test-boot',activationMonotonicMilliseconds:1000})).toMatchObject({status:'ready'});
+          expect(await store.appendEvent(evidence)).toMatchObject({status:'ready'});
+        }
+        saved=await store.claimHead(Date.now());
+        expect(saved.command).toEqual(evidence);
+      } finally {await store.close();}
+      const accepts:string[]=[];
+      const request=new app.AuthenticatedHttpRequestExecutor({
+        executeAuthenticatedRequest:(run:(get:()=>string)=>unknown)=>run(()=>'person.test.token')
+      },(url:string,init:RequestInit)=>{accepts.push(new Headers(init.headers).get('accept')!);return fetch(url,init);});
+      const client=new app.OfflineLifecycleClient(new URL('http://127.0.0.1:'+(server.address() as AddressInfo).port),request);
+      const result=await client.ingest(saved.command);
+      const reconciled=await client.reconcile([evidence.workEvent.id]);
+      console.log('Installiert',mask,accepts,result,reconciled);
+      expect(accepts).toEqual([legacy,legacy]);
+      expect(result).toMatchObject({status:'synchronized',idempotentRetry:retry,decision:{status:'escalation_required',reason:'work_event_precedes_previous_accepted_work_event'}});
+      expect(reconciled.status).toBe('ready');
+    }
+    const saved=(await db.query('SELECT reason FROM taptime_server.canonical_decisions WHERE work_event_id=$1',[evidence.workEvent.id])).rows;
+    expect(saved).toEqual([{reason:'target_not_assigned'}]);
+  } finally {await app.clean();}
+});
+
+// VORPRUEFUNG T-150 F1
+it('T150 installed app must not confirm a running shift for a review-only tap',async()=>{
+  await setStrict();
+  const app=await installedApp();
+  try {
+    // The old projector is immutable. First ask for the lease through the installed
+    // transport. If a card reaches the phone, keep the original projection checks.
+    const request = new app.AuthenticatedHttpRequestExecutor({
+      executeAuthenticatedRequest:(run:(get:()=>string)=>unknown)=>run(()=>'person.test.token')
+    });
+    const url = new URL('http://127.0.0.1:'+(server.address() as AddressInfo).port+'/v3/offline-capture-leases');
+    const cmd = command();
+    const response = await request.post(url,JSON.stringify(cmd));
+    expect(response.status).toBe('response');
+    if (response.statusCode === 426) {
+      expect(JSON.parse(response.body)).toMatchObject({error:{code:'app_update_required'}});
+      expect((await db.query('SELECT id FROM taptime_server.offline_capture_leases WHERE membership_id=$1',[member])).rows).toEqual([]);
+      return;
+    }
+    expect(response.statusCode).toBe(200);
+    const item=evidenceFromLease(cmd,JSON.parse(response.body).page,false);
+    const event={...item.workEvent,assignmentId:item.workEvent.trigger.assignmentId,nfcTagId:item.workEvent.trigger.nfcTagId,organizationId:org,triggeredBy:employee};
+    const name=(await db.query('SELECT display_name FROM taptime_server.offline_capture_lease_items WHERE id=$1',[item.leaseItemId])).rows[0].display_name;
+    const projected=app.projectOwnTime({activeTimeId:null,target:null,startedAt:null,breakStartedAt:null,confirmedAt:event.occurredAt},
+      {organizationId:org,userId:employee,membershipId:member},[{sequence:1,displayName:name,event}]);
+    const presenter=new app.TapMomentPresenter();
+    presenter.appended(event.id,name);
+    presenter.projected(event.id,projected,true);
+    const moment=presenter.view.getState().moment;
+    presenter.reset();
+    const serverResult=await post('/v4/lifecycle-events/offline',item,'person',legacy);
+    console.log('Offline a450b2d',moment,'Server',serverResult.body.decision);
+    expect(serverResult.body.decision.status).toBe('escalation_required');
+    expect(moment.title).not.toBe('Zeit läuft');
+    expect(projected.activeRecord).toBeNull();
+  } finally {await app.clean();}
+});
+
+// VORPRUEFUNG T-150 F3
+// TL 4a. Vorbedingung für einen Stopp per Projektkarte, unabhängig vom manuellen Stopp.
+// Schon vor 085 auf Kunden und Pause begrenzt (017, T-128).
+// Bekannter offener Fund F3 der Vorprüfung (älter als T-150, T-128): Projektkarten sind nicht vorgesehen.
+// it.fails hält den Befund sichtbar; wird er behoben, schlägt dieser Test fehl und muss zu it werden.
+it.fails('T150 project card prerequisite: a running project can have an NFC card', async () => {
+  await setStrict();
+  await assign(true,project,'project');
+  const start = await post('/v1/lifecycle-events/manual',manual(project,'project'));
+  expect(start.body.decision.status).toBe('time_entry_started');
+  const tag=randomUUID();
+  await db.query("INSERT INTO taptime_server.nfc_tags(id,organization_id,display_name,payload_value) VALUES($1,$2,'Projektkarte','probe-projekt')",[tag,org]);
+  const card=await db.query(`INSERT INTO taptime_server.nfc_assignments(id,organization_id,nfc_tag_id,target_type,target_customer_id,active)
+    VALUES(gen_random_uuid(),$1,$2,'project',$3,true) RETURNING target_customer_id`,[org,tag,project]);
+  expect(card.rows).toEqual([{target_customer_id:project}]);
+});
+
+// VORPRUEFUNG T-150 F4
+// Bekannter offener Fund F4 der Vorprüfung: 2123eca lässt sich nicht mehr ändern. Rücknahme nur unter den
+// Bedingungen in infrastructure/DEPLOY.md (kein Betrieb hat den Schalter je eingeschaltet).
+it.fails('T150 rollback keeps a queued substitute receipt processable on the previous server',async()=>{
+  await setStrict();
+  const evidence=await offlineEvidence();
+  expect(evidence.workEvent.target.targetId).toBe(ids.assignmentA);
+  await setStrict(false);
+  const outcome = await ingestOnPreviousServer(evidence);
+  const rows=(await db.query('SELECT id FROM taptime_server.work_events WHERE id=$1',[evidence.workEvent.id])).rows;
+  console.log('Rollback 2123eca',outcome,rows);
+  expect(['synchronized','review_pending']).toContain(outcome.status);
+  expect(rows).toEqual([{id:evidence.workEvent.id}]);
+});
+
+it('T150 rollback before the first activation accepts a normal receipt exactly once on 2123eca',async()=>{
+  const evidence = await offlineEvidence();
+  expect(evidence.workEvent.target.targetId).toBe(ids.customerA);
+  for (const retry of [false,true]) {
+    expect(await ingestOnPreviousServer(evidence)).toMatchObject({
+      status:'synchronized',idempotentRetry:retry,decision:{status:'time_entry_started'},
+    });
+  }
+  expect((await db.query('SELECT status FROM taptime_server.time_entries WHERE user_id=$1',[employee])).rows)
+    .toEqual([{status:'started'}]);
+});
+
+async function ingestOnPreviousServer(evidence:Awaited<ReturnType<typeof offlineEvidence>>) {
+  const {execFileSync}=await import('node:child_process');
+  const {mkdir,mkdtemp,writeFile,rm}=await import('node:fs/promises');
+  const {fileURLToPath}=await import('node:url');
+  const root=fileURLToPath(new URL('../../../.t150-review/',import.meta.url));
+  await mkdir(root,{recursive:true});
+  const dir=await mkdtemp(root+'previous-');
+  try {
+    const prefix='apps/backend-offline-sync/src/';
+    const files=execFileSync('git',['ls-tree','--full-tree','--name-only','2123eca:'+prefix],{encoding:'utf8'}).trim().split('\n');
+    for (const file of files.filter(f=>f.endsWith('.ts'))) {
+      await writeFile(dir+'/'+file,execFileSync('git',['show','2123eca:'+prefix+file]));
+    }
+    const previous=await import(/* @vite-ignore */ dir+'/OfflineLifecycleIngestionCoordinator.ts');
+    return await new previous.OfflineLifecycleIngestionCoordinator(db,verifier)
+      .ingest({accessToken:'person',command:evidence});
+  } finally {await rm(dir,{recursive:true,force:true});}
+}
+
+const leasePath = '/v3/offline-capture-leases';
+const querySetting = () => post(settings+'query',{expectedMembershipId:admin},'admin-a');
+const device = (key:number) => ({...command(),installationBinding:Buffer.alloc(32,key).toString('base64url')});
+
+it('T150 preflight counts each device with a live legacy lease once and blocks a stale activation',async()=>{
+  expect((await querySetting()).body).toMatchObject({enabled:false,updateRequiredCount:0});
+  expect((await post(leasePath,device(9),'employee-b',legacy)).status).toBe(200);
+  expect((await post(leasePath,device(1))).status).toBe(200);
+  expect((await querySetting()).body).toMatchObject({updateRequiredCount:0});
+  for (const [version,key] of [[1,2],[2,2],[3,3]]) {
+    expect((await post('/v'+version+'/offline-capture-leases',device(key!),'person','application/json')).status).toBe(200);
+  }
+  // A later v4 request cannot retract an older offline grant, even on the same device.
+  expect((await post(leasePath,device(3))).status).toBe(200);
+  expect((await querySetting()).body).toMatchObject({enabled:false,updateRequiredCount:2});
+  const blocked = await post(settings+'change',change(true),'admin-a');
+  expect(blocked.status).toBe(409);
+  expect(blocked.body).toMatchObject({enabled:false,updateRequiredCount:2});
+  expect((await db.query("SELECT id FROM taptime_server.audit_events WHERE event_type='StrictAssignmentsChanged'")).rows).toEqual([]);
+  expect((await querySetting()).body.enabled).toBe(false);
+  await db.query("UPDATE taptime_server.memberships SET revoked_at=clock_timestamp(),row_version=row_version+1 WHERE id=$1",[member]);
+  expect((await querySetting()).body).toMatchObject({updateRequiredCount:0});
+  expect((await post(settings+'change',change(true),'admin-a')).body.enabled).toBe(true);
+});
+
+it('T150 preflight includes pre-migration leases but releases expired grants',async()=>{
+  const ready = await post(leasePath,device(1));
+  expect(ready.status).toBe(200);
+  // Same columns as before 085. The original, updated lease remains immutable.
+  const legacyLease = (expired:boolean) => db.query(`INSERT INTO taptime_server.offline_capture_leases
+    (id,organization_id,installation_id,identity_binding_id,user_id,membership_id,membership_row_version,
+     membership_role,issued_at,expires_at,configuration_revision,item_count,serialized_bytes,manifest_digest,
+     lease_schema_version,manifest_version)
+    SELECT gen_random_uuid(),organization_id,installation_id,identity_binding_id,user_id,membership_id,membership_row_version,
+      membership_role,issued_at-$1::interval,expires_at-$1::interval,configuration_revision,item_count,serialized_bytes,
+      manifest_digest,lease_schema_version,manifest_version FROM taptime_server.offline_capture_leases
+      WHERE membership_id=$2 ORDER BY issued_at DESC LIMIT 1`,[expired?'1 day':'0',member]);
+  await legacyLease(true);
+  expect((await querySetting()).body).toMatchObject({updateRequiredCount:0});
+  await legacyLease(false);
+  expect((await post(settings+'change',change(true),'admin-a')).body).toMatchObject({enabled:false,updateRequiredCount:1});
+});
+
+it.each([1,2,3])('T150 protects issue, replay and pages on lease v%s',async version=>{
+  expect((await post(settings+'change',change(true),'admin-a')).body.enabled).toBe(true);
+  const path = '/v'+version+'/offline-capture-leases';
+  const cmd = command();
+  const issued = await post(path,cmd);
+  expect(issued.status).toBe(200);
+  const {leaseId} = (issued.body as unknown as {page:{leaseId:string}}).page;
+  const next = {leaseId,cursor:Buffer.from('00000000-0000-4000-8000-000000000001').toString('base64url'),limit:10};
+  expect((await post(path+'/page',next)).status).toBe(200);
+  for (const [route,body] of [[path,command()],[path,cmd],[path+'/page',next]] as const) {
+    expect(await post(route,body,'person',legacy)).toMatchObject({status:426,body:{error:{code:'app_update_required'}}});
+  }
+  expect((await post(settings+'change',change(false),'admin-a')).body.enabled).toBe(false);
+  // Issued pages cannot be downgraded after disabling, including retries of the same command.
+  expect((await post(path,cmd,'person',legacy)).status).not.toBe(200);
+  expect((await post(path+'/page',next,'person',legacy)).status).not.toBe(200);
+  expect((await post(path,command(),'person',legacy)).status).toBe(200);
+});
+
+it.each(['off','assigned','running'])('T150 queued masked tap stays in review after %s, including retry',async changeKind=>{
+  await setStrict();
+  const evidence = await offlineEvidence();
+  if (changeKind==='assigned') await assign();
+  else await setStrict(false);
+  if (changeKind==='running') {
+    expect((await post('/v1/lifecycle-events/manual',manual(ids.customerA))).body.decision.status).toBe('time_entry_started');
+  }
+  for (const retry of [false,true]) {
+    expect((await post('/v4/lifecycle-events/offline',evidence)).body).toMatchObject({
+      status:'synchronized',idempotentRetry:retry,decision:{status:'escalation_required',reason:'target_not_assigned'},
+    });
+  }
+  expect((await db.query('SELECT id FROM taptime_server.work_events WHERE id=$1',[evidence.workEvent.id])).rows)
+    .toEqual([{id:evidence.workEvent.id}]);
+  expect((await db.query('SELECT status FROM taptime_server.time_entries WHERE user_id=$1',[employee])).rows)
+    .toEqual(changeKind==='running'?[{status:'started'}]:[]);
+});
+
+it('T150 lease setting reads only the current organization and no extra columns',async()=>{
+  const c = await db.connect();
+  try {
+    await c.query('BEGIN');
+    await c.query("SELECT set_config('app.organization_id',$1,true)",[org]);
+    await c.query('SET LOCAL ROLE taptime_offline_lease_issuer');
+    expect((await c.query('SELECT id,strict_assignments_enabled FROM taptime_server.organizations')).rows)
+      .toEqual([{id:org,strict_assignments_enabled:false}]);
+    expect((await c.query(`SELECT column_name FROM information_schema.column_privileges
+      WHERE grantee=current_user AND table_schema='taptime_server' AND table_name='organizations'
+      AND privilege_type='SELECT' ORDER BY column_name`)).rows.map(r=>r.column_name))
+      .toEqual(['id','strict_assignments_enabled']);
+    await c.query('RESET ROLE');
+    expect((await c.query(`SELECT column_name FROM information_schema.column_privileges
+      WHERE grantee='taptime_admin_setup_data_function_owner' AND table_schema='taptime_server'
+      AND table_name='offline_capture_leases' AND privilege_type='SELECT' ORDER BY column_name`)).rows.map(r=>r.column_name))
+      .toEqual(['assignment_review_supported','expires_at','installation_id','membership_id','organization_id']);
+  } finally {await c.query('ROLLBACK');c.release();}
+});
+
+it('T150 lease waits for activation and refuses the old app after commit',async()=>{
+  const c = await db.connect();
+  try {
+    await c.query('BEGIN');
+    const {pid} = (await c.query('SELECT pg_backend_pid() AS pid')).rows[0];
+    await c.query('UPDATE taptime_server.organizations SET strict_assignments_enabled=true,row_version=row_version+1 WHERE id=$1',[org]);
+    const pending = post(leasePath,command(),'person','application/json');
+    await vi.waitFor(async()=>expect((await db.query(`SELECT EXISTS (SELECT FROM pg_stat_activity
+      WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))) AS waiting`,[pid])).rows[0].waiting).toBe(true));
+    await c.query('COMMIT');
+    expect((await pending).status).toBe(426);
+    expect((await db.query('SELECT id FROM taptime_server.offline_capture_leases WHERE membership_id=$1',[member])).rows).toEqual([]);
+  } finally {await c.query('ROLLBACK');c.release();}
+});
+
+it.each(['admin-a','lead'])('T150 keeps legacy self capture for %s after activation',async who=>{
+  expect((await post(settings+'change',change(true),'admin-a')).body.enabled).toBe(true);
+  const cmd = command();
+  const issued = await post(leasePath,cmd,who,'application/json');
+  expect(issued.status).toBe(200);
+  expect(JSON.stringify(issued.body)).toContain(hidden);
+  const {leaseId} = (issued.body as unknown as {page:{leaseId:string}}).page;
+  const next = {leaseId,cursor:Buffer.from('00000000-0000-4000-8000-000000000001').toString('base64url'),limit:10};
+  expect((await post(leasePath+'/page',next,who,'application/json')).status).toBe(200);
+  expect((await post(leasePath,cmd,who,'application/json')).body).toMatchObject({idempotentRetry:true});
+  expect((await post(settings+'change',change(false),'admin-a')).body.enabled).toBe(false);
+  expect((await post(settings+'change',change(true),'admin-a')).body).toMatchObject({enabled:false,updateRequiredCount:1});
+});
+
+it('T150 installed transport requests an update only while strict assignment is enabled', async () => {
+  const app = await installedApp();
+  try {
+    const {android} = JSON.parse(await readFile(new URL('../src/minimumAppBuilds.json',import.meta.url),'utf8'));
+    const update = vi.fn();
+    const send = app.versionedAppFetch(fetch, {platform:'android',build:android,commit:'a'.repeat(40)}, update);
+    const request = new app.AuthenticatedHttpRequestExecutor({
+      executeAuthenticatedRequest:(run:(get:()=>string)=>unknown)=>run(()=>'person.test.token')
+    }, send);
+    const endpoint = new URL('http://127.0.0.1:'+(server.address() as AddressInfo).port+leasePath);
+    const body = JSON.stringify(command());
+    expect((await post(settings+'change',change(true),'admin-a')).body.enabled).toBe(true);
+    expect(await request.post(endpoint,body)).toMatchObject({status:'response',statusCode:426});
+    expect(update.mock.calls).toEqual([['person.test.token']]);
+    expect((await post(settings+'change',change(false),'admin-a')).body.enabled).toBe(false);
+    expect(await request.post(endpoint,body)).toMatchObject({status:'response',statusCode:200});
+    expect(update).toHaveBeenCalledTimes(1);
+    expect((await querySetting()).body).toMatchObject({enabled:false,updateRequiredCount:1});
+  } finally { await app.clean(); }
 });
