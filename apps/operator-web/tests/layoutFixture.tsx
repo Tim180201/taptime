@@ -38,4 +38,5 @@ const runtime = new OperatorRuntime(auth, sessionStorage, async (input,init) => 
   if (!(path in replies)) throw new Error('Unexpected test request');
   return Response.json(replies[path]);
 });
+if (variant === 't184-render-error') runtime.getSnapshot = () => { throw new Error('Synthetic render failure'); };
 createRoot(document.getElementById('root')!).render(<App runtime={runtime} />);
