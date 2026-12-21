@@ -5,12 +5,12 @@ Klammern, Einzelheiten in Git. Erledigte Zeilen werden entfernt, nicht durchgest
 als diese Liste. Einordnung in die Analyse-Pakete mit B16. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
 
 - **T-150, Review (P2):** Schalten zwei Administratoren die strenge Zuordnung gleichzeitig, kann eine Änderung mit einem
-  Datenbankkonflikt enden; das Portal zeigt dann „konnte nicht bestätigt werden“ und lädt neu. Ändert sich eine Zuordnung
+  Datenbankkonflikt enden; das Portal sagt dann, dass sie nicht bestätigt ist, und bietet „Erneut versuchen“ an. Ändert sich eine Zuordnung
   genau zwischen Lesen und Übertragen einer Karte über die alte Online-Route, bleibt der Beleg zuerst auf dem Handy.
 - **T-150, Durchsicht (P3):** Installierte Apps zeigen bei einem solchen Prüffall einen allgemeinen Grund und als Ziel
   „Karte zur Prüfung“. Abgelaufene Ziele blendet erst der nächste App-Build aus einer offenen Auswahl aus.
-- **T-183, Review (P2):** Wird die Personalnummer in einem zweiten offenen Fenster nachgetragen, zeigt das erste den alten
-  Stand bis zum Neuladen. Die Datenbank verhindert das Überschreiben.
+- **T-183, Review (P2):** Wird ein Zugang in einem zweiten Fenster entzogen, bleibt die offene Liste im ersten bis zum
+  Neuladen veraltet. Falsches Speichern verhindert die Datenbank.
 - **T-182, Development (P3):** Ohne Vergleich mit dem gesehenen Stand bleiben Zeitlöschungen, Zeitkommentare,
   Standortzuweisungen und die Zuordnung von Kunden und Projekten zu Beschäftigten. Installierte Apps benutzen beim Löschen
   und Umbenennen von Kunden weiter die alten Routen ohne Vergleich.
