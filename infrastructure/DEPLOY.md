@@ -37,6 +37,17 @@ npm-Funden läuft die Imageprüfung. Ein roter Lauf erscheint in GitHub Actions 
 blockiert keine Auslieferung. Der Betrieb prüft den Bericht und die Benachrichtigung
 für fehlgeschlagene Läufe. Für eine Probe den Workflow manuell starten.
 
+Die [Rückstellungen](../.github/audit-deferred.json) gelten nur für die dort genannten
+npm-Meldungen vom 21.12.2026 und die angegebenen Paketpfade und Versionen. Der Betrieb
+prüft neue oder geänderte Meldungen, ergänzt oder erneuert einzelne Einträge per Review
+mit Grund und Ablaufdatum und entfernt erledigte Einträge. Ab 00:00 UTC am Ablauftag
+zählen noch offene Meldungen wieder als Fehler. Fehler beim Abruf oder Auswerten und
+Image-Funde bleiben rot. Die Liste gilt nur für den Wochenlauf.
+
+Bei Dependabot-Updates Tag und Index-Digest zusammen prüfen. Dieselbe Referenz in
+Dockerfile, Compose und je nach Image auch in Deploy-Controller, Backup-Beispiel und
+CI nachziehen. Bookworm und Alpine haben getrennte Indizes.
+
 ### Vor dem ersten Wechsel
 
 1. CI mit den neuen Images einschließlich Caddy, Wiederherstellung und Zeitpunkt-Restore
@@ -49,8 +60,9 @@ für fehlgeschlagene Läufe. Für eine Probe den Workflow manuell starten.
    `/var/lib/taptime-deploy/postgres-volume` abgleichen. Nur wenn die Datei fehlt, gilt
    `taptime-postgres-data`. Bei Abweichung stoppen. Sicherung, WAL-Fortschritt und
    Wiederherstellung müssen aktuell und erfolgreich sein.
-3. Root stellt `postgres:17.12-bookworm` bereit und setzt in `/etc/taptime-backup/config`
-   den Wert `RESTORE_IMAGE='postgres:17.12-bookworm'` wie im [Beispiel](backup/backup.conf.example).
+3. Root stellt das PostgreSQL-Image aus [Compose](docker-compose.server.yml) mit Tag und
+   Digest bereit und übernimmt die vollständige Zeile `RESTORE_IMAGE` aus dem
+   [Beispiel](backup/backup.conf.example) in `/etc/taptime-backup/config`.
    Modus 0600, Eigentümer root und getrennt verwahrte Kopie prüfen. Der Deploy ersetzt
    diese Datei nicht. Vor dem Wechsel `taptime-restore-verify` mit dem neuen Image
    erfolgreich durchlaufen lassen. Bei einem Fehler den bisherigen Wert wiederherstellen

@@ -8,6 +8,8 @@
 - Schließt du auf Android den Kartenleser, sagt dir die App, wie viele Karten du noch einmal ans Handy halten musst.
 - „Zeit beenden“ funktioniert auch, wenn sich währenddessen der Name deines Arbeitsziels ändert.
 - Erkennt die App ohne Netz einen Stopp direkt nach Pausenbeginn als doppelte Erfassung, zeigt sie „Schon erfasst.“ an. Die Pause läuft weiter.
+- Der Betrieb kann die geprüften Basis- und Dienstimages auch dann erneut verwenden, wenn der Anbieter dieselbe Versionsnummer neu vergibt.
+- Die wöchentliche Sicherheitsprüfung zeigt zurückgestellte Paketmeldungen mit Grund und Frist getrennt von neuen oder geänderten Meldungen an.
 - Wenn viele Beschäftigte über dasselbe WLAN stempeln, hat jedes angemeldete Konto ein eigenes Anfragelimit.
 - Portal, Betreiber-Web und Website übertragen statische Dateien komprimiert, wenn der Browser das unterstützt.
 - Die Webseiten bieten nur die erreichbaren HTTP-Versionen 1.1 und 2 an.

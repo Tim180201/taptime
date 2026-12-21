@@ -1,5 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
 import { get as httpGet } from 'node:http';
 import { get as httpsGet } from 'node:https';
+
+export const caddyImage: string = parse(readFileSync(
+  new URL('../../docker-compose.server.yml', import.meta.url), 'utf8',
+)).services.caddy.image;
 
 // Production site addresses select the routes in tests too. Only the transport and ports change.
 export function localListeners(source: string): string {

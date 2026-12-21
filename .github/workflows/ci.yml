@@ -343,7 +343,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17.12-alpine
+        image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         env:
           POSTGRES_DB: taptime_b3
           POSTGRES_PASSWORD: postgres
@@ -400,7 +400,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17.12-alpine
+        image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         env:
           POSTGRES_DB: taptime_b4
           POSTGRES_PASSWORD: postgres
@@ -462,7 +462,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17.12-alpine
+        image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         env:
           POSTGRES_DB: taptime_b5
           POSTGRES_PASSWORD: postgres
@@ -525,7 +525,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17.12-alpine
+        image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         env:
           POSTGRES_DB: taptime_b6
           POSTGRES_PASSWORD: postgres
@@ -600,7 +600,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17.12-alpine
+        image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         env:
           POSTGRES_DB: taptime_c2
           POSTGRES_PASSWORD: postgres
@@ -670,7 +670,7 @@ jobs:
           npm run verify-migrations --workspace=@taptime/backend-schema
 
       - name: Pull the pinned PostgreSQL image for the physical restore tests
-        run: docker pull postgres:17.12-bookworm
+        run: docker pull postgres:17.12-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
 
       - name: Typecheck and test complete offline synchronization against direct PostgreSQL 17
         run: |
@@ -703,7 +703,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17.12-alpine
+        image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         env:
           POSTGRES_DB: taptime_c3b
           POSTGRES_PASSWORD: postgres
@@ -770,7 +770,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17.12-alpine
+        image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         env:
           POSTGRES_DB: taptime_c3c
           POSTGRES_PASSWORD: postgres
@@ -848,7 +848,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17.12-alpine
+        image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         env:
           POSTGRES_DB: taptime_da2
           POSTGRES_PASSWORD: postgres
@@ -922,7 +922,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17.12-alpine
+        image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         env:
           POSTGRES_DB: taptime_da2_boundary
           POSTGRES_PASSWORD: postgres
@@ -981,7 +981,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17.12-alpine
+        image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         env:
           POSTGRES_DB: taptime_da3
           POSTGRES_PASSWORD: postgres

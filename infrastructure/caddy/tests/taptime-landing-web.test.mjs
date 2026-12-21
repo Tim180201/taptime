@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { build } from 'vite';
 import YAML from 'yaml';
-import { localListeners, requestSite } from './localCaddy.mts';
+import { caddyImage, localListeners, requestSite } from './localCaddy.mts';
 const id=`t031-landing-${process.pid}`;
 const root=mkdtempSync(join(process.cwd(),'.t031-local-'));
 const docker=(...args)=>execFileSync('docker',args,{encoding:'utf8',stdio:['pipe','pipe','pipe']}).trim();
@@ -69,7 +69,7 @@ exec /usr/bin/curl "$@"
   oldHash=execFileSync('docker',['run','--rm','-i','--entrypoint','caddy','taptime-t031-tools:local','hash-password'],{input:oldPassword+'\n',encoding:'utf8'}).trim();
   execFileSync('docker',['run','--rm','-i','--volume',`${id}-auth:/auth`,'--entrypoint','sh','taptime-t031-tools:local','-c','chmod 700 /auth; umask 077; cat > /auth/password.hash'],{input:oldHash+'\n'});
   docker('run','-d','--name',id,'--label',`com.docker.compose.project=${id}`,'--label','com.docker.compose.service=caddy','--network',id,'--network-alias','tb-infra.de','-p','127.0.0.1:0:8080',
-    '--volume',`${root}/Caddyfile:/etc/caddy/Caddyfile:ro`,'--volume',`${root}/landing-web:/srv/landing-web`,'--volume',`${id}-auth:/srv/landing-auth:ro`,'caddy:2.11.9-alpine');
+    '--volume',`${root}/Caddyfile:/etc/caddy/Caddyfile:ro`,'--volume',`${root}/landing-web:/srv/landing-web`,'--volume',`${id}-auth:/srv/landing-auth:ro`,caddyImage);
   docker('exec',id,'ln','-s','releases/abcdef0','/srv/landing-web/current');
   port=docker('inspect','--format','{{(index (index .NetworkSettings.Ports "8080/tcp") 0).HostPort}}',id);
   for(let attempt=0;attempt<30;attempt++){try {if((await requestHost('tb-infra.de','/')).status===401)return;} catch{} await new Promise(resolve=>setTimeout(resolve,100));}

@@ -8,7 +8,7 @@ import { after, before, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { connect, rootCertificates } from 'node:tls';
 import { parse } from 'yaml';
-import { httpsSiteNames, requestSite } from './localCaddy.mts';
+import { caddyImage, httpsSiteNames, requestSite } from './localCaddy.mts';
 const supabaseOrigin = new URL(JSON.parse(readFileSync('apps/mobile/eas.json', 'utf8')).build['production-validation'].env.EXPO_PUBLIC_SUPABASE_URL).origin;
 const id=`t068b-caddy-${process.pid}`;
 const root=mkdtempSync(join(tmpdir(),'t068b-caddy-'));
@@ -55,7 +55,7 @@ before(async()=>{
   const config=production.replace(/^\{/, '{\n local_certs\n skip_install_trust');
   writeFileSync(join(root,'Caddyfile'),config);
   mkdirSync(join(root,'landing-auth'));
-  const hash=execFileSync('docker',['run','--rm','-i','caddy:2.11.9-alpine','caddy','hash-password'],{input:'test-only-discarded-value\n',encoding:'utf8'});
+  const hash=execFileSync('docker',['run','--rm','-i',caddyImage,'caddy','hash-password'],{input:'test-only-discarded-value\n',encoding:'utf8'});
   writeFileSync(join(root,'landing-auth/password.hash'),hash);
   writeFileSync(join(root,'secret'),'synthetic-proxy-proof');
   for(const web of ['admin-web','operator-web']){
@@ -71,7 +71,7 @@ before(async()=>{
   writeFileSync(join(root, 'admin-web/assets/legacy.js'), 'legacy');
   docker('network','create',id);
   docker('run','-d','--name',`${id}-backend`,'--network',id,'--network-alias','backend-api','node:24.24.0-alpine','node','-e',"require('node:http').createServer((req,res)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify({headers:req.headers,path:req.url}));}).listen(3000)");
-  docker('create','--name',id,'--network',id,'-p','127.0.0.1:0:443','-p','127.0.0.1:0:80','caddy:2.11.9-alpine','caddy','run','--config','/tmp/Caddyfile','--adapter','caddyfile');
+  docker('create','--name',id,'--network',id,'-p','127.0.0.1:0:443','-p','127.0.0.1:0:80',caddyImage,'caddy','run','--config','/tmp/Caddyfile','--adapter','caddyfile');
   docker('cp',join(root,'Caddyfile'),`${id}:/tmp/Caddyfile`);
   // docker cp requires the destination parent, so use existing /srv for web data.
   docker('cp',join(root,'admin-web'),`${id}:/srv/admin-web`);docker('cp',join(root,'operator-web'),`${id}:/srv/operator-web`);

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+caddy_image="$(node -p "require('./infrastructure/caddy/tests/localCaddy.mts').caddyImage")"
 test_id="taptime-caddy-forwarding-$$"
 test_directory="$(mktemp -d "/tmp/${test_id}.XXXXXX")"
 network_name="${test_id}-network"
@@ -50,17 +51,17 @@ printf 'abcdef0\n' > "$test_directory/admin-web/current/version.txt"
 printf 'legacy\n' > "$test_directory/admin-web/assets/legacy.js"
 printf 'release\n' > "$test_directory/admin-web/releases/abcdef0/assets/release.js"
 
-docker create --name "$validation_name" caddy:2.11.9-alpine \
+docker create --name "$validation_name" "$caddy_image" \
   caddy validate --config /tmp/T026-Caddyfile --adapter caddyfile >/dev/null
 docker cp infrastructure/caddy/Caddyfile "$validation_name:/tmp/T026-Caddyfile"
 mkdir -p "$test_directory/landing-auth"
-printf 'test-only-discarded-value\n' | docker run --rm -i caddy:2.11.9-alpine caddy hash-password > "$test_directory/landing-auth/password.hash"
+printf 'test-only-discarded-value\n' | docker run --rm -i "$caddy_image" caddy hash-password > "$test_directory/landing-auth/password.hash"
 docker cp "$test_directory/landing-auth" "$validation_name:/srv/landing-auth"
 docker start --attach "$validation_name"
 
 docker create --name "$cache_name" \
   --publish 127.0.0.1:0:8080 \
-  caddy:2.11.9-alpine caddy run --config /tmp/admin-web-cache.caddyfile --adapter caddyfile \
+  "$caddy_image" caddy run --config /tmp/admin-web-cache.caddyfile --adapter caddyfile \
   >/dev/null
 docker cp infrastructure/caddy/tests/admin-web-cache.caddyfile \
   "$cache_name:/tmp/admin-web-cache.caddyfile"
@@ -169,7 +170,7 @@ docker run --detach --name "$backend_name" --network "$network_name" \
   >/dev/null
 docker create --name "$caddy_name" --network "$network_name" \
   --publish 127.0.0.1:0:8080 \
-  caddy:2.11.9-alpine caddy run --config /tmp/forwarding.caddyfile \
+  "$caddy_image" caddy run --config /tmp/forwarding.caddyfile \
   >/dev/null
 node - "$test_directory/forwarding.caddyfile" <<'NODE'
 const fs = require('node:fs');

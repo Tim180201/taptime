@@ -20,7 +20,11 @@ jobs:
         with:
           node-version: 24.24.0
       - name: Audit locked npm dependencies without installing packages
-        run: npm audit --package-lock-only
+        shell: bash
+        run: |
+          status=0
+          npm audit --package-lock-only --json > "$RUNNER_TEMP/npm-audit.json" || status=$?
+          node .github/scripts/audit-status.mjs "$status" < "$RUNNER_TEMP/npm-audit.json"
       - name: Scan public server and base images, even after npm findings
         if: ${{ !cancelled() }}
         shell: bash

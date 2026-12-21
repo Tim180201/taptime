@@ -1,0 +1,406 @@
+{
+  "@expo/cli": {
+    "expires": "2027-01-05",
+    "reason": "Expo-CLI mit dem App-Build und den Geräteprüfungen aktualisieren.",
+    "finding": {
+      "severity": "high",
+      "direct": false,
+      "nodes": [
+        "node_modules/@expo/cli@57.0.4"
+      ],
+      "via": [
+        "via zod"
+      ]
+    }
+  },
+  "@expo/config-plugins": {
+    "expires": "2027-01-05",
+    "reason": "Änderungen an der nativen Konfiguration im nächsten App-Build prüfen.",
+    "finding": {
+      "severity": "moderate",
+      "direct": false,
+      "nodes": [
+        "node_modules/@expo/config-plugins@57.0.10"
+      ],
+      "via": [
+        "via xcode"
+      ]
+    }
+  },
+  "@expo/fingerprint": {
+    "expires": "2027-01-05",
+    "reason": "Änderungen an der Expo-Buildkennung mit den nativen Builds abgleichen.",
+    "finding": {
+      "severity": "moderate",
+      "direct": false,
+      "nodes": [
+        "node_modules/@expo/fingerprint@0.20.2"
+      ],
+      "via": [
+        "via minimatch"
+      ]
+    }
+  },
+  "@xmldom/xmldom": {
+    "expires": "2027-01-05",
+    "reason": "Beide XML-Abhängigkeiten gemeinsam mit den App-Bauwerkzeugen prüfen.",
+    "finding": {
+      "severity": "high",
+      "direct": false,
+      "nodes": [
+        "node_modules/@xmldom/xmldom@0.8.13",
+        "node_modules/plist/node_modules/@xmldom/xmldom@0.9.10"
+      ],
+      "via": [
+        "GHSA-27p8-2357-5qqv #1193699 high",
+        "GHSA-27p8-2357-5qqv #1193700 high",
+        "GHSA-3px3-54cx-rmw9 #1193701 high",
+        "GHSA-4w3w-2rp5-g8jm #1193692 high",
+        "GHSA-4w3w-2rp5-g8jm #1193693 high",
+        "GHSA-6gmq-8vp8-gcm6 #1158517 moderate",
+        "GHSA-6gmq-8vp8-gcm6 #1158518 moderate",
+        "GHSA-6h8r-xr42-gp59 #1193704 moderate",
+        "GHSA-6h8r-xr42-gp59 #1193705 moderate",
+        "GHSA-6mj3-qw4j-hgrw #1193671 high",
+        "GHSA-8344-3jmq-59r6 #1193707 high",
+        "GHSA-8344-3jmq-59r6 #1193708 high",
+        "GHSA-93r5-fhx6-vmg9 #1193714 high",
+        "GHSA-93r5-fhx6-vmg9 #1193715 high",
+        "GHSA-965w-775f-mr7g #1193711 high",
+        "GHSA-965w-775f-mr7g #1193712 high",
+        "GHSA-c7q8-3ch8-vqpv #1193695 high",
+        "GHSA-c7q8-3ch8-vqpv #1193696 high",
+        "GHSA-g53g-w8rj-fmg7 #1193687 high",
+        "GHSA-vr34-hp96-76pp #1193702 high",
+        "GHSA-w2rr-34g9-rvrj #1193689 high",
+        "GHSA-w2rr-34g9-rvrj #1193690 high",
+        "GHSA-x4fp-j954-r2f4 #1193709 high"
+      ]
+    }
+  },
+  "baseline-browser-mapping": {
+    "expires": "2027-01-05",
+    "reason": "Neue Browserziele mit den erzeugten Web- und App-Bündeln prüfen.",
+    "finding": {
+      "severity": "moderate",
+      "direct": false,
+      "nodes": [
+        "node_modules/baseline-browser-mapping@2.10.42"
+      ],
+      "via": [
+        "GHSA-w5vr-8v7q-w6rv #1193686 moderate"
+      ]
+    }
+  },
+  "brace-expansion": {
+    "expires": "2027-01-05",
+    "reason": "Dateimuster der Bauwerkzeuge im nächsten Build prüfen.",
+    "finding": {
+      "severity": "high",
+      "direct": false,
+      "nodes": [
+        "node_modules/brace-expansion@5.0.9"
+      ],
+      "via": [
+        "GHSA-6j4f-fj2g-mc7p #1240111 high",
+        "GHSA-q2hr-2g5m-vwhr #1240103 moderate",
+        "GHSA-qhr7-859c-m2p7 #1240107 high"
+      ]
+    }
+  },
+  "browserslist": {
+    "expires": "2027-01-05",
+    "reason": "Geänderte Zielbrowser mit den Web- und App-Builds abgleichen.",
+    "finding": {
+      "severity": "high",
+      "direct": false,
+      "nodes": [
+        "node_modules/browserslist@4.28.4"
+      ],
+      "via": [
+        "GHSA-73wf-gq98-2v4g #1153172 high",
+        "GHSA-c83g-rgw3-j3cx #1153171 high"
+      ]
+    }
+  },
+  "compression": {
+    "expires": "2027-01-05",
+    "reason": "Kompatibilität mit dem Entwicklungsserver beim App-Update prüfen.",
+    "finding": {
+      "severity": "high",
+      "direct": false,
+      "nodes": [
+        "node_modules/compression@1.8.1"
+      ],
+      "via": [
+        "GHSA-vc2v-76pw-4v95 #1241221 high"
+      ]
+    }
+  },
+  "cross-spawn": {
+    "expires": "2027-01-05",
+    "reason": "Prozessstarts der Bauwerkzeuge im gesonderten Build prüfen. Wegen kritischer Einstufung zuerst bearbeiten.",
+    "finding": {
+      "severity": "critical",
+      "direct": false,
+      "nodes": [
+        "node_modules/cross-spawn@7.0.6"
+      ],
+      "via": [
+        "GHSA-ghv9-86vm-4v8m #1250823 critical",
+        "GHSA-m6qr-m48x-3xhh #1251546 high",
+        "GHSA-w3gc-668g-rf8f #1251581 high"
+      ]
+    }
+  },
+  "css-select": {
+    "expires": "2027-01-05",
+    "reason": "Auswahl von SVG-Elementen mit react-native-svg am Gerät prüfen.",
+    "finding": {
+      "severity": "moderate",
+      "direct": false,
+      "nodes": [
+        "node_modules/css-select@5.2.2"
+      ],
+      "via": [
+        "via css-what"
+      ]
+    }
+  },
+  "css-what": {
+    "expires": "2027-01-05",
+    "reason": "CSS-Selektoren mit der SVG-Darstellung am Gerät prüfen.",
+    "finding": {
+      "severity": "moderate",
+      "direct": false,
+      "nodes": [
+        "node_modules/css-what@6.2.2"
+      ],
+      "via": [
+        "GHSA-2xp8-p559-r942 #1252498 moderate",
+        "GHSA-4x64-245j-54h4 #1252497 moderate",
+        "GHSA-9j36-46c5-8qff #1252499 moderate"
+      ]
+    }
+  },
+  "expo": {
+    "expires": "2027-01-05",
+    "reason": "SDK-Wechsel erfordert einen neuen App-Build und Gerätetest.",
+    "finding": {
+      "severity": "moderate",
+      "direct": true,
+      "nodes": [
+        "node_modules/expo@57.0.2"
+      ],
+      "via": [
+        "via @expo/fingerprint"
+      ]
+    }
+  },
+  "glob": {
+    "expires": "2027-01-05",
+    "reason": "Dateiauswahl der Bauwerkzeuge mit den erzeugten Bündeln prüfen.",
+    "finding": {
+      "severity": "moderate",
+      "direct": false,
+      "nodes": [
+        "node_modules/glob@13.0.6"
+      ],
+      "via": [
+        "GHSA-3g3m-2fjr-6pw4 #1250742 moderate",
+        "GHSA-c6wh-w8c3-cv3g #1251594 moderate",
+        "GHSA-qxr8-q827-836c #1250818 moderate",
+        "via minimatch"
+      ]
+    }
+  },
+  "image-size": {
+    "expires": "2027-01-05",
+    "reason": "Verarbeitung der Bilddateien beim nächsten App-Build prüfen.",
+    "finding": {
+      "severity": "high",
+      "direct": false,
+      "nodes": [
+        "node_modules/image-size@1.2.1"
+      ],
+      "via": [
+        "GHSA-5p2g-fcmc-qvqq #1239765 high",
+        "GHSA-w3rx-r6r6-pgpr #1239766 high"
+      ]
+    }
+  },
+  "js-yaml": {
+    "expires": "2027-01-05",
+    "reason": "Einlesen der Konfiguration mit den Bauwerkzeugen testen.",
+    "finding": {
+      "severity": "high",
+      "direct": false,
+      "nodes": [
+        "node_modules/js-yaml@4.3.1"
+      ],
+      "via": [
+        "GHSA-2883-xcg3-v3hh #1193727 high"
+      ]
+    }
+  },
+  "minimatch": {
+    "expires": "2027-01-05",
+    "reason": "Dateimuster mit Expo-Fingerprint und glob gemeinsam aktualisieren.",
+    "finding": {
+      "severity": "moderate",
+      "direct": false,
+      "nodes": [
+        "node_modules/minimatch@10.2.5"
+      ],
+      "via": [
+        "GHSA-c859-jr93-m5j4 #1251034 moderate",
+        "GHSA-g3hv-75wg-m249 #1244623 moderate"
+      ]
+    }
+  },
+  "node-forge": {
+    "expires": "2027-01-05",
+    "reason": "Mit den abhängigen Entwicklungswerkzeugen im Build-Paket aktualisieren.",
+    "finding": {
+      "severity": "high",
+      "direct": false,
+      "nodes": [
+        "node_modules/node-forge@1.4.0"
+      ],
+      "via": [
+        "GHSA-2g46-22mc-6gwp #1251019 high",
+        "GHSA-2vgq-wchc-25w7 #1245926 low",
+        "GHSA-4487-j8r4-4g2f #1244019 low",
+        "GHSA-4642-5mcj-2rqw #1244014 low",
+        "GHSA-525v-9gp9-w22h #1244016 moderate",
+        "GHSA-5cwg-6vw7-rj6p #1244020 moderate",
+        "GHSA-5x38-2vff-x55p #1244024 high",
+        "GHSA-6889-vf6x-f3g5 #1246031 low",
+        "GHSA-6cv4-p8m7-4r25 #1250778 moderate",
+        "GHSA-6qrw-m8cv-hcxf #1245929 high",
+        "GHSA-6wvx-3r32-xmcg #1244015 moderate",
+        "GHSA-7wch-p9px-956x #1244017 high",
+        "GHSA-8hrf-8g6f-7xwp #1244022 high",
+        "GHSA-9wg5-mj3p-v49q #1245925 low",
+        "GHSA-h46v-rmh6-fq4f #1245927 moderate",
+        "GHSA-h6cr-wjv9-3cpp #1244018 low",
+        "GHSA-hqq3-7jhf-c5jx #1244023 high",
+        "GHSA-j8rw-jp99-435v #1246034 moderate",
+        "GHSA-jc66-7q78-782g #1244021 high",
+        "GHSA-rhr8-3pm8-cq29 #1251662 high",
+        "GHSA-w4xr-hqv8-ch44 #1246032 moderate",
+        "GHSA-w73w-hhm4-q25p #1251036 low"
+      ]
+    }
+  },
+  "react-native-svg": {
+    "expires": "2027-01-05",
+    "reason": "Native SVG-Darstellung nach dem Update auf beiden Plattformen prüfen.",
+    "finding": {
+      "severity": "moderate",
+      "direct": true,
+      "nodes": [
+        "node_modules/react-native-svg@15.15.4"
+      ],
+      "via": [
+        "via css-select"
+      ]
+    }
+  },
+  "semver": {
+    "expires": "2027-01-05",
+    "reason": "Versionsauswahl der unterschiedlichen Babel-Werkzeuge zusammen prüfen.",
+    "finding": {
+      "severity": "moderate",
+      "direct": false,
+      "nodes": [
+        "node_modules/@babel/core/node_modules/semver@6.3.1",
+        "node_modules/@babel/helper-compilation-targets/node_modules/semver@6.3.1",
+        "node_modules/@babel/helper-create-class-features-plugin/node_modules/semver@6.3.1",
+        "node_modules/@babel/helper-create-regexp-features-plugin/node_modules/semver@6.3.1",
+        "node_modules/@babel/plugin-transform-runtime/node_modules/semver@6.3.1",
+        "node_modules/babel-plugin-polyfill-corejs2/node_modules/semver@6.3.1",
+        "node_modules/semver@7.8.5"
+      ],
+      "via": [
+        "GHSA-rfgr-cjwv-66j6 #1253088 moderate",
+        "GHSA-rfgr-cjwv-66j6 #1253089 moderate"
+      ]
+    }
+  },
+  "terser": {
+    "expires": "2027-01-05",
+    "reason": "Minimierte Bündel beim nächsten Build auf korrekte Ausführung prüfen.",
+    "finding": {
+      "severity": "moderate",
+      "direct": false,
+      "nodes": [
+        "node_modules/terser@5.48.0"
+      ],
+      "via": [
+        "GHSA-6jpm-p5cq-9q44 #1251040 moderate"
+      ]
+    }
+  },
+  "uuid": {
+    "expires": "2027-01-05",
+    "reason": "Kennungen im erzeugten Xcode-Projekt mit dem iOS-Build prüfen.",
+    "finding": {
+      "severity": "moderate",
+      "direct": false,
+      "nodes": [
+        "node_modules/uuid@7.0.3"
+      ],
+      "via": [
+        "GHSA-w5hq-g745-h8pq #1119441 moderate"
+      ]
+    }
+  },
+  "ws": {
+    "expires": "2027-01-05",
+    "reason": "WebSocket-Abhängigkeiten der Entwicklungswerkzeuge zusammen mit Metro prüfen.",
+    "finding": {
+      "severity": "high",
+      "direct": false,
+      "nodes": [
+        "node_modules/@react-native/dev-middleware/node_modules/ws@7.5.11",
+        "node_modules/metro/node_modules/ws@7.5.11",
+        "node_modules/react-devtools-core/node_modules/ws@7.5.11",
+        "node_modules/react-native/node_modules/ws@7.5.11",
+        "node_modules/ws@8.21.0"
+      ],
+      "via": [
+        "GHSA-37g9-w4hg-h9qr #1251030 high",
+        "GHSA-37g9-w4hg-h9qr #1251031 high"
+      ]
+    }
+  },
+  "xcode": {
+    "expires": "2027-01-05",
+    "reason": "Projektgenerierung mit Expo und dem iOS-Build zusammen prüfen.",
+    "finding": {
+      "severity": "moderate",
+      "direct": false,
+      "nodes": [
+        "node_modules/xcode@3.0.1"
+      ],
+      "via": [
+        "via uuid"
+      ]
+    }
+  },
+  "zod": {
+    "expires": "2027-01-05",
+    "reason": "Konfigurationsprüfung der Expo-CLI beim App-Update testen.",
+    "finding": {
+      "severity": "high",
+      "direct": false,
+      "nodes": [
+        "node_modules/zod@3.25.76"
+      ],
+      "via": [
+        "GHSA-mrhx-c7xc-m3w5 #1243066 high"
+      ]
+    }
+  }
+}

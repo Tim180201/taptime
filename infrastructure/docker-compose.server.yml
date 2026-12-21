@@ -3,7 +3,7 @@ name: taptime-prod
 services:
   database:
     command: ["postgres", "-N", &max_connections "100"]
-    image: postgres:17.12-bookworm
+    image: postgres:17.12-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
     environment:
       POSTGRES_DB: taptime
       POSTGRES_USER: postgres
@@ -89,7 +89,7 @@ services:
       driver: journald
       options:
         tag: taptime-caddy
-    image: caddy:2.11.9-alpine
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     depends_on:
       backend-api:
         condition: service_healthy

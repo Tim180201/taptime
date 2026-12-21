@@ -1,3 +1,4 @@
+import { postgresImage as image } from './restoreImages.js';
 import { TimeReviewCoordinator } from '@taptime/backend-time-review';
 import { execFile } from 'node:child_process';
 import { randomUUID, createHash } from 'node:crypto';
@@ -11,7 +12,6 @@ import type { OfflineCaptureLeasePage, OfflineLifecycleEventCommand } from '@tap
 import { OfflineCaptureLeaseCoordinator, OfflineLifecycleIngestionCoordinator } from '../src/index.js';
 
 const execute = promisify(execFile);
-const image = 'postgres:17.12-bookworm';
 const fixture = () => Object.fromEntries(['user','binding','organization','membership','customer','tag','assignment']
   .map(key => [key,randomUUID()])) as Record<string,string>;
 const a = fixture(), b = fixture(), skipOwner = fixture(), colleague = fixture();
