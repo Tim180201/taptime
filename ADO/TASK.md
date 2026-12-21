@@ -1,64 +1,108 @@
 # Aktuelle Aufgabe
 
-> **Stand 21.12.2026:** T-179 ist auf `engineering/t179` umgesetzt (D-210), der Brief steht in
+> **Stand 21.12.2026:** Die Aufgaben davor sind auf den Zweigen bis `engineering/t152` umgesetzt (D-210), ihre Briefe stehen in
 > `git log -p -- ADO/TASK.md`.
 
-## T-152 · Monatsabschluss
+## T-180 · Sicherheits-Updates und Betrieb
 
-**Für:** Development (Astra, Max) · **Risiko:** hoch. Geld, Personendaten, Mandantentrennung, Migration · **Zeitbox:** zwei
-Sitzungen · **Zweig:** `engineering/t152` auf `engineering/t179`. Vorher lesen: `AGENTS.md`, `ADO/ARCHITECTURE.md`,
-ADR-0014, ADR-0023, D-020, D-071, D-078, D-131, D-134, D-152, D-156, D-163, D-172 bis D-174, D-176 und D-211.
+**Für:** Development (Astra, Extra High) · **Risiko:** hoch, Server und Auslieferung · **Zeitbox:** eine Sitzung · **Zweig:**
+`engineering/t180` auf `engineering/t152`. Vorher lesen: `AGENTS.md`, `ADO/ARCHITECTURE.md`.
 
-**Ziel:** Der Betrieb schließt einen Monat ab. Danach steht fest, was abgerechnet wird, und jede spätere Änderung ist sichtbar.
-
-### Verhalten
-
-1. **Abschließen:** Nur ein Administrator, für den ganzen Betrieb und einen vergangenen Kalendermonat (Europe/Berlin, nach
-   dem Beginn der Zeit), ein Knopf im Portal. Monate werden der Reihe nach abgeschlossen; der erste Abschluss darf bei jedem
-   vergangenen Monat beginnen, ältere Monate gelten dann als mit abgeschlossen.
-2. **Vorher klären:** Laufende Zeiten mit Beginn im Monat und offene Prüf- und Wiederaufnahmefälle des Monats sperren den
-   Abschluss. Das Portal nennt Anzahl und Personen und führt mit einem Klick dorthin. Sich überschneidende Zeiten einer
-   Person (Verbesserungsliste 22) sperren nicht (D-071), das Portal nennt die Personen aber vor dem Abschluss und vor dem
-   Herunterladen des Lohnexports.
-3. **Danach:** Eigene und fremde Zeiten eines abgeschlossenen Monats ändert, löscht, trägt nach und verschiebt nur noch ein
-   Administrator, immer mit Grund. Das gilt für jeden Weg: App, Portal, Prüffälle, Wiederaufnahme, alte Routen. Auch das
-   Verschieben einer Zeit in einen oder aus einem abgeschlossenen Monat zählt dazu.
-4. **Späte Erfassungen:** Kommt eine Erfassung ohne Netz erst nach dem Abschluss an, geht sie nie verloren. Sie wird ein
-   Prüffall mit eigenem Grund, den der Administrator entscheidet.
-5. **Korrekturliste:** Je abgeschlossenem Monat zeigt das Portal alle Änderungen seit dem Abschluss: Person, vorher, nachher,
-   Unterschied in Stunden, wer, wann, Grund. Als CSV ladbar. Auch hier erscheint, was über einen Prüffall kam (D-174).
-6. **Festhalten:** Der Abschluss speichert, wer wann abgeschlossen hat, die Summe je Person und die Nutzungszahl (D-176). Kein
-   Wiederöffnen; Korrekturen reichen aus.
-7. **Alte Stempel-Route** (Verbesserungsliste 16, `/v1/lifecycle-events` und `/v2/lifecycle-events`): Eine Uhrzeit, die älter als
-   fünf Minuten ist, wird ein Prüffall. Nachgesendete Belege alter App-Versionen (`OfflineSyncScheduler.ts:564`) dürfen
-   dabei nicht verloren gehen; prüfe zuerst, wie die Route sie erkennt.
+**Ziel:** Bekannte Lücken sind geschlossen, neue werden gemeldet, und der Server hält vielen gleichzeitigen Nutzern stand.
 
 ### Umfang
 
-- Beginne mit einer Liste aller Schreibwege auf Zeiten, aus dem Code und den Datenbank-Funktionen abgeleitet. Die Sperre sitzt in
-  der Datenbank an einer Stelle, an der kein Schreibweg vorbeikommt, nicht in jeder Route einzeln.
-- Neue Migration nach dem Muster der letzten, RLS eingeschaltet und erzwungen, Rechte so eng wie möglich. Installierte Apps
-  bekommen eine Antwort, die sie heute schon verstehen und die nichts verliert; belege das am Vertrag der alten Fassung.
-- Wer legt den Abschluss an, wer ändert ihn, wer entfernt ihn (AGENTS 1, Punkt 5): anlegen der Administrator, ändern niemand,
-  entfernen nur mit dem Löschen des Betriebs (T-016).
-- `infrastructure/DEPLOY.md`: Prüfschritte für den PO. `CHANGELOG.md`: je sichtbarer Änderung eine Zeile. README der API.
+1. Versionen anheben (1 bis 4), überall gleichzeitig, auch in CI, Tests, Beispielkonfiguration und Unterlagen. Prüfe zuerst, ob
+   inzwischen neuere Sicherheitsausgaben derselben Hauptversion erschienen sind, und nimm dann diese. npm-Pakete darfst du im
+   Arbeitsordner installieren. Images und Programme auf dem Mac nicht laden; was dadurch ungeprüft bleibt, steht im Bericht als
+   Pflichtprüfung für die CI. PostgreSQL: Versionshinweise auf Nacharbeiten lesen und in `infrastructure/DEPLOY.md` festhalten.
+2. Dependabot und wöchentlicher Audit-Lauf (5), CI-Minuten klein halten.
+3. Verbindungen (6): Grenze aus der Konfiguration ableiten, Summe aller Pools unter dem Wert der Datenbank mit Reserve für
+   Betrieb und Sicherung, ein Test hält beides zusammen. Kleiner Lasttest gegen das lokale PostgreSQL.
+4. Anfragegrenze (7): angemeldete Anfragen je Konto zählen, je Adresse höher; Schutz vor unangemeldeten Anfragen bleibt.
+5. Sechste Meldung bei gehäuften Serverfehlern (9), nur Route und Anzahl.
+6. Kompression nur für statische Dateien (11), HTTP/3 abschalten statt den Port zu öffnen (12).
 
-### Belege
+### Funde aus der Verbesserungsliste (Stand `a450b2d`, nur gelesen, Zeilen können verschoben sein)
 
-- Echtes PostgreSQL, eigene Datenbank `taptime_t152`; Aufstieg von Migration 081 mit Bestandsdaten.
-- Je Schreibweg ein Test, der im abgeschlossenen Monat scheitert, und einer, der im offenen Monat gelingt.
-- Gleichzeitigkeit: Abschluss und Änderung im selben Moment; zwei Abschlüsse gleichzeitig.
-- Angriffe: anderer Betrieb, Standortleitung, Beschäftigte, entzogener Administrator, pausierter Betrieb.
-- Monatswechsel und Zeitumstellung; Zeit über Mitternacht am Monatsende zählt im Monat ihres Beginns.
-- Ein vollständiger Monatsabschluss von der Erfassung über Prüffall, Abschluss, Lohnexport und Korrektur bis zur Korrekturliste,
-  Summen von Hand nachgerechnet. Laufzeit in Pilotgröße (D-152) gemessen.
-- Schwächungsprobe je Sperre. Typecheck und Tests jedes berührten Workspace, Zahlen vorher und nachher.
+#### 1. PostgreSQL 17.10 auf 17.12
+Fundstelle: infrastructure/docker-compose.server.yml:5, dazu RESTORE_IMAGE in backup.conf.example.
+Risiko: 17.12 schließt viele Lücken. Eine betrifft die Mandantentrennung direkt: INSERT … ON CONFLICT kann Zeilen trotz Zeilenschutz (RLS) lesbar machen (CVE-2026-120154, Stufe 4,3). Die schwereren Lücken setzen meist einen Datenbankzugang voraus. Die Datenbank hängt nur im internen Netz, das senkt das Risiko.
+Vorschlag: Server- und Wiederherstellungs-Image gemeinsam anheben. Vorher die Versionshinweise zu 17.11 und 17.12 auf Nacharbeiten prüfen und eine Wiederherstellungsprobe fahren.
+Quelle: 
+PostgreSQL Security
+
+#### 2. Node 24.17.0 auf 24.24.0
+Fundstelle: alle Dockerfiles unter infrastructure/, die CI und die lokale Version.
+Risiko: Seit 24.17.0 gab es vier Sicherheitsausgaben: 24.18.1, 24.22.1, 24.22.3 und 24.24.0. Viele Lücken betreffen HTTP/2 und TLS. Beides übernimmt bei Taptura Caddy, deshalb ist nur ein Teil erreichbar. Der Server nutzt TLS aber ausgehend zu Supabase.
+Vorschlag: Version überall gleichzeitig anheben.
+Quelle: 
+Node-24-Änderungen
+
+#### 3. Caddy 2.10.2 auf 2.11.9
+Fundstelle: infrastructure/docker-compose.server.yml:90.
+Risiko: Caddy ist der einzige Dienst, der direkt im Internet steht. Seit Februar wurden dort zahlreiche Lücken geschlossen. Viele betreffen Funktionen, die Taptura nicht nutzt, etwa PHP oder forward_auth. Einige betreffen Pfadregeln und Dateiprüfungen, und solche Regeln schützen Startseite und Betreiber-Web.
+Vorschlag: Auf 2.11.9 anheben und die vorhandenen Caddy-Tests laufen lassen. Ob eine Lücke bei euch ausnutzbar ist, haben wir nicht getestet.
+Quelle: 
+Caddy Security Advisories
+
+#### 4. vite, shell-quote und vitest
+Fundstelle: package.json:20 und :24, dazu die package.json von Portal, Betreiber-Web und Website.
+Risiko: npm audit meldet 30 betroffene Pakete, davon 3 kritisch und 11 hoch. Bei vite 8.1.3 geht es um den Entwicklungsserver, also um die Rechner der Entwicklung und nicht um das ausgelieferte Portal. shell-quote 1.9.0 wird nur in einem CI-Test benutzt. Die übrigen Meldungen stammen überwiegend aus den Bauwerkzeugen der App.
+Vorschlag: vite auf 8.4.4, shell-quote auf 1.12.0 und vitest auf 4.1.12. Bis dahin den vite-Server nicht mit --host im Netz freigeben. Danach npm audit neu bewerten.
+Quelle: 
+vite-Meldung, 
+shell-quote-Meldung, eigener Lauf von npm audit am 19.12.2026
+
+#### 5. Sicherheitslücken automatisch melden
+Fundstelle: .github/dependabot.yml überwacht nur github-actions. In der CI gibt es keinen npm audit und keine Prüfung der Images.
+Risiko: Lücken wie in den Punkten 1 bis 4 meldet im Repository nichts automatisch. Ob bei GitHub eigene Warnungen eingeschaltet sind, haben wir nicht geprüft.
+Vorschlag: Dependabot um npm, docker und docker-compose erweitern, gebündelt und wöchentlich. Dazu einen wöchentlichen Audit-Lauf, der meldet, aber keine Auslieferung blockiert.
+Quelle: 
+Dependabot-Optionen
+
+#### 6. Datenbankverbindungen begrenzen
+Fundstelle: apps/backend-api/src/runtime.ts:353. Es gibt 18 Verbindungspools mit je höchstens 10 Verbindungen und einen für die Gesundheitsprüfung, zusammen bis zu 181.
+Risiko: Der PostgreSQL-Standard sind 100 Verbindungen, und im Repository steht kein anderer Wert. Unter Last könnten neue Anfragen scheitern, auch die Gesundheitsprüfung. Das ist gerechnet, nicht gemessen.
+Vorschlag: SHOW max_connections auf dem Server prüfen. Dann die Pools nach Bedarf verkleinern oder den Wert bewusst setzen, mit einem kleinen Lasttest.
+Quelle: 
+PostgreSQL: Verbindungen
+
+#### 7. Anfragegrenze bei gemeinsamer Internetadresse
+Fundstelle: apps/backend-api/src/RequestRateLimiter.ts:5 und BackendHttpServer.ts:428. Erlaubt sind 300 Anfragen je Minute und Internetadresse.
+Risiko: Ein Betrieb teilt sich oft eine Adresse, und Mobilfunkanbieter legen teils viele Kunden auf eine Adresse (unbelegt). Wenn morgens viele zugleich stempeln, könnten Unbeteiligte gebremst werden. Die App speichert Erfassungen offline, verloren gehen sollte dadurch nichts.
+Vorschlag: Anfragen je App-Start und Stempelung messen. Danach für angemeldete Nutzer je Konto zählen und die Grenze je Adresse höher setzen.
+Quelle: eigene Durchsicht des Codes
+
+#### 9. Alarm bei gehäuften Serverfehlern
+Fundstelle: infrastructure/MONITORING.md, Abschnitt „Genau fünf Meldungen“.
+Risiko: Überwacht werden Erreichbarkeit, Sicherung und Platte. Scheitert nur das Stempeln, während /health grün bleibt, kommt kein Alarm. Die nötigen Angaben stehen schon im Protokoll (error_class, route).
+Vorschlag: Eine sechste Meldung, wenn die Fehler je Route in wenigen Minuten eine Schwelle überschreiten. Sie enthält nur Route und Anzahl.
+Quelle: eigene Durchsicht
+
+#### 11. Portal komprimiert ausliefern
+Fundstelle: infrastructure/caddy/Caddyfile enthält kein encode.
+Risiko: Gemessen am 19.12.2026: Die Startdatei des Portals kommt mit 646 KB an. Mit gzip wären es 173 KB. Am Handy dürfte der erste Aufruf dadurch länger dauern (Ladezeit nicht gemessen, unbelegt).
+Vorschlag: encode zstd gzip nur für die statischen Dateien von Portal, Betreiber-Web und Website. API-Antworten vorerst auslassen, weil Kompression zusammen mit vertraulichen Inhalten eigene Risiken hat.
+Quelle: 
+Caddy: encode
+
+#### 12. HTTP/3 öffnen oder abschalten
+Fundstelle: Caddy bietet HTTP/3 an (alt-svc: h3), die Compose-Datei gibt Port 443 aber nur für TCP frei.
+Risiko: Browser versuchen einen Weg, der nicht funktioniert, und fallen dann zurück. Das kostet vermutlich nur etwas Zeit (unbelegt).
+Vorschlag: 443:443/udp samt Firewall öffnen oder HTTP/3 in Caddy abschalten.
+Quelle: eigene Abfrage, 
+Caddy: protocols
 
 ### Nicht-Ziele und Git
 
-Kein Freigabeablauf je Person (T-048), kein neues Lohnformat (T-123b), keine Mail, kein Abschluss in der App. Keine neue
-Abhängigkeit, nichts herunterladen, nichts unter `ADO/`, keine Änderung an `AGENTS.md` und `acceptance.yml`. Kein Commit und kein
-Push. Nur Testdaten. Reicht die Zeitbox nicht, zuerst Punkt 7, dann die CSV der Korrekturliste zurückstellen und melden.
+Nichts unter `ADO/`, keine Änderung an `AGENTS.md` und `acceptance.yml`. Kein Commit und kein Push, kein Deploy, kein App-Build.
+Nur Testdaten. Nichts anfassen, was nicht zur Aufgabe gehört. Die Vorschläge der Liste sind Vorschläge: Findest du einen
+kleineren oder sichereren Weg, nimm ihn und begründe ihn. Lässt sich ein Fund nicht nachstellen, ändere nichts daran und berichte.
+Unabhängige Tests laufen gleichzeitig, höchstens drei Läufe zugleich und nie zwei gegen dieselbe Datenbank.
 
-Bericht (höchstens eine Seite, auf Deutsch): Liste der Schreibwege mit Test, geänderte Dateien, Testzahlen, Schwächungsproben,
-ausgelassene Prüfungen mit Grund, offene Fragen, Schritte für den Deploy.
+### Belege
+
+Je Fund zuerst ein roter Test. Typecheck und Tests jedes berührten Workspace, Zahlen vorher und nachher. Schwächungsprobe je
+neuer Sperre. Eigener kritischer Durchgang über den ganzen Diff. `CHANGELOG.md`: eine Zeile je sichtbarer Änderung, aus
+Nutzersicht, ohne Kennung. Bericht nach AGENTS 8, höchstens eine Seite, auf Deutsch, mit Schritten für die Prüfung durch den PO.
