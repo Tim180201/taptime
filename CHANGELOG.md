@@ -10,6 +10,8 @@
 - Erkennt die App ohne Netz einen Stopp direkt nach Pausenbeginn als doppelte Erfassung, zeigt sie „Schon erfasst.“ an. Die Pause läuft weiter.
 - Der Betrieb kann die geprüften Basis- und Dienstimages auch dann erneut verwenden, wenn der Anbieter dieselbe Versionsnummer neu vergibt.
 - Die wöchentliche Sicherheitsprüfung zeigt zurückgestellte Paketmeldungen mit Grund und Frist getrennt von neuen oder geänderten Meldungen an.
+- Während eines Deployments oder der Aktivierung einer wiederhergestellten Datenbank bleibt der Betreiber-Zugang unverändert. Du erhältst einen Hinweis, es später erneut zu versuchen.
+
 - Als Administrator kannst du im Portal die strenge Zuordnung einschalten und siehst vorher, wie viele Mitarbeiter noch keine Zuordnung haben.
 - Vor dem Einschalten siehst du, auf wie vielen Geräten die App noch eine alte Offline-Freigabe hat. Erst nach Ablauf dieser Freigaben kannst du die strenge Zuordnung einschalten.
 - Bei strenger Zuordnung fordert eine ältere App Mitarbeiter zum Aktualisieren auf, bevor sie eine neue Offline-Freigabe bekommen.

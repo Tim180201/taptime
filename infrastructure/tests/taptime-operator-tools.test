@@ -95,6 +95,23 @@ old_url="$(sed -n 's/^TAPTIME_OPERATOR_DATABASE_URL=//p' "$TAPTIME_OPERATOR_ENV_
 [[ "$old_url" =~ ^postgresql://taptime_operator_runtime:[0-9a-f]{64}@database:5432/taptime$ ]]
 login && exit 1
 test "$(sed -n 's/^TAPTIME_OPERATOR_DATABASE_URL=//p' "$TAPTIME_OPERATOR_ENV_FILE")" = "$old_url"
+# VORPRUEFUNG T-184 F1
+# Login: block backend recreation during restore activation (both target kinds).
+export TAPTIME_DEPLOY_LOCK_FILE="$TEST_ROOT/deploy.lock"
+(
+  flock -n 8
+  cp "$TAPTIME_OPERATOR_ENV_FILE" "$TEST_ROOT/before-restore.env"
+  : > "$TEST_ROOT/argv.log"
+  if login --rotate; then
+    echo 'Rotation succeeded while restore held the deploy lock' >&2
+    exit 1
+  fi
+  cmp "$TEST_ROOT/before-restore.env" "$TAPTIME_OPERATOR_ENV_FILE"
+  if grep -Fq 'force-recreate backend-api' "$TEST_ROOT/argv.log"; then
+    echo 'Backend restarted before restore released the deploy lock' >&2
+    exit 1
+  fi
+) 8>"$TAPTIME_DEPLOY_LOCK_FILE"
 login --rotate
 new_url="$(sed -n 's/^TAPTIME_OPERATOR_DATABASE_URL=//p' "$TAPTIME_OPERATOR_ENV_FILE")"
 test "$new_url" != "$old_url"

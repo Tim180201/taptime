@@ -13,12 +13,18 @@ export async function createMonthRaceCapability(record: SafeTimeRecord) {
     signIn: async () => 'signed_in', signOut: async () => {},
     withAccessToken: async operation => operation('synthetic-test-token'),
   };
-  const api: Pick<AdminWebApiPort, 'session' | 'employeeProjection' | 'timeRecords'> = {
+  const api: Pick<AdminWebApiPort, 'session' | 'employeeProjection' | 'timeRecords' | 'monthClose'> = {
     session: async () => ({ status: 'succeeded', value: { membershipId, organizationId: organization.id,
       role: 'administrator', locationsEnabled: false, managementScope: { kind: 'organization' },
       availableSections: ['employees', 'time_records', 'time_export'] } }),
     employeeProjection: async () => ({ status: 'succeeded', value: { organization, nextCursor: null,
       employeeMemberships: [{ id: membershipId, displayName: 'Alex Beispiel', role: 'administrator', active: true, rowVersion: 1, location: null }] } }),
+    monthClose: async (_token, { month }) => ({
+      status: 'succeeded', value: {
+        month, eligible: month < businessDay(Date.now()).slice(0, 7), closedThrough: null, closed: null,
+        blockers: [], overlaps: [], changes: [], nextCursor: null,
+      },
+    }),
     timeRecords: async (_token, _membership, fromInclusive) => {
       const month = businessDay(Date.parse(fromInclusive)).slice(0, 7);
       const read = { month, finished: false }; reads.push(read);
