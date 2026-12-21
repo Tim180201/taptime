@@ -338,3 +338,35 @@ it('explains changed contents without claiming another card or a registration re
   const cancelled=presentAdminSetupState({status:'ready',projection:empty,outcome:{status:'cancelled'}});
   expect(cancelled.message).not.toContain('keine Kartendaten gesendet');
 });
+
+it('T181 long namesakes retain the selected identifier and report a plain card',async()=>{
+  const h=harness();
+  const name='Beispiel '.repeat(12).trim();
+  const a={...customer,displayName:name}, b={...a,id:'40000000-0000-4000-8000-000000000002'};
+  h.api.readCustomerCreationProjection.mockResolvedValue({...empty,customers:[a,b,{...a,id:locationA,active:false}]});
+  await h.coordinator.start();
+  await act(async()=>root.render(createElement(AdminSetupScreen,{administration:h.coordinator})));
+  await click('Karte einrichten');
+  const label=name+' · Kennung '+b.id.slice(-6);
+  await click(label);
+  const options=[...container.querySelectorAll('[role="button"]')].filter(o=>o.textContent?.startsWith(name));
+  expect(options.map(o=>[o.textContent,o.getAttribute('aria-selected')])).toEqual([
+    [name+' · Kennung '+a.id.slice(-6),'false'],[label,'true'],
+  ]);
+  await click('Karte einrichten');
+  expect(h.api.provisionTag).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({customerId:b.id}));
+  expect(container.textContent).toContain('Karte ohne Echtheitsnachweis.');
+  expect(container.textContent).not.toContain('ABCDEF123456');
+});
+
+it('T181 customer creation reports missing proof without an extra step',async()=>{
+  const h=harness();
+  await h.coordinator.start();
+  await act(async()=>root.render(createElement(CustomersScreen,{administration:h.coordinator,authorityContext:snapshot.session,
+    work:{readCustomerHours:async()=>({status:'ready',value:{version:'customer-hours.v1',scope:'people',asOf:new Date().toISOString(),customers:[]}})} as unknown as import('../../src/work/contracts').MobileWorkCapability})));
+  await click('+ Kunde hinzufügen'); await fill('Name des neuen Kunden',customer.displayName);
+  h.api.readCustomerCreationProjection.mockResolvedValue({...empty,customers:[customer]});
+  await click('Karte einrichten');
+  expect(h.api.provisionTag).toHaveBeenCalledOnce();
+  expect(container.textContent).toContain('Kunde angelegt. Karte eingerichtet. Karte ohne Echtheitsnachweis.');
+});

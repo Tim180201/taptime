@@ -111,7 +111,7 @@ it('purges expired fingerprints on all pages while keeping a recent duplicate on
   expect(write).toHaveBeenCalledTimes(h.values.size + 1);
 });
 
-it('evicts the oldest fingerprint after 100 distinct openings and bounds each secure value', async () => {
+it('keeps all live claims at capacity and bounds each secure value until expiry', async () => {
   vi.useFakeTimers();
   const h = fixture();
   for (let i=1;i<=101;i++) {
@@ -120,9 +120,22 @@ it('evicts the oldest fingerprint after 100 distinct openings and bounds each se
   }
   expect(h.values.size).toBe(5);
   for (const value of h.values.values()) expect(value.length).toBeLessThan(2048);
+  expect(h.notice).toHaveBeenCalledExactlyOnceWith('full');
+  expect(h.session.capture).toHaveBeenCalledTimes(100);
+  h.notice.mockClear();
   await h.start().open(link.replace('k=1','k=2'),h.session,h.notice);
   expect(h.notice).toHaveBeenCalledExactlyOnceWith('duplicate');
   await h.open();
+  expect(h.notice.mock.calls).toEqual([['duplicate'],['duplicate']]);
+  expect(h.post).toHaveBeenCalledTimes(101);
+  expect(h.session.capture).toHaveBeenCalledTimes(100);
+  const next = link.replace('k=1','k=102');
+  await h.start().open(next,{...h.session,offline:true},h.notice);
+  expect(h.notice).toHaveBeenLastCalledWith('full');
+  expect(h.session.readAgain).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(24 * 60 * 60 * 1000);
+  await h.start().open(next,h.session,h.notice);
+  expect(h.session.capture).toHaveBeenCalledTimes(101);
   expect(h.post).toHaveBeenCalledTimes(102);
 });
 
@@ -260,4 +273,15 @@ it.each(['receipt','error'])('keeps a late %s private if the account changes dur
   await h.start().open(link,h.session,h.notice);
   expect(h.notice).not.toHaveBeenCalled();
   expect(h.session.capture).toHaveBeenCalledOnce();
+});
+
+it('T181 restores a cancelled offline read after reconnecting and receiving the same link twice',async()=>{
+  const h=fixture();
+  const readAgain=vi.fn(async()=> 'not_saved' as const);
+  await h.start().open(link,{...h.session,offline:true,readAgain},h.notice);
+  await Promise.all([h.open(),h.start().open(link,h.session,h.notice)]);
+  expect(h.notice.mock.calls).toEqual([['second_tap'],['not_saved'],['not_saved']]);
+  expect(readAgain).toHaveBeenCalledOnce();
+  expect(h.post).not.toHaveBeenCalled();
+  expect(h.session.capture).not.toHaveBeenCalled();
 });

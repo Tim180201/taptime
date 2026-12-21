@@ -94,6 +94,7 @@ export function ScanScreen({ actor, scan, signOut, retryRecovery, embedded = fal
       </View>
       <View style={styles.scene} testID="scan-status">
         <CaptureConfirmation snapshot={snapshot} resting={presentation} scan={scan}
+          announceResting={readerFailed}
           handsFree={Platform.OS === 'android' && cards?.enabled === true}
           disabled={!ready || !!cards?.processing || !!readerFailed} size={ringSize} measure={setCopyHeight}/>
       </View>
@@ -137,6 +138,7 @@ const localOutcomes = new Set(['cancelled','timed_out','unreadable','nfc_unavail
   'scan_context_unavailable','session_rejected','queue_full']);
 
 const cardNotices = {
+  full:'Nicht erfasst. Der Speicher für Kartenmitteilungen ist voll. Scanne die Karte direkt in der App.',
   sign_in:'Melde dich an und halte die Karte dann noch einmal an dein iPhone.',
   duplicate:'Diese Erfassung wurde auf dem iPhone gespeichert.',
   unknown:'Erfassung unklar. Prüfe „Meine Zeiten“ und „Übertragung“, bevor du erneut stempelst.',

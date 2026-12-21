@@ -147,3 +147,13 @@ it('T112 autolinks iOS feedback and honors the mute switch via ambient audio',as
   expect(swift).toContain('.ambient');
   expect(swift).toContain('CHHapticPattern');
 });
+
+it('T181 checks the static audio track before and after the full write',async()=>{
+  const code=await readFile(new URL('../../modules/taptime-feedback/android/src/main/java/com/taptime/feedback/TapTimeFeedbackModule.kt',import.meta.url),'utf8');
+  const worker=code.slice(code.indexOf('val track = AudioTrack('),code.indexOf('track.release()'));
+  const [before,after]=worker.split('track.write(');
+  expect(before).toContain('AudioTrack.MODE_STATIC');
+  expect(before).toContain('if (track.state == AudioTrack.STATE_UNINITIALIZED) return');
+  expect(before).not.toContain('!= AudioTrack.STATE_INITIALIZED');
+  expect(after).toMatch(/pcm\.size\) != pcm\.size\) return[\s\S]*track\.state != AudioTrack\.STATE_INITIALIZED\) return\s+track\.play\(\)/);
+});

@@ -369,3 +369,10 @@ it('does not accept an empty indication meant for the other native reader',async
   }
   expect(manager.ndefHandler.writeNdefMessage).not.toHaveBeenCalled();
 });
+
+it.each(['ios','android'])('T181 never classifies an empty record beside a note as blank on %s',async platform=>{
+  manager.getTag.mockResolvedValue({...tag,ndefMessage:[{tnf:0,id:[],type:[],payload:[]},Ndef.textRecord('Beispiel')]});
+  const result=await new RnNfcTagWriter(null,platform).write(payload,TAG_URI);
+  expect(result.status).toBe('confirmation_required');
+  expect(manager.ndefHandler.writeNdefMessage).not.toHaveBeenCalled();
+});

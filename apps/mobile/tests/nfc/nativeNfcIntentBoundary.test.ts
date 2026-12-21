@@ -1052,3 +1052,65 @@ it('does not publish an uncertain link append to a stopped runtime',async()=>{
     expect(seen).not.toContain('protected_pending');
   } finally {await h.close();}
 });
+
+// VORPRUEFUNG T-181 F1
+it('T181 F1 retains a saved tap across receiver restart after many unrelated notices', async () => {
+  const h = ingressHarness();
+  const values = new Map<string,string>();
+  const store = {
+    read: async (key:string) => values.get(key) ?? null,
+    write: async (key:string, value:string) => { values.set(key,value); },
+  };
+  let now = Date.parse('2026-10-14T10:00:01.000Z');
+  const post = vi.fn(async (_url:URL, body:string) => ({
+    status:'response', statusCode:JSON.parse(body).sunProof.c === proof.c ? 200 : 404,
+    contentType:'application/json', body:JSON.stringify({assignmentId:uuid(9),nfcTagId:uuid(10),
+      subject:{type:'work',target:{targetType:'customer',targetId:uuid(11)}}}),
+  } as const));
+  const receiver = () => new SunLinkReceiver(new URL('https://api.example.test'),{post},store,()=>now);
+  try {
+    await h.runtime.start();
+    await h.ready();
+    const first = receiver(), notice = vi.fn();
+    await first.open(link,h.capture.linkSession(),notice);
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+    for (let i=0; i<120; i++) {
+      now += 1000;
+      const other = link.replace(proof.e,i.toString(16).toUpperCase().padStart(32,'0')).replace(proof.c, i.toString(16).toUpperCase().padStart(16,'0'));
+      await first.open(other,h.capture.linkSession(),notice);
+      expect(notice).toHaveBeenLastCalledWith('unassigned');
+    }
+    expect(h.appendEvent).toHaveBeenCalledOnce();
+    await receiver().open(link,h.capture.linkSession(),notice);
+    if (h.appendEvent.mock.calls.length > 1) {
+      await vi.waitFor(() => expect(h.sent).toHaveLength(2));
+      console.log('T181 F1 synthetic transport',h.sent.map(c=>[c.workEvent.id,c.workEvent.occurredAt,Reflect.get(c,'sunProof')?.c===proof.c]));
+    }
+    expect(h.appendEvent).toHaveBeenCalledOnce();
+    expect(notice).toHaveBeenLastCalledWith('duplicate');
+  } finally { await h.close(); }
+});
+
+it('T181 stale link returns unknown once capture has stopped',async()=>{
+  const h=ingressHarness();
+  try {
+    await h.runtime.start(); await h.ready();
+    const session=h.capture.linkSession()!;
+    await h.capture.stop();
+    expect(await session.readAgain()).toBe('unknown');
+    expect(h.readerScan).not.toHaveBeenCalled();
+  } finally {await h.close();}
+});
+
+it('T181 manual scan cannot replace the waiting hands-free reader',async()=>{
+  let end!:()=>void;
+  const h=ingressHarness(false,{listen:async()=>new Promise<void>(resolve=>{end=resolve;})});
+  try {
+    await h.runtime.start(); await h.ready();
+    const reading=h.capture.listenForCards(()=>true);
+    await h.capture.scan();
+    end(); await reading;
+    expect(h.capture.getState()).toMatchObject({status:'ready',outcome:null});
+    expect(h.readerScan).not.toHaveBeenCalled();
+  } finally {await h.close();}
+});

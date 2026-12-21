@@ -489,3 +489,44 @@ it('does not resume an uncertain registration with a different physical card',as
   expect(h.card.reviewPersonalisation).not.toHaveBeenCalled();
   expect(h.api.sunRound).not.toHaveBeenCalled();
 });
+
+it('T181 ignores consent arriving after cancellation and lets a fresh setup finish',async()=>{
+  const h=await setup();
+  h.writer.write.mockResolvedValueOnce({status:'confirmation_required',fingerprint:'example'});
+  h.overwrite.mockImplementationOnce(async()=>{await h.coordinator.cancel();return true;});
+  await h.run();
+  expect(h.nfc.scanWithTagAction).toHaveBeenCalledOnce();
+  expect(h.api.provisionTag).not.toHaveBeenCalled();
+  await h.run();
+  expect(h.writer.write.mock.calls[1][3]).toBeUndefined();
+  expect(h.api.provisionTag).toHaveBeenCalledOnce();
+});
+
+it('T181 closes a failed read without offering stale consent',async()=>{
+  const h=await setup();
+  h.writer.write.mockResolvedValueOnce({status:'confirmation_required',fingerprint:'example'});
+  h.nfc.scanWithTagAction.mockImplementationOnce(async action=>{
+    await action(h.capture,undefined,h.card);
+    return {status:'unavailable'} as unknown as typeof h.capture;
+  });
+  await h.run();
+  expect(h.overwrite).not.toHaveBeenCalled();
+  expect(h.coordinator.getState()).toMatchObject({status:'ready',outcome:{status:'nfc_unavailable'}});
+});
+
+it('T181 ordinary setup never asks to replace data on a blank card',async()=>{
+  const h=await setup();
+  await h.run();
+  expect(h.overwrite).not.toHaveBeenCalled();
+  expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_provisioned',cardKind:'sun'}});
+});
+
+it('T181 pending without a setup channel requires the physical card again',async()=>{
+  const h=await setup();
+  h.api.provisionTag.mockResolvedValueOnce({status:'transient_failure'});
+  await h.run();
+  h.nfc.scanWithTagAction.mockImplementationOnce(async action=>{await action(h.capture);return h.capture;});
+  await h.run();
+  expect(h.coordinator.getState()).toMatchObject({outcome:{status:'tag_interrupted'}});
+  expect(h.api.provisionTag).toHaveBeenCalledOnce();
+});

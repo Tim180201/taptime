@@ -553,6 +553,7 @@ it('propagates Android registration failure to continuous reading',async()=>{
 });
 
 it.each([true,false])('only announces a settled registration while active (cancelled=%s)', async cancelled=>{
+  nfcManagerMock.isEnabled.mockClear().mockResolvedValue(true);
   const adapter=createAdapter();
   const started=vi.fn();
   const pending=deferred<void>();
@@ -564,7 +565,47 @@ it.each([true,false])('only announces a settled registration while active (cance
   if(cancelled) await adapter.cancelCapture();
   pending.resolve();
   await pending.promise;
-  if(!cancelled) await adapter.cancelCapture();
+  if(!cancelled) {
+    await vi.waitFor(()=>expect(started).toHaveBeenCalledOnce());
+    await adapter.cancelCapture();
+  }
   await reading;
   expect(started).toHaveBeenCalledTimes(cancelled?0:1);
+  expect(nfcManagerMock.isEnabled).toHaveBeenCalledTimes(cancelled?0:1);
+});
+
+it('ignores a late NFC status after cancellation and unregisters only once', async () => {
+  const enabled = deferred<boolean>();
+  nfcManagerMock.isEnabled.mockClear().mockReturnValueOnce(enabled.promise);
+  nfcManagerMock.registerTagEvent.mockResolvedValue(undefined);
+  nfcManagerMock.unregisterTagEvent.mockClear().mockResolvedValue(undefined);
+  const adapter = createAdapter();
+  const started = vi.fn();
+  const reading = adapter.listen(vi.fn(), started);
+  await vi.waitFor(() => expect(nfcManagerMock.isEnabled).toHaveBeenCalledOnce());
+  await adapter.stop();
+  enabled.resolve(true);
+  await reading;
+  expect(started).not.toHaveBeenCalled();
+  expect(nfcManagerMock.unregisterTagEvent).toHaveBeenCalledOnce();
+});
+
+// VORPRUEFUNG T-181 F2
+it('T181 F2 does not report a started reader if NFC went off after the initial check', async () => {
+  vi.clearAllMocks();
+  nfcManagerMock.start.mockResolvedValue(undefined);
+  nfcManagerMock.isSupported.mockResolvedValue(true);
+  nfcManagerMock.isEnabled.mockResolvedValue(true);
+  nfcManagerMock.registerTagEvent.mockResolvedValue(undefined);
+  nfcManagerMock.unregisterTagEvent.mockResolvedValue(undefined);
+  const adapter = createAdapter({platform:'android'});
+  expect(await adapter.checkCapability()).toBe('ready');
+  // Android manager 3.17.2 acknowledges registerTagEvent without checking isEnabled().
+  nfcManagerMock.isEnabled.mockResolvedValue(false);
+  const started = vi.fn();
+  const result = adapter.listen(vi.fn(),started).then(()=>'closed',()=> 'unavailable');
+  await new Promise(resolve => setImmediate(resolve));
+  await adapter.stop();
+  expect(started).not.toHaveBeenCalled();
+  expect(await result).toBe('unavailable');
 });

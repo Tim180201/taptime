@@ -214,3 +214,16 @@ it('shows the comparable identifier in customer details for card setup',async()=
   await flush();
   expect(screen.getByText('Kennung '+last.customerId)).toBeInTheDocument();
 });
+
+it.each(['employee','inactive','no management'])('T181 omits the management identifier for %s',async scenario=>{
+  const result=detail([]);
+  if(scenario==='inactive') result.customer={...last,active:false};
+  const querySearch=vi.fn().mockResolvedValue({status:'ready',value:result});
+  const role=scenario==='employee'?'employee':'administrator';
+  render(<CustomersScreen authorityContext={{role}} openCustomer={{customerId:last.customerId,month:'2026-10'}}
+    work={{querySearch,getState:()=>({status:'ready',role})} as any}
+    administration={scenario==='no management'?undefined:{} as any}/>);
+  await flush();
+  expect(screen.getByText('Zeta')).toBeInTheDocument();
+  expect(screen.queryByText(/Kennung/)).toBeNull();
+});

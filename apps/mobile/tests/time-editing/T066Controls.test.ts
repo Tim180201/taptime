@@ -671,3 +671,82 @@ it('retains the independent end choice when adjusting only the start date of a c
   await press('Speichern');
   expect(save).toHaveBeenCalledWith('correct',expect.objectContaining({startedAt,stoppedAt:'2025-10-26T01:30:00.000Z'}));
 });
+
+// VORPRUEFUNG T-181 F4
+it('T181 F4 distinguishes both hours in the calendar after saving a backwards-looking shift',async()=>{
+  const asOf='2026-10-25T12:00:00.000Z';
+  await render('administrator',true,{...record,startedAt:'2026-10-25T00:45:00.000Z',stoppedAt:'2026-10-25T01:15:00.000Z',
+    calendar:{asOf,workDurationSeconds:1800,breakDurationSeconds:0,breakIntervals:[]}},'other',true,asOf);
+  const line = [...container.querySelectorAll('span')].find(e=>e.textContent?.includes('02:45'));
+  expect(line?.textContent).toContain('02:15');
+  expect(line?.textContent).toMatch(/erste|zweite|MESZ|MEZ|GMT|UTC|Zeitumstellung/i);
+});
+
+it('T181 keeps comment and audience hint on a network failure',async()=>{
+  await render('employee'); await press('Kommentar schreiben');
+  await fill('Kommentar','Testtext');
+  save.mockResolvedValueOnce({status:'unavailable'});
+  await press('Speichern');
+  expect(inputFor('Kommentar').value).toBe('Testtext');
+  expect(container.textContent).toContain('Dein Büro sieht diesen Kommentar');
+  expect(container.textContent).toContain('Einzelzeiten');
+  expect(container.textContent).not.toContain('unavailable');
+});
+
+it('labels both occurrences in calendar sections including a pause across the clock change', async () => {
+  const asOf = '2026-10-25T12:00:00.000Z';
+  await render('administrator', true, {...record, startedAt:'2026-10-24T23:45:00.000Z', stoppedAt:'2026-10-25T02:15:00.000Z',
+    calendar:{asOf, workDurationSeconds:7200, breakDurationSeconds:1800, breakIntervals:[
+      {startedAt:'2026-10-25T00:45:00.000Z', stoppedAt:'2026-10-25T01:15:00.000Z'},
+    ]}}, 'other', true, asOf);
+  expect(container.textContent).toContain('01:45–02:45 (erste Stunde)');
+  expect(container.textContent).toContain('02:45 (erste Stunde)–02:15 (zweite Stunde) · Pause');
+  expect(container.textContent).toContain('02:15 (zweite Stunde)–03:15');
+});
+
+it('T181 selects both repeated minutes on a night shift with exact UTC duration',async()=>{
+  vi.mocked(Date.now).mockReturnValue(Date.parse('2026-10-25T12:00:00Z'));
+  await render('administrator'); await press('Zeit hinzufügen'); await press('Zielperson C2');
+  await fill('Datum (JJJJ-MM-TT)','2026-10-25'); await fill('Beginn','02:59'); await fill('Ende','02:00');
+  await press('Beginn · erste Stunde'); await press('Ende · zweite Stunde'); await press('Speichern');
+  expect(save).toHaveBeenCalledExactlyOnceWith('backfill',expect.objectContaining({
+    startedAt:'2026-10-25T00:59:00.000Z',stoppedAt:'2026-10-25T01:00:00.000Z',
+  }));
+});
+
+it('T181 stale end from the next day cannot be reused when the start moves earlier',async()=>{
+  await render('administrator'); await press('Zeit hinzufügen'); await press('Zielperson C2');
+  await fill('Datum (JJJJ-MM-TT)','2025-10-26');
+  await fill('Beginn','02:45'); await fill('Ende','02:15');
+  await press('Ende · am Folgetag'); await fill('Beginn','02:05');
+  await press('Beginn · erste Stunde'); await press('Speichern');
+  expect(save).not.toHaveBeenCalled();
+  expect(requiredGroup('Ende').textContent).toContain('Bitte wähle die Stunde');
+  await press('Ende · zweite Stunde'); await press('Speichern');
+  expect(save).toHaveBeenCalledExactlyOnceWith('backfill',expect.objectContaining({stoppedAt:'2025-10-26T01:15:00.000Z'}));
+});
+
+it('T181 changed original must not be sent for a missing spring minute',async()=>{
+  await render('administrator'); await press('Ändern');
+  await fill('Beginn am (JJJJ-MM-TT)','2026-03-29'); await fill('Beginn','02:30');
+  await press('Speichern');
+  expect(save).not.toHaveBeenCalled();
+  expect(requiredGroup('Beginn').textContent).toContain('Zeitumstellung');
+});
+
+it('T181 field alerts identify each unselected hour',async()=>{
+  await render('administrator'); await press('Zeit hinzufügen'); await press('Zielperson C2');
+  await fill('Datum (JJJJ-MM-TT)','2025-10-26');
+  await fill('Beginn','02:45'); await fill('Ende','02:15'); await press('Speichern');
+  for(const name of ['Beginn','Ende']) {
+    expect(requiredGroup(name).querySelector('[role="alert"]')?.textContent).toContain('Bitte wähle die Stunde');
+  }
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('T181 administrator backfill does not offer a personal comment on another person’s entry',async()=>{
+  await render('administrator'); await press('Zeit hinzufügen');
+  expect(button('Zielperson C2')).toBeDefined();
+  expect(container.textContent).not.toContain('Dein Büro');
+  expect(inputFor('Kommentar (optional)')).toBeNull();
+});

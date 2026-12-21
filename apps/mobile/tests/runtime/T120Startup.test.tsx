@@ -140,3 +140,41 @@ it('recovers even when the runtime factory itself throws during the first render
     expect(screen.getByTestId('email-input')).toBeTruthy();
   } finally { await act(async()=>root.unmount()); container.remove(); }
 });
+
+// VORPRUEFUNG T-181 F3
+it('T181 F3 keeps display error details out of the RN console pipeline', async () => {
+  // Use the installed Flow handlers up to RN's native reporting boundary.
+  const {createRequire} = await import('node:module');
+  const require = createRequire(import.meta.url);
+  const {transformFileSync} = require('@babel/core');
+  const path = require('node:path');
+  const rn = path.dirname(require.resolve('react-native/package.json'));
+  function load(file:string, dependencies:Record<string,unknown>) {
+    const {code} = transformFileSync(path.join(rn,file),{
+      configFile:false, babelrc:false, plugins:[
+        require.resolve('babel-plugin-syntax-hermes-parser'),
+        require.resolve('@babel/plugin-transform-flow-strip-types'),
+        require.resolve('@babel/plugin-transform-modules-commonjs'),
+      ],
+    });
+    const output:Record<string,any> = {};
+    new Function('exports','require',code)(output,(name:string) => dependencies[name] ?? require(name));
+    return output;
+  }
+  const manager = load('Libraries/Core/ExceptionsManager.js',{});
+  const handlers = load('src/private/renderer/errorhandling/ErrorHandlers.js',{
+    '../../../../Libraries/Core/ExceptionsManager':manager,
+  });
+  const messages:string[] = [];
+  vi.stubGlobal('RN$handleException',(error:Error,_fatal:boolean,logToConsole:boolean)=>{
+    if (logToConsole) messages.push(error.message);
+    return true;
+  });
+  const control = runtime({status:'unauthenticated',reason:'not_signed_in'});
+  const view = render(h(ProductMobileApp),{onCaughtError:handlers.onCaughtError});
+  await act(async()=>control.finish());
+  await act(async()=>control.publish({get status(){throw Error('testperson@example.test');}} as unknown as MobileSessionState));
+  expect(view.getByRole('alert').textContent).not.toContain('testperson');
+  expect(view.getByRole('button',{name:'Neu laden'})).toBeTruthy();
+  expect(messages.join(' ')).not.toContain('testperson@example.test');
+});

@@ -11,14 +11,20 @@
 - Der Betrieb kann die geprüften Basis- und Dienstimages auch dann erneut verwenden, wenn der Anbieter dieselbe Versionsnummer neu vergibt.
 - Die wöchentliche Sicherheitsprüfung zeigt zurückgestellte Paketmeldungen mit Grund und Frist getrennt von neuen oder geänderten Meldungen an.
 - Nach einem Anzeigefehler kannst du die App-Ansicht neu laden. Gespeicherte Erfassungen bleiben erhalten.
+- Auch bei großer Schrift kannst du auf kleinen Bildschirmen zu „Neu laden“ scrollen.
+- Bei einem Anzeigefehler gibt die App nur eine allgemeine Fehlermeldung an das Geräteprotokoll weiter.
 - Wenn der Kartenleser auf Android mehrmals nicht startet, zeigt die App einen Hinweis und versucht es in größeren Abständen erneut.
+- Der Hinweis erscheint auch dann, wenn du NFC während des Leserstarts ausschaltest.
+- TalkBack liest dir die Warnung zum Kartenleser vor, ohne den Fokus zu verschieben.
 - Auf Android gibt die App wieder Töne für Beginn, Ende und Fehler aus, wenn der Ton eingeschaltet ist.
 - Gleichnamige Kunden erkennst du beim Einrichten einer Karte an ihrer Kennung. Du findest sie auch in den Kundendetails.
 - Nach dem Einrichten zeigt die App, ob deine Karte einen Echtheitsnachweis hat.
 - Öffnest du dieselbe Kartenmitteilung auf dem iPhone erneut, zeigt die App das bisherige Ergebnis oder weist auf eine unklare Erfassung hin.
+- Auch nach vielen weiteren Mitteilungen löst dieselbe Mitteilung innerhalb von 24 Stunden keine zweite Erfassung aus. Ist der Speicher voll, weist dich die App auf den direkten Scan hin.
 - Bevor die App fremde Kartendaten ersetzt, fragt sie dich und prüft beim erneuten Anhalten, ob es dieselbe Karte ist.
 - Am Kommentarfeld siehst du, dass dein Büro den Text lesen kann und er in der Datei mit den Einzelzeiten steht.
 - Bei der Zeitumstellung im Herbst kannst du in der App die erste oder zweite Stunde für Beginn und Ende wählen.
+- Im Kalender der App siehst du auch bei Pausen, ob eine Uhrzeit zur ersten oder zweiten Stunde gehört.
 
 - Wenn viele Beschäftigte über dasselbe WLAN stempeln, hat jedes angemeldete Konto ein eigenes Anfragelimit.
 - Portal, Betreiber-Web und Website übertragen statische Dateien komprimiert, wenn der Browser das unterstützt.

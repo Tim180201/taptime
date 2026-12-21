@@ -649,3 +649,21 @@ it('does not clear another account’s warning on a stale registration callback'
   expect(h.cards.getState().readerUnavailable).toBe(true);
   h.stop();
 });
+
+it('T181 pauses failed retries in the background and starts fresh on resume',async()=>{
+  const h=fixture('android');
+  const listen=h.capture.listenForCards;
+  listen.mockRejectedValue(Error('synthetic fault'));
+  await h.start();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(h.cards.getState().readerUnavailable).toBe(true);
+  h.app('background');
+  const calls=listen.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(listen).toHaveBeenCalledTimes(calls);
+  h.app('active');
+  await vi.advanceTimersByTimeAsync(10);
+  expect(listen).toHaveBeenCalledTimes(calls+1);
+  expect(h.cards.getState().readerUnavailable).toBeFalsy();
+  h.stop();
+});

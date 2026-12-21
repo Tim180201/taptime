@@ -310,9 +310,15 @@ export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
       }
       registration
         .then(
-          () => {
+          async () => {
             registrationSettled = true;
             releaseRegistrationSettlement();
+            // Android can confirm registration even with NFC turned off.
+            if (settled) return;
+            if (deliver && !(await NfcManager.isEnabled())) {
+              await capture.finish({ status: 'unavailable' });
+              return;
+            }
             if (!settled) started?.();
           },
           () => {
@@ -322,7 +328,7 @@ export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
           },
         )
         .catch(() => {
-          // The handlers above are deliberately total; this is a final defensive guard.
+          // A failed status check must close the reader just like a failed registration.
           registrationSettled = true;
           releaseRegistrationSettlement();
           void capture.finish({ status: 'unavailable' });

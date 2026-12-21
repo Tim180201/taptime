@@ -19,15 +19,15 @@ vi.mock('../../src/design/ScanRing', () => ({ ScanRing: () => null }));
 vi.mock('react-native', () => {
   const flatten = (value: unknown): Record<string, unknown> => Array.isArray(value)
     ? Object.assign({}, ...value.map(flatten)) : value && typeof value === 'object' ? value as Record<string, unknown> : {};
-  const element = ({ children, accessibilityRole, accessibilityLabel, style, onPress, disabled, accessibilityState, accessibilityHint, numberOfLines, adjustsFontSizeToFit, horizontal }: {
-    children?: ReactNode; accessibilityRole?: string; accessibilityLabel?: string; style?: unknown;
+  const element = ({ children, accessibilityRole, accessibilityLabel, accessibilityLiveRegion, style, onPress, disabled, accessibilityState, accessibilityHint, numberOfLines, adjustsFontSizeToFit, horizontal }: {
+    children?: ReactNode; accessibilityLiveRegion?: string; accessibilityRole?: string; accessibilityLabel?: string; style?: unknown;
     onPress?: () => void; disabled?: boolean; accessibilityState?: { selected?: boolean }; accessibilityHint?: string;
     numberOfLines?: number; adjustsFontSizeToFit?: boolean; horizontal?: boolean;
   }) => {
     const actualStyle = flatten(typeof style === 'function' ? style({ pressed: false }) : style);
     return createElement(onPress ? 'button' : 'div', { role: accessibilityRole,
       'aria-label': accessibilityLabel, 'aria-pressed': accessibilityState?.selected,
-      'aria-description': accessibilityHint, onClick: onPress, disabled,
+      'aria-live':accessibilityLiveRegion, 'aria-description': accessibilityHint, onClick: onPress, disabled,
       style: { display: actualStyle.display as string }, 'data-style': JSON.stringify(actualStyle),
       'data-lines': numberOfLines, 'data-shrink': adjustsFontSizeToFit, 'data-horizontal': horizontal,
     }, children);
@@ -390,4 +390,25 @@ describe('T-065 rendered navigation and manual lifecycle', () => {
       expect(day.querySelector('[data-lines="1"][data-shrink="true"]')).not.toBeNull();
     }
   });
+});
+
+// VORPRUEFUNG T-181 F5
+it('T181 F5 announces a delayed reader warning without moving focus',async()=>{
+  const h=harness('administrator');
+  const listeners=new Set<()=>void>();
+  let state={enabled:true,opening:0,processing:false,notice:null,readerUnavailable:false};
+  h.props.scan={...h.props.scan,cards:{
+    getState:()=>state,subscribe:fn=>{listeners.add(fn);return ()=>listeners.delete(fn);},
+    setVisible:vi.fn(),setSetupVisible:vi.fn(),setEnabled:vi.fn(),
+  }};
+  const {AccessibilityInfo}=await import('react-native');
+  const speak=vi.mocked(AccessibilityInfo.announceForAccessibility);
+  await act(async()=>root.render(createElement(AppNavigator,h.props)));
+  speak.mockClear();
+  await act(async()=>{state={...state,readerUnavailable:true};listeners.forEach(f=>f());});
+  const warning='Kartenleser startet nicht';
+  expect(container.textContent).toContain(warning);
+  const notices=[...container.querySelectorAll('[role="alert"],[aria-live="polite"],[aria-live="assertive"]')]
+    .map(node=>node.textContent);
+  expect([...notices,...speak.mock.calls.map(([text])=>text)].join(' ')).toContain(warning);
 });

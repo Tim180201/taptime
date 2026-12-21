@@ -19,7 +19,7 @@ export const SECOND_TAP_MESSAGE = 'Kein Netz. Halte die Karte noch einmal kurz a
 export type LinkCaptureResult = 'saved' | 'unassigned' | 'not_saved' | 'unknown';
 const receipts = ['duplicate', 'sign_in', 'unavailable', 'unassigned', 'not_saved', 'unknown'] as const;
 type Receipt = typeof receipts[number];
-export type LinkNotice = Receipt | 'second_tap';
+export type LinkNotice = Receipt | 'second_tap' | 'full';
 type Lookup = ResolvedCard | 'second_tap' | 'unassigned' | 'sign_in' | 'unavailable';
 
 export interface LinkSession {
@@ -46,8 +46,7 @@ function decodeContext(body: string): ResolvedCard | null {
 // A two-field entry is either an old claim or an interrupted operation. Both block
 // redelivery without asserting success. No URL, proof, person or event data is stored.
 type Entry = [string, number, string?];
-// Replace the oldest entry in place so interruption cannot remove a newer receipt.
-async function claim(store: CardStore, link: string, now: number, session: LinkSession): Promise<Receipt | ((result: Receipt) => Promise<void>)> {
+async function claim(store: CardStore, link: string, now: number, session: LinkSession): Promise<Receipt | 'full' | ((result: Receipt) => Promise<void>)> {
   const digest = mobileSha256Hex(new TextEncoder().encode(link));
   // Suppress a replay on the entire device, but show an outcome only to its
   // owner. A per-link fingerprint avoids a stable identifier and fits the
@@ -65,14 +64,16 @@ async function claim(store: CardStore, link: string, now: number, session: LinkS
     const existing = page.entries.find(([hash]) => hash === digest);
     if (existing) return receipts.find(result => fingerprint(result) === existing[2]) ?? 'unknown';
   }
-  const page = pages.find(p => p.entries.length < 20)
-    ?? pages.reduce((a, b) => a.entries[0][1] <= b.entries[0][1] ? a : b);
+  // Even an interrupted claim may already have appended an event. Keep every
+  // live claim until expiry, including claims belonging to another account.
+  const page = pages.find(p => p.entries.length < 20);
+  if (!page) return 'full';
   // Finish cleanup before claiming the link. A failed cleanup must not consume a tap.
   for (const other of pages) {
     if (other !== page && other.expired) await store.write(other.key, JSON.stringify(other.entries));
   }
   const entry: Entry = [digest, now];
-  const entries = [...page.entries.slice(-19), entry];
+  const entries = [...page.entries, entry];
   // Persist the claim before any possible append. If the second write fails, leave it in place.
   await store.write(page.key, JSON.stringify(entries));
   return async result => {
@@ -101,14 +102,16 @@ export class SunLinkReceiver {
       if (!session.current()) return;
       const receipt = await claim(this.store, link, at, session);
       if (!session.current()) return;
-      if (typeof receipt === 'string') { notice(receipt); return; }
+      if (typeof receipt === 'string' && receipt !== 'full') { notice(receipt); return; }
       const result = session.offline ? 'second_tap' : await this.lookup(session.organizationId, proof);
       if (!session.current()) return;
       if (typeof result === 'string' && result !== 'second_tap') {
         notice(result);
-        await receipt(result).catch(() => undefined);
+        if (receipt !== 'full') await receipt(result).catch(() => undefined);
         return;
       }
+      // Lookup alone is harmless. Neither capture path may run without a durable claim.
+      if (receipt === 'full') { notice('full'); return; }
       if (result === 'second_tap') notice(result);
       const captured = result === 'second_tap'
         ? await session.readAgain()
