@@ -31,9 +31,10 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
   T-166 wartet auf C-015 und C-016 im Agenten-System. T-150 bis T-152 und T-123b warten auf frogs.
 - **Eigene Zweige (D-210):** Seit 21.12. baut das Team der Company AI Platform lokal ab `a450b2d` weiter. Fertig und
   geprüft sind T-179 und T-181 (App), T-152 (Monatsabschluss, Migration 082), T-180 (Sicherheits-Updates, Betrieb),
-  T-182 (Portal, Migration 083), T-183 (Personalnummer, Migration 084) und T-150 (strenge Zuordnung, Migration 085,
-  D-213); bei Development: T-184. Nichts davon ist gepusht, gemergt oder ausgeliefert. Lokal nicht geprüft ist alles, was Docker
-  braucht: Wiederherstellung samt Zeitpunkt-Restore, Caddy und die neuen Images. Das muss die CI zeigen. Der nächste
+  T-182 (Portal, Migration 083), T-183 (Personalnummer, Migration 084), T-150 (strenge Zuordnung, Migration 085,
+  D-213) und T-184 (Browserprüfung). Nichts davon ist gepusht, gemergt oder ausgeliefert. Gemeinsam geprüft am 21.12.:
+  alle Suiten, 841 Browserfälle und mit Docker Wiederherstellung, Zeitpunkt-Restore, Caddy und die Betriebstests. Offen
+  für die CI: die Imagebauten und der Android-Export. Der Prüfauftrag an den TL liegt bei Tim. Der nächste
   App-Build bringt Schema 12 der Gerätedatenbank: danach keine ältere App darüber installieren.
 - **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #38. Ein CI-Lauf verbraucht
   49 Minuten Kontingent und läuft fest auf `ubuntu-24.04`, wie der Server (Ubuntu 26.04: T-153). Der TL prüft nach
