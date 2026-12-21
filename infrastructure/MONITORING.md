@@ -1,7 +1,8 @@
 # Betriebssichtbarkeit
 
-> **Stand 22.10.2026 · Systemstand: Migration 062, bis T-104c**
-> Datenschutzbeschreibung: Entwurf des Technical Lead, keine Rechtsberatung.
+> **Sofortmonitor aktualisiert am 21.12.2026.**
+> Die Datenschutzbeschreibung ist ein Entwurf des Technical Lead vom 22.10.2026
+> (Migration 062, bis T-104c) und keine Rechtsberatung.
 
 Die Backend-Diagnosen gehen als JSON nach stderr; Docker leitet sie mit dem Tag
 `taptime-backend-api` an journald weiter. Der eigene Logschreiber erzeugt `timestamp`,
@@ -26,18 +27,35 @@ Die aus `infrastructure/logging/taptime-journald.conf` versioniert installierte 
 mindestens 1 GiB freiem Plattenplatz. Der API-Container muss den Docker-Logging-Treiber
 `journald` und den Tag `taptime-backend-api` verwenden.
 
-## Genau fünf Meldungen
+## Sechs Meldungen
 
 | Text | Prüfung | Versand |
 |---|---|---|
 | `API antwortet nicht` | jede Minute | ntfy, Priorität 5, einmal je Ausfall |
+| `<Route> <Anzahl>` | jede Minute, mindestens fünf HTTP-5xx-Antworten derselben API-Route in den letzten fünf Minuten | ntfy, Priorität 5, einmal je betroffener Route bis zur Erholung |
 | `WAL-Archivierung steht: <Ursache>; at=<UTC>` | jede Minute; Status fehlt/ist nicht `ok`, Lebenszeichen fehlt, laufender Durchlauf überschreitet 600 s oder älteste benötigte WAL-Position und letzter extern bestätigter Wasserstand belegen keinen rechtzeitigen lückenlosen Fortschritt | ntfy, Priorität 5, einmal je Ausfall |
 | `Sicherung überfällig` | täglich 08:00 Europe/Berlin, letzter Erfolg älter als zwei Stunden | gebündelt, ntfy, Priorität 3 |
 | `Wiederherstellungsprüfung fehlgeschlagen` | täglich 08:00 Europe/Berlin, letzter Status nicht `ok` oder älter als acht Tage | gebündelt, ntfy, Priorität 3 |
 | `Platte über 80 Prozent` | täglich 08:00 Europe/Berlin, Belegung mindestens 80 Prozent | gebündelt, ntfy, Priorität 3 |
 
-Es gibt keine Entwarnungs- oder Transportfehlermeldung als sechste Meldung. Nach einer still
-erkannten Erholung darf derselbe Fehler bei einem späteren neuen Ausfall wieder melden.
+Der Sofortmonitor zählt die eigenen Abschlusszeilen des Backends mit `error_class=http_5xx`.
+Jede abgeschlossene 5xx-Antwort auf einer registrierten API-Route erzeugt genau eine solche
+Zeile mit dem festen Routennamen. Weitere Diagnosen zur selben Anfrage, Einladungen, Fehler
+von Caddy und der eigene Erreichbarkeitstest unter `/health` zählen nicht mit. Die Nachricht
+enthält nur Route und Anzahl, etwa `offline_lifecycle_v4 7`. Bei einem Alarm lokal die
+Diagnosen dieser Route prüfen. Keine Protokollzeilen weiterleiten.
+
+Der Sofortmonitor legt `/var/lib/taptime-monitor/server-errors` nach erfolgreicher Zustellung
+mit Modus 0600 an. Er ersetzt die Liste gemeldeter Routen atomar, streicht Routen unter der
+Schwelle und entfernt die leere Datei. Danach kann dieselbe Route erneut melden. Bei Stilllegung
+entfernt root die Datei nach dem Anhalten des Monitors. Bei Lesefehlern im Journal bleibt der
+Zustand erhalten. Fehlgeschlagene Zustellungen werden beim nächsten Lauf erneut versucht,
+solange die Schwelle erreicht ist. In beiden Fehlerfällen bleibt das Lebenszeichen aus.
+
+Für eine lokale Probe mit Testdaten im Repository `bash infrastructure/monitoring/tests/server-errors.test`
+ausführen. Der Test simuliert Journal und Versand. Er prüft die Schwelle, doppelte
+Meldungen, die Erholung und den Ausfall von Journal oder Versand.
+
 Das normale WAL-Altersfenster wird aus
 `WAL_ARCHIVE_INTERVAL_SECONDS * WAL_ARCHIVE_MISSED_CYCLES` aus derselben Backup-Konfiguration
 abgeleitet, die Empfänger und Archivierer steuert. Bei Rückstand werden die älteste noch
@@ -223,7 +241,7 @@ Er liest weder Backup-Konfiguration noch Borg und
 bleibt während einer Sicherung aufrufbar. Fehlende oder ungültige Zustände erscheinen als
 „unbekannt“. Die Archivzahlen stammen von Sicherung und vollem Archivierer-Abgleich; im
 Leerlauf können sie bis zum nächsten Vollabgleich unverändert bleiben. Fehler beim Aufräumen
-stehen im Journal und im lokalen Status, ohne eine sechste Push-Meldung einzuführen.
+stehen im Journal und im lokalen Status.
 **T-083:** Die neuen Statuszeilen erscheinen erst nach dem nächsten Konsolenschritt;
 Sicherung, Archivierer und Wächter wirken sofort mit dem Deploy (siehe `DEPLOY.md`).
 
@@ -282,7 +300,7 @@ curl-Datei samt App-Abonnement und Healthchecks-Webhook bei Stilllegung. Die end
 Healthchecks.io enthält genau einen groben Totmannschalter: Zeitraum fünf Minuten, Nachfrist
 15 Minuten. Dieses absichtlich träge Zeitfenster vermeidet Fehlalarme bei normalen
 Serverneustarts; den Ausfall nur der API meldet der Server selbst sofort. Der Server sendet jede
-Minute nach vollständig erfolgreicher API- und WAL-Prüfung beziehungsweise erfolgreich
+Minute nach vollständig erfolgreicher Prüfung von API, Serverfehlern und WAL beziehungsweise erfolgreich
 zugestelltem Erstalarm einen leeren `HEAD` an die geheime Ping-URL. Schlägt die Alarmzustellung
 fehl, unterbleibt das Lebenszeichen. Nur der Übergang auf *Down* löst einen
 POST-Webhook an das geheime ntfy-Thema aus:

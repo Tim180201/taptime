@@ -1,3 +1,4 @@
+import type { VerifiedProviderIdentity } from '@taptime/backend-identity';
 import type { ManagedPersonTimeCommand, ManagedActiveSummaryCommand, ManagedPersonTimeResult, ManagedActiveSummaryResult } from '@taptime/backend-administration';
 import type {
   AssignmentTarget,
@@ -277,7 +278,10 @@ export interface NfcTagReassignmentPort {
 
 export interface BackendApiDependencies {
   readonly lockScreen?: Pick<import('./LockScreenCoordinator.js').LockScreenCoordinator, 'issue' | 'perform'>;
-  readonly checkTenantAccess?: (accessToken: string) => Promise<void>;
+  readonly authentication?: {
+    verifyAccessToken(accessToken: string): Promise<VerifiedProviderIdentity | null>;
+    checkTenantAccess(identity: VerifiedProviderIdentity): Promise<void>;
+  };
   readonly operator?: Pick<import('./OperatorCoordinator.js').OperatorCoordinator,'execute'>;
   readonly administrationStop?: Pick<import('@taptime/backend-time-review').AdministrationStopCoordinator, 'execute'>;
   readonly timeVoid?: Pick<import('@taptime/backend-time-review').TimeVoidCoordinator, 'void'|'query'>;

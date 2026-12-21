@@ -2,6 +2,7 @@ name: taptime-local
 
 services:
   database:
+    command: ["postgres", "-N", &max_connections "100"]
     build:
       context: ..
       dockerfile: infrastructure/postgres/Dockerfile
@@ -32,6 +33,7 @@ services:
       dockerfile: infrastructure/backend-api/Dockerfile
     environment:
       PORT: "3000"
+      TAPTIME_MAX_CONNECTIONS: *max_connections
       TAPTIME_CLIENT_ADDRESS_MODE: direct
       SUPABASE_ISSUER: http://127.0.0.1:54321/auth/v1
       TAPTIME_SESSION_DATABASE_URL: postgresql://taptime_local_session:taptime-local-only@database:5432/taptime

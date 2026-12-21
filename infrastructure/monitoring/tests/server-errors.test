@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Run the complete monitor with synthetic journal and transport, including its heartbeat.
+set -euo pipefail
+monitor="$(dirname "$0")/../taptime-immediate-monitor"
+root="$(mktemp -d)"
+trap 'rm -rf "$root"' EXIT
+export TAPTIME_MONITOR_CONFIG_DIRECTORY="$root" TAPTIME_MONITOR_STATE_DIRECTORY="$root/state"
+export TAPTIME_BACKUP_CONFIG="$root/config" TAPTIME_MONITOR_NOW_EPOCH=120
+export TAPTIME_API_HEALTH_URL='https://api.test/health'
+umask 077
+touch "$root/ntfy.curl" "$root/healthchecks.curl"
+cat > "$root/config" <<EOF_CONFIG
+WAL_ARCHIVE_STATUS_FILE='$root/wal'
+WAL_ARCHIVE_INTERVAL_SECONDS=60
+WAL_ARCHIVE_MISSED_CYCLES=2
+EOF_CONFIG
+cat > "$root/journalctl" <<'STUB'
+#!/usr/bin/env bash
+[[ "$*" == "CONTAINER_TAG=taptime-backend-api --since=5 minutes ago --output=cat --quiet --no-pager" ]] || exit 1
+cat "$TAPTIME_MONITOR_CONFIG_DIRECTORY/events"
+exit "${JOURNAL_STATUS:-0}"
+STUB
+cat > "$root/systemctl" <<'STUB'
+#!/usr/bin/env bash
+printf 'LoadState=loaded\nActiveState=active\nInactiveExitTimestamp=1970-01-01T00:01:00Z\n'
+STUB
+cat > "$root/date" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  '-u --date=@120 +%Y-%m-%dT%H:%M:%SZ') echo 1970-01-01T00:02:00Z ;;
+  '--date=1970-01-01T00:01:00Z +%s') echo 60 ;;
+  *) exit 1 ;;
+esac
+STUB
+cat > "$root/curl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  *ntfy.curl*) cat >> "$TAPTIME_MONITOR_CONFIG_DIRECTORY/messages"; echo >> "$TAPTIME_MONITOR_CONFIG_DIRECTORY/messages"; exit "${SEND_STATUS:-0}" ;;
+  *healthchecks.curl*) touch "$TAPTIME_MONITOR_CONFIG_DIRECTORY/heartbeat" ;;
+  *api.test/health*) ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod 700 "$root"/{journalctl,systemctl,date,curl}
+export PATH="$root:$PATH"
+# Use the production serializer for both registered routes.
+node --input-type=module 2> "$root/records" <<'NODE'
+import { logServerError } from './apps/backend-api/src/diagnosticLog.ts';
+logServerError('session');
+logServerError('offline_lifecycle_v4');
+NODE
+emit() { printf '{"error_class":"http_5xx","route":"%s"}\n' "$1" >> "$root/events"; }
+for _ in 1 2 3 4; do
+  cat "$root/records" >> "$root/events"
+done
+for _ in 1 2 3 4 5; do
+  emit 'session?secret'
+  echo '{"error_class":"http_5xx","route":"session","correlation_id":"private"}' >> "$root/events"
+  echo '{"error_class":"account_invitation_provider_request","route":"session"}' >> "$root/events"
+done
+bash "$monitor"
+[[ -e "$root/heartbeat" && ! -s "$root/messages" ]] || { echo "Server error assertion failed at line $LINENO" >&2; exit 1; }
+emit session
+rm "$root/heartbeat"
+if SEND_STATUS=1 bash "$monitor"; then echo 'Missing delivery failure' >&2; exit 1; fi
+[[ ! -e "$root/heartbeat" ]] || { echo "Server error assertion failed at line $LINENO" >&2; exit 1; }
+: > "$root/messages"
+bash "$monitor"
+[[ "$(cat "$root/messages")" == 'session 5' ]] || { echo "Server error assertion failed at line $LINENO" >&2; exit 1; }
+emit session
+emit offline_lifecycle_v4
+bash "$monitor"
+[[ "$(cat "$root/messages")" == $'session 5\noffline_lifecycle_v4 5' ]] || { echo "Server error assertion failed at line $LINENO" >&2; exit 1; }
+rm "$root/heartbeat"
+if JOURNAL_STATUS=1 bash "$monitor"; then exit 1; fi
+[[ ! -e "$root/heartbeat" ]] || { echo "Server error assertion failed at line $LINENO" >&2; exit 1; }
+bash "$monitor"
+[[ "$(cat "$root/messages")" == $'session 5\noffline_lifecycle_v4 5' ]] || { echo "Server error assertion failed at line $LINENO" >&2; exit 1; }
+: > "$root/events"
+bash "$monitor"
+for _ in 1 2 3 4 5 6; do emit session; done
+bash "$monitor"
+[[ "$(cat "$root/messages")" == $'session 5\noffline_lifecycle_v4 5\nsession 6' ]] || { echo "Server error assertion failed at line $LINENO" >&2; exit 1; }
+echo 'Server error monitor passed'

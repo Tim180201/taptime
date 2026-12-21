@@ -19,13 +19,14 @@ async function start(result: LockScreenActionResult | LockScreenActionResultV2 =
   const issue = vi.fn(async (): Promise<LockScreenCapabilityResult | LockScreenCapabilityResultV2> => ({ status: 'issued', capability: key, expiresAt: '2026-10-22T06:00:00.000Z', state }));
   const perform = vi.fn(async () => { if (failure) throw new Error(`SQL diagnostic containing ${key}`); return result; });
   const checkTenantAccess = vi.fn(async () => {});
-  const server = createBackendHttpServer({ lockScreen: { issue, perform }, checkTenantAccess } as unknown as BackendApiDependencies,
+  const verifyAccessToken = vi.fn(async () => ({ issuer: 'synthetic', subject: 'test' }));
+  const server = createBackendHttpServer({ lockScreen: { issue, perform }, authentication: { verifyAccessToken, checkTenantAccess } } as unknown as BackendApiDependencies,
     { onDiagnostic: createBackendApiDiagnosticLogSink({ output: { write: value => { logs.push(String(value)); return true; } } }) });
   servers.push(server); await listen(server);
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const post = (path: string, body: unknown, authorization = `Bearer ${key}`, extraHeaders = {}) => fetch(origin + path,
     { method: 'POST', headers: { 'content-type': 'application/json', authorization, ...extraHeaders }, body: JSON.stringify(body) });
-  return { issue, perform, checkTenantAccess, logs, post, origin };
+  return { issue, perform, verifyAccessToken, checkTenantAccess, logs, post, origin };
 }
 const command = { action: 'pause', commandId: id };
 describe('T104a HTTP', () => {
@@ -60,10 +61,11 @@ describe('T104a HTTP', () => {
     const issued = await test.post('/v1/lock-screen/capability', request, 'Bearer header.payload.signature');
     expect(issued.status).toBe(200); expect(issued.headers.get('cache-control')).toContain('no-store');
     expect(test.issue).toHaveBeenCalledWith('header.payload.signature', request);
-    test.checkTenantAccess.mockClear();
+    test.checkTenantAccess.mockClear(); test.verifyAccessToken.mockClear();
     const response = await test.post('/v1/lock-screen/action', command);
     expect(response.status).toBe(200); expect(await response.json()).toEqual({ status: 'applied', state, idempotentRetry: false });
     expect(test.perform).toHaveBeenCalledWith(key, command); expect(test.checkTenantAccess).not.toHaveBeenCalled();
+    expect(test.verifyAccessToken).not.toHaveBeenCalled();
   });
   it.each(['/v1/lock-screen/capability', '/v1/lock-screen/action'])('protects %s and rejects URL credentials and GET', async path => {
     expect(Object.hasOwn(BACKEND_HTTP_ROUTES, path)).toBe(true); expect(requestRateLimitScope(path)).not.toBeNull();

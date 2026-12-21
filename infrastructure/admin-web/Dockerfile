@@ -1,4 +1,4 @@
-FROM node:24.17.0-bookworm-slim AS build
+FROM node:24.24.0-bookworm-slim AS build
 
 ARG TAPTIME_VERSION
 ARG VITE_TAPTIME_SUPABASE_URL

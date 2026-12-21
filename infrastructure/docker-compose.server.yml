@@ -2,7 +2,8 @@ name: taptime-prod
 
 services:
   database:
-    image: postgres:17.10-bookworm
+    command: ["postgres", "-N", &max_connections "100"]
+    image: postgres:17.12-bookworm
     environment:
       POSTGRES_DB: taptime
       POSTGRES_USER: postgres
@@ -28,6 +29,7 @@ services:
     env_file:
       - /opt/taptime/.env
     environment:
+      TAPTIME_MAX_CONNECTIONS: *max_connections
       TAPTIME_CLIENT_ADDRESS_MODE: trusted_proxy
       TAPTIME_VERSION: ${TAPTIME_VERSION:?TAPTIME_VERSION must be an explicit commit short hash}
     secrets:
@@ -87,7 +89,7 @@ services:
       driver: journald
       options:
         tag: taptime-caddy
-    image: caddy:2.10.2-alpine
+    image: caddy:2.11.9-alpine
     depends_on:
       backend-api:
         condition: service_healthy

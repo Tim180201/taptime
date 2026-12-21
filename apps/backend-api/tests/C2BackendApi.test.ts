@@ -2028,13 +2028,31 @@ describe('SUN administration through authenticated HTTP', () => {
     expect(diagnostics).toEqual([]);
   });
 
+  it('charges only a verified identity and keeps the account limit across token renewal', async () => {
+    const take = RequestRateLimiter.prototype.take;
+    let primed = false;
+    vi.spyOn(RequestRateLimiter.prototype, 'take').mockImplementation(function(this: RequestRateLimiter, scope, key) {
+      if (!primed && scope === 'account') {
+        expect(key).toBe(JSON.stringify([jwks.issuerA, ids.subjectA]));
+        primed = true;
+        for (let i = 1; i < REQUEST_RATE_LIMIT_POLICIES.account; i++) take.call(this, scope, key);
+      }
+      return take.call(this, scope, key);
+    });
+    expect((await getSession('invalid.token.signature')).status).toBe(401);
+    expect(primed).toBe(false);
+    expect((await getSession(await token(ids.subjectA))).status).toBe(200);
+    expect((await getSession(await token(ids.subjectA))).status).toBe(429);
+    expect((await getSession(await token(ids.subjectA2))).status).toBe(200);
+  });
+
   it('shares the v2 address budget with v3 even for a malformed lookup', async () => {
     const take = RequestRateLimiter.prototype.take;
     let primed = false;
     vi.spyOn(RequestRateLimiter.prototype,'take').mockImplementation(function(this: RequestRateLimiter,scope,key) {
-      if (!primed && scope === 'general_api') {
+      if (!primed && scope === 'shared_address') {
         primed = true;
-        for (let i=1; i<REQUEST_RATE_LIMIT_POLICIES.general_api; i++) take.call(this,scope,key);
+        for (let i=1; i<REQUEST_RATE_LIMIT_POLICIES.shared_address; i++) take.call(this,scope,key);
       }
       return take.call(this,scope,key);
     });

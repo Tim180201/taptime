@@ -124,9 +124,14 @@ coordinator enforces transaction, statement and lock bounds before the HTTP time
 Infrastructure failures are generic; tokens, request bodies, database URLs, passwords and provider
 or database errors are never diagnostic data.
 
-Every `/v1` and `/v2` request is limited per client address to 300 attempts per minute. Invitation
-redemption is additionally limited to five attempts per minute. The process keeps only an
-ephemeral HMAC feature of the address; windows disappear after one minute and are never persisted
+The API allows 300 requests per minute per verified account (issuer and subject across tokens
+and addresses) and 3,000 total requests per address. Before verification, each request reserves
+one of 300 anonymous slots per address. A valid JWT releases the slot before tenant lookup.
+Rejected or incomplete checks, unknown paths under registered API versions and lock-screen
+actions without JWTs use that lower budget. Requests can be throttled while all slots are in use.
+The stricter address limits for redemption, invitations and operator routes still apply.
+Health checks use no API budget. The limiter keeps only ephemeral HMACs of addresses and account
+identifiers. The process removes windows after one minute or on shutdown. They are never persisted
 or sent to diagnostics. The process bounds active windows and fails closed until the earliest
 window expires instead of growing without limit. Production uses
 `TAPTIME_CLIENT_ADDRESS_MODE=trusted_proxy`: Caddy
@@ -149,6 +154,7 @@ TAPTIME_OFFLINE_EVENT_DATABASE_URL
 TAPTIME_OFFLINE_RECONCILIATION_DATABASE_URL
 SUPABASE_ISSUER
 TAPTIME_CLIENT_ADDRESS_MODE              # direct or trusted_proxy
+TAPTIME_MAX_CONNECTIONS                  # PostgreSQL max_connections, supplied by Compose
 PORT                                      # optional, default 3000
 ```
 

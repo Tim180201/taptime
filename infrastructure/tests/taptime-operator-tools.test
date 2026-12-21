@@ -4,7 +4,7 @@ set -euo pipefail
 # Real PostgreSQL 17; Docker discovery/recreation is stubbed. Only disposable local
 # data is used, and the test needs neither host root nor a host database login.
 if [[ "${1:-}" != --inside ]]; then
-  exec docker run --rm --volume "$PWD:/repo:ro" postgres:17.10-bookworm \
+  exec docker run --rm --volume "$PWD:/repo:ro" postgres:17.12-bookworm \
     bash /repo/infrastructure/tests/taptime-operator-tools.test --inside "${1:-all}"
 fi
 cd /repo

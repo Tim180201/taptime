@@ -41,7 +41,7 @@ async function replaceCaddyfile(content) {
 before(async () => {
   writeFileSync(join(root, 'Caddyfile'), ':8080 {\n respond "old"\n}\n');
   writeFileSync(composeFile, JSON.stringify({ services: { caddy: {
-    image: 'caddy:2.10.2-alpine', restart: 'unless-stopped', ports: ['127.0.0.1:0:8080'],
+    image: 'caddy:2.11.9-alpine', restart: 'unless-stopped', ports: ['127.0.0.1:0:8080'],
     volumes: [`${root}/Caddyfile:/etc/caddy/Caddyfile:ro`],
   } } }));
   compose('up', '--detach', '--no-deps', 'caddy');

@@ -4,6 +4,8 @@ export const REQUEST_RATE_LIMIT_POLICIES = {
   enrollment_redemption: 5,
   employee_account_invitation: 3,
   general_api: 300,
+  account: 300,
+  shared_address: 3_000,
   operator_api: 30,
 } as const;
 export type RequestRateLimitScope = keyof typeof REQUEST_RATE_LIMIT_POLICIES;
@@ -41,11 +43,26 @@ export class RequestRateLimiter {
     this.addressHmacKey = Buffer.from(addressHmacKey);
   }
 
-  take(scope: RequestRateLimitScope, clientAddress: string): RequestRateLimitDecision {
-    const now = this.now();
-    const key = `${scope}:${createHmac('sha256', this.addressHmacKey)
-      .update(clientAddress, 'utf8')
+  private key(scope: RequestRateLimitScope, subject: string): string {
+    return `${scope}:${createHmac('sha256', this.addressHmacKey)
+      .update(subject, 'utf8')
       .digest('base64url')}`;
+  }
+
+  // Reserve before doing JWT work. A rejected or malformed request keeps the slot.
+  // Capture this exact window so a slow verification cannot refund a later minute.
+  reserveAnonymous(address: string) {
+    const decision = this.take('general_api', address);
+    const window = this.windows.get(this.key('general_api', address));
+    return {
+      ...decision,
+      verified: () => { if (window) window.count--; },
+    };
+  }
+
+  take(scope: RequestRateLimitScope, subject: string): RequestRateLimitDecision {
+    const now = this.now();
+    const key = this.key(scope, subject);
     const existing = this.windows.get(key);
     const limit = REQUEST_RATE_LIMIT_POLICIES[scope];
 

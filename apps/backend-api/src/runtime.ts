@@ -43,6 +43,7 @@ import {
 } from './BackendHttpServer.js';
 
 export interface BackendApiRuntimeConfiguration {
+  readonly maxConnections?: number;
   readonly operatorDatabaseUrl?: string;
   readonly operatorVersion?: string;
   readonly sessionDatabaseUrl: string;
@@ -131,7 +132,7 @@ export function createBackendApiRuntime(
   ) {
     throw new Error('Backend API mobile own-time cursor HMAC key is required');
   }
-  assertDistinctDatabaseUsers([
+  const databases = [
     sessionDatabase,
     readModelDatabase,
     lifecycleDatabase,
@@ -152,7 +153,20 @@ export function createBackendApiRuntime(
       mobileTargetDatabase,
       projectAdministrationDatabase,
     ].filter((database): database is ValidatedDatabaseUrl => database !== undefined),
-  ]);
+  ];
+  assertDistinctDatabaseUsers(databases);
+  // One API replica. Keep capacity for maintenance, backup, cancellation and reserved
+  // connections, plus a separate health slot even when all role pools are saturated.
+  const maxConnections = configuration.maxConnections ?? 100;
+  const reserve = 20;
+  const healthSlots = 1;
+  const poolSize = Math.floor((maxConnections - reserve - healthSlots) / databases.length);
+  if (!Number.isSafeInteger(maxConnections) || poolSize < 1) {
+    throw new Error('Invalid PostgreSQL max_connections budget for the configured API roles');
+  }
+  const poolFor = (database: ValidatedDatabaseUrl, exportDeadline = false) =>
+    createRuntimePool(database.connectionString, poolSize, exportDeadline);
+  const optionalPool = (database?: ValidatedDatabaseUrl) => database && poolFor(database);
 
   const issuer = configuration.supabaseIssuer.replace(/\/+$/, '');
   const verifier = SupabaseJwtAccessTokenVerifier.fromRemoteJwks({
@@ -161,29 +175,27 @@ export function createBackendApiRuntime(
     allowedAlgorithms: ['ES256', 'RS256'],
   });
 
-  const operatorPool = createOptionalPool(operatorDatabase);
-  const sessionPool = createRuntimePool(sessionDatabase.connectionString);
-  const healthPool = createHealthPool(sessionDatabase.connectionString);
-  const readModelPool = createRuntimePool(readModelDatabase.connectionString);
-  const lifecyclePool = createRuntimePool(lifecycleDatabase.connectionString);
-  const administrationPool = createRuntimePool(administrationDatabase.connectionString);
-  const employeeInvitationPool = createRuntimePool(employeeInvitationDatabase.connectionString);
-  const employeeEnrollmentPool = createRuntimePool(employeeEnrollmentDatabase.connectionString);
-  const reassignmentPool = createRuntimePool(reassignmentDatabase.connectionString);
-  const offlineLeasePool = createRuntimePool(offlineLeaseDatabase.connectionString);
-  const offlineEventPool = createRuntimePool(offlineEventDatabase.connectionString);
-  const offlineReconciliationPool = createRuntimePool(
-    offlineReconciliationDatabase.connectionString,
-  );
+  const operatorPool = optionalPool(operatorDatabase);
+  const sessionPool = poolFor(sessionDatabase);
+  const healthPool = createHealthPool(sessionDatabase.connectionString, healthSlots);
+  const readModelPool = poolFor(readModelDatabase);
+  const lifecyclePool = poolFor(lifecycleDatabase);
+  const administrationPool = poolFor(administrationDatabase);
+  const employeeInvitationPool = poolFor(employeeInvitationDatabase);
+  const employeeEnrollmentPool = poolFor(employeeEnrollmentDatabase);
+  const reassignmentPool = poolFor(reassignmentDatabase);
+  const offlineLeasePool = poolFor(offlineLeaseDatabase);
+  const offlineEventPool = poolFor(offlineEventDatabase);
+  const offlineReconciliationPool = poolFor(offlineReconciliationDatabase);
   // Exports borrow this configuration and capacity; their request owns an
   // abortable socket from startup through streaming and audit.
-  const timeEntryExportPool = createRuntimePool(timeEntryExportDatabase.connectionString, true);
-  const timeReviewReadPool = createRuntimePool(timeReviewReadDatabase.connectionString);
-  const timeReviewWritePool = createRuntimePool(timeReviewWriteDatabase.connectionString);
-  const manualLifecyclePool = createOptionalPool(manualLifecycleDatabase);
-  const mobileOwnTimePool = createOptionalPool(mobileOwnTimeDatabase);
-  const mobileTargetPool = createOptionalPool(mobileTargetDatabase);
-  const projectAdministrationPool = createOptionalPool(projectAdministrationDatabase);
+  const timeEntryExportPool = poolFor(timeEntryExportDatabase, true);
+  const timeReviewReadPool = poolFor(timeReviewReadDatabase);
+  const timeReviewWritePool = poolFor(timeReviewWriteDatabase);
+  const manualLifecyclePool = optionalPool(manualLifecycleDatabase);
+  const mobileOwnTimePool = optionalPool(mobileOwnTimeDatabase);
+  const mobileTargetPool = optionalPool(mobileTargetDatabase);
+  const projectAdministrationPool = optionalPool(projectAdministrationDatabase);
   const lifecycleCoordinator = new ServerCanonicalLifecycleIngestionCoordinator(
     lifecyclePool,
     verifier,
@@ -208,9 +220,14 @@ export function createBackendApiRuntime(
   if (inviter) void inviter.checkSettings({ correlationId: 'startup', deadlineEpochMilliseconds: Date.now() + 8000 });
   const server = createBackendHttpServer(
     {
-      checkTenantAccess: async (accessToken) => {
-        const verified = await verifier.verify(accessToken);
-        if (verified.status === 'verified') await sessionMembershipResolver.resolve(verified.identity);
+      authentication: {
+        async verifyAccessToken(accessToken) {
+          const verified = await verifier.verify(accessToken);
+          return verified.status === 'verified' ? verified.identity : null;
+        },
+        async checkTenantAccess(identity) {
+          await sessionMembershipResolver.resolve(identity);
+        },
       },
       ...(operatorPool === undefined ? {} : { operator: new OperatorCoordinator(operatorPool,verifier,inviter,configuration.operatorVersion ?? null) }),
       healthCheck: async () => {
@@ -346,14 +363,10 @@ function optionalMobileOwnTimeCursorHmacKey(value: string | undefined): string |
   return value;
 }
 
-function createOptionalPool(database: ValidatedDatabaseUrl | undefined): Pool | undefined {
-  return database === undefined ? undefined : createRuntimePool(database.connectionString);
-}
-
-function createRuntimePool(connectionString: string, exportDeadline = false): Pool {
+function createRuntimePool(connectionString: string, max: number, exportDeadline = false): Pool {
   const pool = new Pool({
     connectionString,
-    max: 10,
+    max,
     connectionTimeoutMillis: exportDeadline ? 0 : 5_000,
     idleTimeoutMillis: 30_000,
     query_timeout: exportDeadline ? 0 : 5_000,
@@ -366,10 +379,10 @@ function createRuntimePool(connectionString: string, exportDeadline = false): Po
   return pool;
 }
 
-function createHealthPool(connectionString: string): Pool {
+function createHealthPool(connectionString: string, max: number): Pool {
   const pool = new Pool({
     connectionString,
-    max: 1,
+    max,
     connectionTimeoutMillis: 2_000,
     idleTimeoutMillis: 30_000,
     query_timeout: 2_000,

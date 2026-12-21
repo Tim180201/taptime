@@ -1,4 +1,9 @@
-import type { BackendApiDiagnostic, BackendApiDiagnosticSink } from './types.js';
+import type { BackendApiRoute, BackendApiDiagnostic, BackendApiDiagnosticSink } from './types.js';
+
+// One compact record per failed HTTP response for the immediate monitor.
+export function logServerError(route: BackendApiRoute): void {
+  process.stderr.write(JSON.stringify({ error_class: 'http_5xx', route }) + '\n');
+}
 
 export interface BackendApiDiagnosticLogOptions {
   readonly now?: () => Date;

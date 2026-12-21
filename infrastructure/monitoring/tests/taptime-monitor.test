@@ -14,7 +14,7 @@ if [[ "$(id -u)" != 0 ]]; then
     infrastructure/monitoring/taptime-daily-monitor infrastructure/monitoring/tests/taptime-monitor.test | \
     docker run --rm --pull=never --interactive --network none --workdir /proof \
       --volume "$IMMEDIATE_MONITOR:/proof/monitor-under-test:ro" \
-      --env TAPTIME_TEST_MONITOR=/proof/monitor-under-test node:24.17.0-bookworm-slim \
+      --env TAPTIME_TEST_MONITOR=/proof/monitor-under-test node:24.24.0-bookworm-slim \
       bash -c 'tar -xf -; exec bash infrastructure/monitoring/tests/taptime-monitor.test'
   exit 0
 fi
@@ -59,6 +59,9 @@ grep '^RestrictAddressFamilies=.*AF_UNIX' \
 mkdir -p "$test_root/bin" "$test_root/config" "$test_root/state" "$test_root/messages"
 chmod 0700 "$test_root/config" "$test_root/state"
 
+# Empty backend journal. The separate server-errors.test exercises the alert.
+printf '#!/usr/bin/env bash\nexit 0\n' > "$test_root/bin/journalctl"
+chmod 0755 "$test_root/bin/journalctl"
 cat > "$test_root/bin/curl" <<'FAKE_CURL'
 #!/usr/bin/env bash
 set -euo pipefail

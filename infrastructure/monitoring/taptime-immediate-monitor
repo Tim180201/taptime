@@ -110,6 +110,34 @@ send_urgent_notification() {
     --data-binary @-
 }
 
+# Match only the dedicated completion record. Other diagnostics may include
+# invitation data or describe a recovered error without a failed HTTP response.
+check_server_errors() {
+  local counts route count active='' failed=0
+  local previous="$STATE_DIRECTORY/server-errors"
+  counts="$(journalctl CONTAINER_TAG=taptime-backend-api --since='5 minutes ago' --output=cat --quiet --no-pager |
+    LC_ALL=C awk -F '"' '
+      /^\{"error_class":"http_5xx","route":"[a-z][a-z0-9_]*"\}$/ { totals[$8]++ }
+      END { for (route in totals) if (totals[route] >= 5) print route, totals[route] }
+    ')" || return 1
+  while read -r route count; do
+    [[ -n "$route" ]] || continue
+    if [[ -f "$previous" ]] && grep -Fxq -- "$route" "$previous"; then
+      active+="$route"$'\n'
+    elif send_urgent_notification "$route $count"; then
+      active+="$route"$'\n'
+    else
+      failed=1
+    fi
+  done <<< "$counts"
+  if [[ -n "$active" ]]; then
+    write_monitor_state server-errors "${active%$'\n'}" || return 1
+  else
+    rm -f -- "$previous" || return 1
+  fi
+  return "$failed"
+}
+
 wal_archive_is_current() {
   local content='' observed oldest oldest_wal last_archived_wal last_archived pending_count
   local now_epoch observed_epoch oldest_epoch last_archived_epoch
@@ -316,6 +344,11 @@ elif [[ ! -e "$WAL_ARCHIVE_DOWN_STATE" ]]; then
     printf 'The WAL archive alert could not be delivered.\n' >&2
     result=1
   fi
+fi
+
+if ! check_server_errors; then
+  printf 'Server error check or notification failed.\n' >&2
+  result=1
 fi
 
 # A success heartbeat is evidence that every check above either remained healthy or delivered

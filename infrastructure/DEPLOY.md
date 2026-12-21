@@ -28,6 +28,83 @@ Die Veröffentlichungen laufen nacheinander, damit Bau und Aufräumen verschiede
 überschneiden. Actions sind auf vollständige Commit-SHAs festgelegt; Dependabot schlägt wöchentlich
 Aktualisierungen vor. Diese durchlaufen die übliche Prüfung, keine automatische Übernahme.
 
+## Sicherheitsupdates und Wechsel auf PostgreSQL 17.12
+
+Dependabot bündelt wöchentlich Vorschläge für Actions, npm, Dockerfiles und Compose.
+Der separate [Audit](../.github/workflows/audit.yml) prüft dienstags das Lockfile und
+die öffentlichen Basis- und Server-Images. Er baut keine Anwendungsimages. Auch bei
+npm-Funden läuft die Imageprüfung. Ein roter Lauf erscheint in GitHub Actions und
+blockiert keine Auslieferung. Der Betrieb prüft den Bericht und die Benachrichtigung
+für fehlgeschlagene Läufe. Für eine Probe den Workflow manuell starten.
+
+### Vor dem ersten Wechsel
+
+1. CI mit den neuen Images einschließlich Caddy, Wiederherstellung und Zeitpunkt-Restore
+   abwarten. Die folgenden Produktionsschritte erfordern eine eigene Freigabe und ein
+   Wartungsfenster. Der PO erneuert den [Deploy-Controller](#deploy-controller-installieren-oder-aktualisieren)
+   für die Caddy-Hilfsbefehle. Die Konsole für die Datenbankwartung offen halten.
+2. Istzustand erfassen. Im laufenden PostgreSQL `SHOW server_version`, `SHOW max_connections`,
+   `SELECT extname, extversion FROM pg_extension` und
+   `SELECT slot_type, plugin FROM pg_replication_slots` prüfen. Aktives Datenvolume mit
+   `/var/lib/taptime-deploy/postgres-volume` abgleichen. Nur wenn die Datei fehlt, gilt
+   `taptime-postgres-data`. Bei Abweichung stoppen. Sicherung, WAL-Fortschritt und
+   Wiederherstellung müssen aktuell und erfolgreich sein.
+3. Root stellt `postgres:17.12-bookworm` bereit und setzt in `/etc/taptime-backup/config`
+   den Wert `RESTORE_IMAGE='postgres:17.12-bookworm'` wie im [Beispiel](backup/backup.conf.example).
+   Modus 0600, Eigentümer root und getrennt verwahrte Kopie prüfen. Der Deploy ersetzt
+   diese Datei nicht. Vor dem Wechsel `taptime-restore-verify` mit dem neuen Image
+   erfolgreich durchlaufen lassen. Bei einem Fehler den bisherigen Wert wiederherstellen
+   und den Wechsel abbrechen.
+
+### Nacharbeiten laut PostgreSQL
+
+Für den Wechsel innerhalb 17.x ist kein Dump/Restore nötig. Die folgenden Punkte gegen
+den tatsächlichen Bestand aller betroffenen Datenbanken prüfen.
+
+- [17.11](https://www.postgresql.org/docs/release/17.11/) begrenzt logische Ausgabeplugins
+  durch `output_plugin_libraries`. Die physische WAL-Sicherung benötigt keine Ausnahme.
+  Fremde Decoder einzeln prüfen. Das Schema verwendet `pgcrypto` ohne PGP. Falls Bestände
+  mit abgewiesenen PGP-Verfahren existieren, diese als offengelegt behandeln und sicher
+  neu verschlüsseln. Bei fehlgeschlagenem `COPY FROM STDIN` in psql-Skripten auch den
+  Abschluss `\.` prüfen. Nach dem Update bei möglichen NaN-Werten in Float-Indizes
+  von `btree_gist` und bei sehr langen `ltree`-Werten (über etwa 14.653 Labels) in
+  B-Baum-Indizes die betroffenen Indizes neu aufbauen.
+- [17.12](https://www.postgresql.org/docs/release/17.12/) erfordert für den vollständigen
+  Schutz aktualisierte C-Erweiterungen. Mitgelieferte Module aus dem neuen Image verwenden,
+  externe neu bauen und `composite_type_mismatch` aktiv lassen. Nach dem Wechsel
+  `REINDEX` für B-Bäume auf `bpchar` ohne Längenangabe und für `gist_trgm_ops` einplanen.
+  GIN-Indizes bei Verdacht auf fehlerhafte Bereinigung oder Seitenteilung sowie
+  TOAST-Indizes bei fehlenden Chunks nach gleichzeitigem Neuaufbau prüfen und erneuern.
+  Betroffene Indizes und Sperrzeiten vorab mit dem Technical Lead klären.
+  Alte inkrementelle PostgreSQL-Sicherungen nicht weiterverwenden. Der hier eingesetzte
+  `pg_basebackup` erstellt Vollsicherungen mit separater WAL-Kette.
+
+### Wechsel und Prüfung
+
+Den Anwendungsdeploy allein nicht als Nachweis eines Datenbankwechsels verwenden.
+Der Migrationslauf kann den abhängigen Dienst bereits neu erstellen. Während der
+Wartung Schreibzugriffe unterbrechen und keine parallele Sicherung oder Restore-Probe
+laufen lassen. Mit dem freigegebenen Compose-Stand **dasselbe geprüfte Volume** als
+`TAPTIME_POSTGRES_VOLUME` und die freigegebene `TAPTIME_VERSION` setzen. Den Dienst
+`database` bei Bedarf mit `docker compose -f /opt/taptime/source/infrastructure/docker-compose.server.yml up -d --no-deps database`
+neu erstellen. Vor weiteren Schreibzugriffen Volume, WAL-Einbindung, Datenbankzustand
+und Versionsabfrage prüfen. Bei Abweichung anhalten und [RESTORE.md](RESTORE.md) heranziehen.
+Ein Anwendungsrollback nimmt das Datenbankupdate nicht zurück.
+
+Beide Compose-Dateien setzen PostgreSQLs `-N` und `TAPTIME_MAX_CONNECTIONS` aus demselben
+Wert. `SHOW max_connections` muss dazu passen. Für **eine** API-Instanz bleiben mindestens
+20 Verbindungen für Betrieb, Sicherung und reservierte Zugänge sowie eine eigene
+Gesundheitsverbindung frei. Die übrigen Plätze verteilen sich abgerundet auf die
+konfigurierten Rollen. Vor einer zweiten Instanz das Gesamtbudget neu aufteilen.
+
+Vor der Freigabe den aktiven physischen Slot, WAL-Fortschritt, `/health`, die Timer und
+den Sofortmonitor prüfen. Neue Vollsicherung und Wiederherstellungsprobe nacheinander
+ausführen, jeweils Dienstresultat und frischen Status kontrollieren. Der PO prüft mit
+zwei Testkonten im selben WLAN gleichzeitiges Stempeln und beide Einträge im Portal.
+Im Browser die Netzwerkanzeige prüfen. Große Skripte sollen `Content-Encoding: zstd`
+oder `gzip` tragen, API-Antworten keine Kompression. Kein `Alt-Svc` mit `h3`.
+Die [Fehlermeldung](MONITORING.md) nur mit synthetischen Daten proben.
+
 ## Betriebspaket ausliefern (T-162 und T-153)
 
 Erst nach dem gemeinsamen Deploy von T-073 und T-177 und nach gesonderter Produktionsfreigabe.

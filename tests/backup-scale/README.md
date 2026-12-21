@@ -9,7 +9,7 @@ Funktionen über den eigenen Einstieg `measure-retention.py`.
 ## Voraussetzungen und Freigabe
 
 Benötigt werden die vorhandene lokale Colima-VM mit Python 3, Bash, Docker und GNU-Werkzeugen sowie
-`postgres:17.10-bookworm`. Borg läuft in einem separaten Ubuntu-Container, ohne Docker-Socket. `--init` räumt hart beendete Kinder auf; eine eigene stabile `BORG_HOST_ID` ersetzt die unter `--network none` zufällige MAC-basierte Kennung. Für den Lauf
+`postgres:17.12-bookworm`. Borg läuft in einem separaten Ubuntu-Container, ohne Docker-Socket. `--init` räumt hart beendete Kinder auf; eine eigene stabile `BORG_HOST_ID` ersetzt die unter `--network none` zufällige MAC-basierte Kennung. Für den Lauf
 am 27.10.2026 hat Tim ausdrücklich **einmalig** `ubuntu:24.04` und `apt-get install --no-install-recommends
 borgbackup` aus offiziellen Ubuntu-Quellen freigegeben. Das ergab **Borg 1.2.8-1**; die Produktionsversion
 steht noch aus. Auf dem Mac wurde nichts installiert.

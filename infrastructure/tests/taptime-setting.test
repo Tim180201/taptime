@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ "${1:-}" != --inside ]]; then
-  exec docker run --pull never --rm --network none --volume "$PWD:/repo:ro" postgres:17.10-bookworm \
+  exec docker run --pull never --rm --network none --volume "$PWD:/repo:ro" postgres:17.12-bookworm \
     bash /repo/infrastructure/tests/taptime-setting.test --inside
 fi
 cd /repo

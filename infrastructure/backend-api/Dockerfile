@@ -1,4 +1,4 @@
-FROM node:24.17.0-bookworm-slim AS build
+FROM node:24.24.0-bookworm-slim AS build
 
 WORKDIR /app
 COPY . .
@@ -39,7 +39,7 @@ RUN mkdir -p /runtime/contracts \
     cp infrastructure/backend-api/capabilities/lifecycle-archive-ack-v1 /runtime/contracts/; \
   fi
 
-FROM node:24.17.0-bookworm-slim AS runtime
+FROM node:24.24.0-bookworm-slim AS runtime
 
 ENV NODE_ENV=production \
     PORT=3000

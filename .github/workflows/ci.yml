@@ -32,7 +32,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 24.17.0
+          node-version: 24.24.0
           cache: npm
           cache-dependency-path: package-lock.json
       - name: Install dependencies from lockfile
@@ -67,7 +67,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 24.17.0
+          node-version: 24.24.0
           package-manager-cache: false
 
       - name: Check Android build inputs
@@ -151,7 +151,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 24.17.0
+          node-version: 24.24.0
           package-manager-cache: false
 
       - name: Check operations inputs
@@ -186,7 +186,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 24.17.0
+          node-version: 24.24.0
           cache: npm
           cache-dependency-path: package-lock.json
 
@@ -239,6 +239,7 @@ jobs:
             infrastructure/tests/taptime-operations-install.test \
             infrastructure/tests/taptime-bootstrap.test \
             infrastructure/tests/taptime-backup.test \
+            infrastructure/monitoring/tests/server-errors.test \
             infrastructure/monitoring/taptime-immediate-monitor \
             infrastructure/monitoring/taptime-daily-monitor \
             infrastructure/backup/taptime-backup-workspace \
@@ -342,7 +343,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17.10-alpine
+        image: postgres:17.12-alpine
         env:
           POSTGRES_DB: taptime_b3
           POSTGRES_PASSWORD: postgres
@@ -368,7 +369,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 24.17.0
+          node-version: 24.24.0
           cache: npm
           cache-dependency-path: package-lock.json
 
@@ -399,7 +400,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17.10-alpine
+        image: postgres:17.12-alpine
         env:
           POSTGRES_DB: taptime_b4
           POSTGRES_PASSWORD: postgres
@@ -426,7 +427,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 24.17.0
+          node-version: 24.24.0
           cache: npm
           cache-dependency-path: package-lock.json
 
@@ -461,7 +462,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17.10-alpine
+        image: postgres:17.12-alpine
         env:
           POSTGRES_DB: taptime_b5
           POSTGRES_PASSWORD: postgres
@@ -488,7 +489,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 24.17.0
+          node-version: 24.24.0
           cache: npm
           cache-dependency-path: package-lock.json
 
@@ -524,7 +525,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17.10-alpine
+        image: postgres:17.12-alpine
         env:
           POSTGRES_DB: taptime_b6
           POSTGRES_PASSWORD: postgres
@@ -551,7 +552,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 24.17.0
+          node-version: 24.24.0
           cache: npm
           cache-dependency-path: package-lock.json
 
@@ -599,7 +600,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17.10-alpine
+        image: postgres:17.12-alpine
         env:
           POSTGRES_DB: taptime_c2
           POSTGRES_PASSWORD: postgres
@@ -634,7 +635,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 24.17.0
+          node-version: 24.24.0
           cache: npm
           cache-dependency-path: package-lock.json
 
@@ -669,7 +670,7 @@ jobs:
           npm run verify-migrations --workspace=@taptime/backend-schema
 
       - name: Pull the pinned PostgreSQL image for the physical restore tests
-        run: docker pull postgres:17.10-bookworm
+        run: docker pull postgres:17.12-bookworm
 
       - name: Typecheck and test complete offline synchronization against direct PostgreSQL 17
         run: |
@@ -702,7 +703,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17.10-alpine
+        image: postgres:17.12-alpine
         env:
           POSTGRES_DB: taptime_c3b
           POSTGRES_PASSWORD: postgres
@@ -728,7 +729,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 24.17.0
+          node-version: 24.24.0
           cache: npm
           cache-dependency-path: package-lock.json
 
@@ -769,7 +770,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17.10-alpine
+        image: postgres:17.12-alpine
         env:
           POSTGRES_DB: taptime_c3c
           POSTGRES_PASSWORD: postgres
@@ -795,7 +796,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 24.17.0
+          node-version: 24.24.0
           cache: npm
           cache-dependency-path: package-lock.json
 
@@ -847,7 +848,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17.10-alpine
+        image: postgres:17.12-alpine
         env:
           POSTGRES_DB: taptime_da2
           POSTGRES_PASSWORD: postgres
@@ -873,7 +874,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 24.17.0
+          node-version: 24.24.0
           cache: npm
           cache-dependency-path: package-lock.json
 
@@ -921,7 +922,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17.10-alpine
+        image: postgres:17.12-alpine
         env:
           POSTGRES_DB: taptime_da2_boundary
           POSTGRES_PASSWORD: postgres
@@ -946,7 +947,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 24.17.0
+          node-version: 24.24.0
           cache: npm
           cache-dependency-path: package-lock.json
 
@@ -980,7 +981,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17.10-alpine
+        image: postgres:17.12-alpine
         env:
           POSTGRES_DB: taptime_da3
           POSTGRES_PASSWORD: postgres
@@ -1007,7 +1008,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 24.17.0
+          node-version: 24.24.0
           cache: npm
           cache-dependency-path: package-lock.json
 

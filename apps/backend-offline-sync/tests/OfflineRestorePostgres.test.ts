@@ -14,7 +14,7 @@ import type { OfflineCaptureLeasePage, OfflineLifecycleEventCommand } from '@tap
 import { OfflineCaptureLeaseCoordinator, OfflineLifecycleIngestionCoordinator } from '../src/index.js';
 
 const execute = promisify(execFile);
-const image = 'postgres:17.10-bookworm';
+const image = 'postgres:17.12-bookworm';
 const verifier: AccessTokenVerifier = {
   async verify() { return { status: 'verified', identity: { issuer: 'restore-test', subject: 'employee' } }; },
 };
@@ -167,7 +167,7 @@ it('proves latest/historical recovery and exposes a lost unarchived lease on rep
       outfile: join(migrationDirectory, 'schema/migrate.js'),
     });
     await cp(fileURLToPath(new URL('../../backend-schema/migrations/', import.meta.url)), join(migrationDirectory, 'migrations'), { recursive: true });
-    await writeFile(join(migrationDirectory, 'Dockerfile'), `FROM node:24.17.0-bookworm-slim
+    await writeFile(join(migrationDirectory, 'Dockerfile'), `FROM node:24.24.0-bookworm-slim
 WORKDIR /app
 COPY schema/ ./schema/
 COPY migrations/ ./migrations/

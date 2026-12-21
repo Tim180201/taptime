@@ -8,6 +8,12 @@
 - Schließt du auf Android den Kartenleser, sagt dir die App, wie viele Karten du noch einmal ans Handy halten musst.
 - „Zeit beenden“ funktioniert auch, wenn sich währenddessen der Name deines Arbeitsziels ändert.
 - Erkennt die App ohne Netz einen Stopp direkt nach Pausenbeginn als doppelte Erfassung, zeigt sie „Schon erfasst.“ an. Die Pause läuft weiter.
+- Wenn viele Beschäftigte über dasselbe WLAN stempeln, hat jedes angemeldete Konto ein eigenes Anfragelimit.
+- Portal, Betreiber-Web und Website übertragen statische Dateien komprimiert, wenn der Browser das unterstützt.
+- Die Webseiten bieten nur die erreichbaren HTTP-Versionen 1.1 und 2 an.
+- Der Betrieb erhält bei gehäuften Serverfehlern eine Meldung mit der betroffenen Route und der Fehlerzahl.
+- Bei hoher Auslastung bleiben Datenbankverbindungen für die Erreichbarkeitsprüfung, Sicherung und Wartung frei.
+
 - Im Lohnexport können Administratoren vergangene Monate für den ganzen Betrieb abschließen. Stunden je Person und Nutzungszahl bleiben zum Abschlussstand erhalten.
 - Vor dem Abschluss führt das Portal zu laufenden Zeiten, offenen Prüffällen und Wiederaufnahmen.
 - Vor Abschluss und Lohnexport zeigt das Portal, wessen Zeiten sich überschneiden.

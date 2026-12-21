@@ -4,8 +4,9 @@ import type { BackendApiDependencies } from '../src/types.js';
 import { closeServer, listen } from './fixtures.js';
 
 let clock = 0;
+const verifyAccessToken = async () => ({ issuer: 'synthetic', subject: 'test' });
 const checkTenantAccess = vi.fn(async () => { throw Object.assign(new Error('organization_paused'), { code: 'P0068' }); });
-const server = createBackendHttpServer({ checkTenantAccess } as unknown as BackendApiDependencies,
+const server = createBackendHttpServer({ authentication: { verifyAccessToken, checkTenantAccess } } as unknown as BackendApiDependencies,
   { rateLimitClock: () => clock += 60_001 });
 afterAll(() => closeServer(server));
 it('returns the same transient pause response on every registered JWT tenant route before dispatch', async () => {
@@ -28,7 +29,7 @@ it('returns the same transient pause response on every registered JWT tenant rou
 it.each(['stop', 'backfill', 'comment'] as const)('preserves pause detected inside the %s transaction after the preflight passed', async kind => {
   const id = '10000000-0000-4000-8000-000000000001';
   const execute = vi.fn(async () => { throw Object.assign(new Error('organization_paused'), { code: 'P0068' }); });
-  const lateServer = createBackendHttpServer({ checkTenantAccess: async () => {},
+  const lateServer = createBackendHttpServer({ authentication: { verifyAccessToken, checkTenantAccess: async () => {} },
     administrationStop: { execute }, timeSupplement: { execute } } as unknown as BackendApiDependencies);
   await listen(lateServer); const address = lateServer.address();
   if (!address || typeof address === 'string') throw new Error('No address');

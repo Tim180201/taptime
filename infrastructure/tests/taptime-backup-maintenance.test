@@ -10,7 +10,7 @@ if [[ "${T083_CASE:-}" == cache ]] && (( EUID != 0 )); then
   # Docker daemon and gives the root process no host bind mount or Docker socket.
   tar -C "$REPO" -cf - infrastructure/backup infrastructure/tests/taptime-backup-maintenance.test infrastructure/tests/fake-borg-retention.mjs | \
     docker run --rm --interactive --network none --workdir /proof \
-      --env T083_CASE=cache node:24.17.0-bookworm-slim \
+      --env T083_CASE=cache node:24.24.0-bookworm-slim \
       bash -c 'tar -xf -; exec bash infrastructure/tests/taptime-backup-maintenance.test'
   exit 0
 fi

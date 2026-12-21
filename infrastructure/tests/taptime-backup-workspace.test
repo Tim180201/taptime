@@ -9,7 +9,7 @@ if [[ "${T132_ROOT_PROOF:-}" != 1 ]]; then
   tar -C "$REPO" -cf - infrastructure/backup infrastructure/deploy \
     infrastructure/monitoring/taptime-daily-monitor infrastructure/tests/taptime-backup-workspace.test | \
     docker run --rm --pull=never --interactive --network none --workdir /proof \
-      --env T132_ROOT_PROOF=1 node:24.17.0-bookworm-slim \
+      --env T132_ROOT_PROOF=1 node:24.24.0-bookworm-slim \
       bash -c 'tar -xf -; exec bash infrastructure/tests/taptime-backup-workspace.test'
   exit 0
 fi

@@ -1,4 +1,4 @@
-FROM postgres:17-bookworm
+FROM postgres:17.12-bookworm
 
 COPY apps/backend-schema/migrations /taptime-migrations
 COPY infrastructure/postgres/init-database.sh /docker-entrypoint-initdb.d/00-taptime-migrations.sh

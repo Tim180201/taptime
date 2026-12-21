@@ -1406,7 +1406,7 @@ validate_caddy_snapshot() (
   local snapshot="$1" container="$2" holder=''
   # Validate JSON with the running service's mounted files; never print its contents.
   trap '[[ -z "$holder" ]] || docker rm --force "$holder" >/dev/null 2>&1 || true' EXIT
-  holder="$(docker create --volumes-from "$container:ro" caddy:2.10.2-alpine \
+  holder="$(docker create --volumes-from "$container:ro" caddy:2.11.9-alpine \
     caddy validate --config /tmp/taptime-running.json)" || return
   docker cp "$snapshot" "$holder:/tmp/taptime-running.json" >/dev/null 2>&1 || return
   docker start --attach "$holder" >/dev/null 2>&1
@@ -2031,7 +2031,7 @@ initialize_landing_auth() (
   trap 'rm -f -- "$temporary"' EXIT
   password="$(od -An -v -N32 -tx1 /dev/urandom | tr -d ' \n')" || return
   [[ "$password" =~ ^[0-9a-f]{64}$ ]] || return 1
-  printf '%s\n' "$password" | docker run --rm -i caddy:2.10.2-alpine caddy hash-password > "$temporary" 2>/dev/null || return
+  printf '%s\n' "$password" | docker run --rm -i caddy:2.11.9-alpine caddy hash-password > "$temporary" 2>/dev/null || return
   unset password
   [[ -s "$temporary" ]] || return 1
   chmod 600 "$temporary" || return

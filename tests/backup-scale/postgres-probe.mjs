@@ -6,7 +6,7 @@ if (process.env.TAPTIME_BACKUP_SCALE !== 'synthetic-local-only') {
   throw new Error('Set TAPTIME_BACKUP_SCALE=synthetic-local-only.');
 }
 const docker = localDocker();
-const image = process.env.TAPTIME_BACKUP_SCALE_POSTGRES_IMAGE || 'postgres:17.10-bookworm';
+const image = process.env.TAPTIME_BACKUP_SCALE_POSTGRES_IMAGE || 'postgres:17.12-bookworm';
 const imageDetails = requireLocalImage(docker, image);
 const name = `t136-pg-probe-${randomUUID()}`;
 /** @type {{kind: string, image: string, imageDetails: object, startedAt: string,

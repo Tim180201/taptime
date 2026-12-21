@@ -322,6 +322,7 @@ export interface BackendHttpServerOptions {
   readonly onDiagnostic?: BackendApiDiagnosticSink;
   readonly operationTimeoutMilliseconds?: number;
   readonly rateLimitClock?: () => number;
+  readonly onServerError?: (route: Route) => void;
 }
 
 type ClientAddressResolver = (request: IncomingMessage) => string | null;
@@ -341,6 +342,14 @@ export function createBackendHttpServer(
   const server = createServer({ maxHeaderSize: MAX_HEADER_BYTES }, (request, response) => {
     const correlationId = randomUUID();
     applyResponseHeaders(response, correlationId);
+    const route = requestRoute(request.url);
+    if (route && route !== 'health' && options.onServerError) {
+      response.once('finish', () => {
+        if (Math.floor(response.statusCode / 100) === 5) {
+          try { options.onServerError?.(route); } catch { /* Logging is non-authoritative. */ }
+        }
+      });
+    }
     void handleRequest(
       request,
       response,
@@ -390,6 +399,12 @@ export function createBackendHttpServer(
   return server;
 }
 
+function rateLimited(request: IncomingMessage, response: ServerResponse, seconds: number): void {
+  request.resume();
+  response.setHeader('Retry-After', String(seconds));
+  respondError(response, 429, 'rate_limited');
+}
+
 async function handleRequest(
   request: IncomingMessage,
   response: ServerResponse,
@@ -421,22 +436,21 @@ async function handleRequest(
     respondError(response, 400, 'invalid_request');
     return;
   }
+  let releaseAnonymous: (() => void) | undefined;
   if (rateLimitScope !== null) {
     if (clientAddress === null) {
       request.resume();
       respondError(response, 400, 'invalid_request');
       return;
     }
-    const generalDecision = rateLimiter.take('general_api', clientAddress);
-    const strictDecision = rateLimitScope !== 'general_api'
-      ? rateLimiter.take(rateLimitScope, clientAddress)
-      : generalDecision;
-    const decision = generalDecision.allowed ? strictDecision : generalDecision;
-    if (!decision.allowed) {
-      request.resume();
-      response.setHeader('Retry-After', String(decision.retryAfterSeconds));
-      respondError(response, 429, 'rate_limited');
-      return;
+    const shared = rateLimiter.take('shared_address', clientAddress);
+    if (!shared.allowed) return rateLimited(request, response, shared.retryAfterSeconds);
+    const anonymous = rateLimiter.reserveAnonymous(clientAddress);
+    if (!anonymous.allowed) return rateLimited(request, response, anonymous.retryAfterSeconds);
+    releaseAnonymous = anonymous.verified;
+    if (rateLimitScope !== 'general_api') {
+      const strict = rateLimiter.take(rateLimitScope, clientAddress);
+      if (!strict.allowed) return rateLimited(request, response, strict.retryAfterSeconds);
     }
   }
 
@@ -525,13 +539,25 @@ async function handleRequest(
     return;
   }
 
+  // The lock-screen capability is not a JWT. Its authority stays in the transaction.
+  if (route !== 'lock_screen_action' && dependencies.authentication) {
+    const identity = await dependencies.authentication.verifyAccessToken(accessToken);
+    if (!identity) {
+      request.resume();
+      respondError(response, 401, 'unauthorized');
+      return;
+    }
+    releaseAnonymous?.();
+    const account = rateLimiter.take('account', JSON.stringify([identity.issuer, identity.subject]));
+    if (!account.allowed) return rateLimited(request, response, account.retryAfterSeconds);
+    // Keep the pause check before dispatch, including on legacy routes.
+    if (!route.startsWith('operator_')) await dependencies.authentication.checkTenantAccess(identity);
+  }
+
   if (route === 'operator_session') {
     const result = await dependencies.operator!.execute(accessToken,'session',{});
     respondOperatorResult(response,result); return;
   }
-  // Uniform gate also covers legacy routes that reject their payload before resolving authority.
-  // Each operation still resolves/locks its own authority inside its database transaction.
-  if (!route.startsWith('operator_') && route !== 'lock_screen_action') await dependencies.checkTenantAccess?.(accessToken);
   if (route === 'branding') {
     const resolved = await withTimeout(dependencies.sessionAuthority.resolve(accessToken), timeoutMilliseconds);
     if (resolved.status === 'rejected') { respondError(response,401,'unauthorized'); return; }

@@ -27,7 +27,7 @@ SOURCE = Path(__file__).resolve().parents[2]
 PG = 't136-scale-pg'
 BORG = 't136-scale-borg'
 IMAGE = 't136-borg:local'
-PG_IMAGE = 'postgres:17.10-bookworm'
+PG_IMAGE = 'postgres:17.12-bookworm'
 ENV = {**os.environ, 'BORG_PASSPHRASE': 'synthetic-t136-only',
        'BORG_CACHE_DIR': str(ROOT / 'cache'), 'BORG_CONFIG_DIR': str(ROOT / 'config'),
        'BORG_SECURITY_DIR': str(ROOT / 'security'), 'BORG_RELOCATED_REPO_ACCESS_IS_OK': 'yes',
