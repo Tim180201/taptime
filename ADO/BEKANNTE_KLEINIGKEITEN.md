@@ -4,6 +4,9 @@ Hierher gehören die nicht blockierenden Befunde aus Reviews und Tests (AGENTS 5
 Klammern, Einzelheiten in Git. Erledigte Zeilen werden entfernt, nicht durchgestrichen. Keine Seitengrenze, aber nichts
 als diese Liste. Einordnung in die Analyse-Pakete mit B16. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
 
+- **T-182, Development (P3):** Ohne Vergleich mit dem gesehenen Stand bleiben Zeitlöschungen, Zeitkommentare,
+  Standortzuweisungen und die Zuordnung von Kunden und Projekten zu Beschäftigten. Installierte Apps benutzen beim Löschen
+  und Umbenennen von Kunden weiter die alten Routen ohne Vergleich.
 - **T-181, Development (P3):** Gleichnamige Kunden unterscheidet die App nur an der Kennung, die Schnittstelle liefert keinen
   Standort. In den Kundendetails steht für Administratoren und Standortleitungen die volle Kennung.
 - **T-181, Development (P3):** Die Auffangseite selbst protokolliert nichts. Was React Native bei einem Anzeigefehler ins
