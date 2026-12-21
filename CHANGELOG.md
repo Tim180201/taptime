@@ -10,6 +10,9 @@
 - Erkennt die App ohne Netz einen Stopp direkt nach Pausenbeginn als doppelte Erfassung, zeigt sie „Schon erfasst.“ an. Die Pause läuft weiter.
 - Der Betrieb kann die geprüften Basis- und Dienstimages auch dann erneut verwenden, wenn der Anbieter dieselbe Versionsnummer neu vergibt.
 - Die wöchentliche Sicherheitsprüfung zeigt zurückgestellte Paketmeldungen mit Grund und Frist getrennt von neuen oder geänderten Meldungen an.
+- Als Administrator kannst du im Archiv eine fehlende Personalnummer einmal nachtragen. Danach bleibt sie unveränderlich.
+- Neue Personalnummern beginnen mit einem Buchstaben oder einer Ziffer. Vorhandene Nummern bleiben gültig.
+
 - Im Betreiber-Web kannst du die Seite nach einem Anzeigefehler neu laden.
 - Das Portal behält den ersten Menüklick direkt nach dem Laden bei.
 - Hat sich ein Kunde inzwischen geändert, zeigt das Portal den aktuellen Stand und verlangt vor dem Löschen eine neue Bestätigung.

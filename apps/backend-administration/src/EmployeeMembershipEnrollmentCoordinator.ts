@@ -6,7 +6,7 @@ import { isOrganizationPausedError } from '@taptime/backend-identity';
 import { readManagedPerson, readManagedSummary, validPersonCommand, validSummaryCommand, type ManagedPersonTimeCommand, type ManagedActiveSummaryCommand, type ManagedPersonTimeResult, type ManagedActiveSummaryResult } from './ManagedPeopleReader.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
-  isPersonnelNumber, isWorkWageType,
+  isPersonnelNumber, isStoredPersonnelNumber, isWorkWageType,
   type MembershipPayroll, type PayrollSettings, type PayrollMutationResult, type PayrollMutationStatus,
   normalizeCustomerNameV1,
   normalizeOrganizationNameV1,
@@ -809,7 +809,7 @@ export class EmployeeMembershipEnrollmentCoordinator {
     return this.withMembershipManagementAuthority(command.accessToken, command.expectedMembershipId, randomUUID(), controls, async client => {
       const row = (await client.query('SELECT * FROM taptime_server.read_membership_payroll_v1($1)', [command.targetMembershipId])).rows[0];
       if (!row) return { status: 'forbidden' } as const;
-      if (!isPersonnelNumber(row.personnel_number) || !validRowVersion(Number(row.row_version))) throw new Error('Invalid personnel number projection');
+      if (!isStoredPersonnelNumber(row.personnel_number) || !validRowVersion(Number(row.row_version))) throw new Error('Invalid personnel number projection');
       return { status: 'succeeded', personnelNumber: row.personnel_number, rowVersion: Number(row.row_version) } as const;
     }, true);
   }

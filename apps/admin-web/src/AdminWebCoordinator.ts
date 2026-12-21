@@ -1539,7 +1539,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
     return failure;
   }
   async setPersonnelNumber(targetMembershipId: string, expectedRowVersion: number, personnelNumber: string | null, commandId: string): Promise<RenameMembershipResult> {
-    if (!isPersonnelNumber(personnelNumber)) return {status:'error',message:'Bitte verwenden Sie 1 bis 20 Zeichen: Buchstaben A–Z, Ziffern oder Bindestrich. Leer entfernt die Nummer.'};
+    if (!isPersonnelNumber(personnelNumber)) return {status:'error',message:'Bitte verwenden Sie 1 bis 20 Buchstaben (A–Z, a–z) oder Ziffern. Bindestriche sind ab dem zweiten Zeichen erlaubt.'};
     return this.savePayrollValue((token,member) => this.api.setPersonnelNumber!(token,member,commandId,targetMembershipId,expectedRowVersion,personnelNumber),'Personalnummer gespeichert.');
   }
   async setWorkWageType(expectedRowVersion: number, workWageType: string | null, commandId: string): Promise<RenameMembershipResult> {

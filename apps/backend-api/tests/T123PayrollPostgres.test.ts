@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
 import { Pool, type PoolClient } from 'pg';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { MembershipId } from '@taptime/core';
 import type { AccessTokenVerifier } from '@taptime/backend-identity';
 import { EmployeeMembershipEnrollmentCoordinator } from '../../backend-administration/src/EmployeeMembershipEnrollmentCoordinator.js';
@@ -9,6 +10,10 @@ import { TimeSupplementCoordinator } from '../../backend-time-review/src/TimeSup
 import { definerFindings, tenantPolicyFindings } from '../../backend-schema/tests/support/catalogSecurity.js';
 import { applyMigrationSet, loadMigrations } from '../../backend-schema/src/index.js';
 import { closePoolAndDropTestDatabase } from '../../backend-schema/tests/support/postgresTestDatabaseCleanup.mjs';
+import { AdminWebApiClient } from '../../admin-web/src/AdminWebApiClient';
+import { createBackendHttpServer } from '../src/BackendHttpServer.js';
+import type { BackendApiDependencies } from '../src/types.js';
+import { closeServer, listen } from './fixtures.js';
 
 const connectionString = process.env.B3_DATABASE_URL ?? 'postgresql://timbartz@127.0.0.1:5432/taptime_b3';
 const installer = new Pool({ connectionString, max: 1 });
@@ -20,7 +25,8 @@ const org = randomUUID(), otherOrg = randomUUID(), customer = randomUUID();
 const actor = (role: string, organizationId = org) => ({ userId: randomUUID(), membershipId: randomUUID(), organizationId, role });
 const admin = actor('administrator'), manager = actor('standortleitung'), employee = actor('employee'),
   departed = actor('employee'), foreign = actor('administrator', otherOrg);
-const actors = { admin, manager, employee, departed, foreign };
+const legacy = actor('employee'), missing = actor('employee');
+const actors = { admin, manager, employee, departed, foreign, legacy, missing };
 async function asRole<T>(role: string, who: typeof admin, work: (client: PoolClient) => Promise<T>, command = randomUUID()) {
   const client = await db.connect();
   try {
@@ -33,11 +39,17 @@ async function asRole<T>(role: string, who: typeof admin, work: (client: PoolCli
   } catch (error) { await client.query('ROLLBACK'); throw error; }
   finally { client.release(); }
 }
+const writeNumber = (who: typeof admin, target: typeof employee, rowVersion: number, value: string | null, command = randomUUID()) =>
+  asRole('taptime_membership_manager', who, async client => (await client.query(
+    'SELECT * FROM taptime_server.set_payroll_value_v1($1,$2,$3,$4)',
+    [command, target.membershipId, rowVersion, value])).rows[0].result_status, command);
+
 beforeAll(async () => {
-  const version = Number((await installer.query('SHOW server_version_num')).rows[0].server_version_num);
-  expect(Math.floor(version / 10000)).toBe(17);
+  const serverVersion = Number((await installer.query('SHOW server_version_num')).rows[0].server_version_num);
+  expect(Math.floor(serverVersion / 10000)).toBe(17);
   await installer.query(`CREATE DATABASE "${databaseName}" TEMPLATE template0 ENCODING 'UTF8'`); created = true;
-  await applyMigrationSet(db, await loadMigrations());
+  const migrations = await loadMigrations();
+  await applyMigrationSet(db, migrations.filter(m => m.version < '084'));
   await db.query("INSERT INTO taptime_server.organizations(id,name) VALUES($1,'SYNTHETISCH Lohn'),($2,'SYNTHETISCH Fremd')", [org, otherOrg]);
   await db.query("INSERT INTO taptime_server.customers(id,organization_id,display_name,active,activated_at) VALUES($1,$2,'SYNTHETISCH Kunde',true,'2026-01-01')", [customer,org]);
   for (const [name, who] of Object.entries(actors)) {
@@ -46,6 +58,10 @@ beforeAll(async () => {
       [who.membershipId, who.organizationId, who.userId, who.role, `SYNTHETISCH ${name}`]);
     await db.query("INSERT INTO taptime_server.identity_bindings(id,user_id,issuer,subject) VALUES(gen_random_uuid(),$1,'https://t123.invalid',$2)", [who.userId, who.userId]);
   }
+  expect(await writeNumber(admin, legacy, await version(legacy), '-001')).toBe('succeeded');
+  await seedRecord('2026-07-14T08:00Z', '2026-07-14T09:00Z', [], missing.userId);
+  await db.query('UPDATE taptime_server.memberships SET revoked_at=clock_timestamp(),row_version=row_version+1 WHERE id=$1', [missing.membershipId]);
+  await applyMigrationSet(db, migrations.filter(m => m.version >= '084'));
 }, 30_000);
 afterAll(async () => {
   if (created) await closePoolAndDropTestDatabase({ targetPool: db, installerPool: installer, databaseName }); else await db.end();
@@ -63,7 +79,7 @@ it('T123 an empty complete Berlin month has no monthly payroll rows', async () =
 });
 
 const verifier: AccessTokenVerifier = { async verify(token) {
-  const who = actors[token as keyof typeof actors];
+  const who = actors[token.split('.')[0] as keyof typeof actors];
   return who ? { status: 'verified', identity: { issuer: 'https://t123.invalid', subject: who.userId } }
     : { status: 'rejected', reason: 'invalid_signature' };
 } };
@@ -75,6 +91,95 @@ const personnel = async (value: string | null, who: keyof typeof actors = 'admin
 const wage = async (value: string | null, who: keyof typeof actors = 'admin') => memberships.setWorkWageType({
   accessToken: who, expectedMembershipId: MembershipId(actors[who].membershipId), commandId: randomUUID(),
   expectedRowVersion: Number((await db.query('SELECT row_version FROM taptime_server.organizations WHERE id=$1', [actors[who].organizationId])).rows[0].row_version), workWageType: value });
+
+it('preserves pre-upgrade numbers and rejects new leading hyphens before the database call', async () => {
+  expect(await memberships.readMembershipPayroll({ accessToken: 'admin', expectedMembershipId: MembershipId(admin.membershipId),
+    targetMembershipId: MembershipId(legacy.membershipId) })).toMatchObject({ status: 'succeeded', personnelNumber: '-001' });
+  const v = await version(legacy);
+  const connect = vi.spyOn(db, 'connect');
+  try {
+    expect(await personnel('-002', 'admin', legacy, randomUUID(), v)).toEqual({ status: 'invalid_request' });
+    expect(connect).not.toHaveBeenCalled();
+  } finally { connect.mockRestore(); }
+});
+
+it('rejects new leading hyphens even through the SQL command', async () => {
+  expect(await writeNumber(admin, legacy, await version(legacy), '-003')).toBe('invalid_request');
+  expect(await writeNumber(admin, missing, await version(missing), '-')).toBe('invalid_request');
+});
+
+it('reads legacy numbers through the portal client and rejects new leading hyphens at the HTTP boundary', async () => {
+  const server = createBackendHttpServer({ employeeEnrollment: memberships } as unknown as BackendApiDependencies);
+  await listen(server);
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const client = new AdminWebApiClient((path, init) => fetch(origin + path, init));
+  const save = vi.spyOn(memberships, 'setPersonnelNumber');
+  try {
+    const token = 'admin.header.signature';
+    const row = await client.readMembershipPayroll(token, admin.membershipId, legacy.membershipId);
+    expect(row).toMatchObject({ status: 'succeeded', value: { personnelNumber: '-001' } });
+    const response = await fetch(origin + '/v1/administration/memberships/personnel-number', {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ expectedMembershipId: admin.membershipId, targetMembershipId: legacy.membershipId,
+        commandId: randomUUID(), expectedRowVersion: await version(legacy), personnelNumber: '-002' }),
+    });
+    expect(response.status).toBe(400);
+    expect(save).not.toHaveBeenCalled();
+  } finally { save.mockRestore(); await closeServer(server); }
+});
+
+it('protects the missing number from other tenants, location managers and active-number collisions', async () => {
+  const v = await version(missing);
+  expect(await personnel('002', 'foreign', missing)).toEqual({ status: 'target_unavailable' });
+  expect(await personnel('002', 'manager', missing)).toEqual({ status: 'forbidden' });
+  expect(await writeNumber({ ...manager, role: 'administrator' }, missing, v, '002')).toBe('forbidden');
+  expect((await personnel('ACTIVE-1', 'admin', admin)).status).toBe('succeeded');
+  expect(await personnel('ACTIVE-1', 'admin', missing)).toEqual({ status: 'personnel_number_conflict' });
+  expect(await version(missing)).toBe(v);
+});
+
+it('keeps the active update guard and rejects unaudited backfill or reactivation', async () => {
+  await expect(db.query("UPDATE taptime_server.memberships SET personnel_number='008' WHERE id=$1",
+    [employee.membershipId])).rejects.toMatchObject({ code: '23514', message: 'Invalid Membership update shape' });
+  await expect(db.query("UPDATE taptime_server.memberships SET personnel_number='008',row_version=row_version+1 WHERE id=$1",
+    [missing.membershipId])).rejects.toMatchObject({ code: '23514' });
+  await expect(db.query("UPDATE taptime_server.memberships SET personnel_number='008',revoked_at=NULL,row_version=row_version+1 WHERE id=$1",
+    [missing.membershipId])).rejects.toMatchObject({ code: '23514' });
+  await expect(db.query('UPDATE taptime_server.memberships SET revoked_at=NULL,row_version=row_version+1 WHERE id=$1',
+    [missing.membershipId])).rejects.toMatchObject({ code: '23514' });
+});
+
+it('fills only the missing number once, including concurrent submissions, retry, audit and export', async () => {
+  const row = async () => (await db.query('SELECT * FROM taptime_server.memberships WHERE id=$1', [missing.membershipId])).rows[0];
+  const before = await row(), v = Number(before.row_version);
+  expect(before).toMatchObject({ personnel_number: null, revoked_at: expect.any(Date) });
+  const period = { fromInclusive: '2026-06-30T22:00:00.000Z', toExclusive: '2026-07-31T22:00:00.000Z' };
+  const settings = () => memberships.readPayrollSettings({ accessToken: 'admin', expectedMembershipId: MembershipId(admin.membershipId), ...period });
+  expect(await settings()).toMatchObject({ missingPersonnelNumberCount: 1 });
+  expect(await personnel(null, 'admin', missing)).toEqual({ status: 'already_departed' });
+  expect(await personnel('008', 'admin', missing, randomUUID(), v - 1)).toEqual({ status: 'stale_row_version' });
+  const attempts = ['0007-A', 'B-002'].map(value => ({ value, command: randomUUID() }));
+  const run = ({ value, command }: typeof attempts[number]) => personnel(value, 'admin', missing, command, v);
+  const results = await Promise.all(attempts.map(run));
+  expect(results.map(r => r.status).sort()).toEqual(['already_departed', 'succeeded']);
+  const winner = attempts[results.findIndex(r => r.status === 'succeeded')]!;
+  expect(await run(winner)).toEqual({ status: 'succeeded', rowVersion: v + 1, idempotentRetry: true });
+  for (const value of [winner.value, '009', null]) {
+    expect(await personnel(value, 'admin', missing)).toEqual({ status: 'already_departed' });
+  }
+  await expect(db.query("UPDATE taptime_server.memberships SET role='administrator',row_version=row_version+1 WHERE id=$1",
+    [missing.membershipId])).rejects.toMatchObject({ code: '23514' });
+  expect(await row()).toEqual({ ...before, personnel_number: winner.value, row_version: String(v + 1) });
+  expect((await db.query(`SELECT actor_user_id,correlation_id,payload FROM taptime_server.audit_events
+    WHERE organization_id=$1 AND entity_id=$2 AND event_type='PersonnelNumberChanged'`, [org, missing.membershipId])).rows)
+    .toEqual([{ actor_user_id: admin.userId, correlation_id: winner.command, payload: {
+      membershipId: admin.membershipId, action: 'personnel_number', oldValue: null, newValue: winner.value, rowVersion: v + 1,
+    } }]);
+  expect(await settings()).toMatchObject({ missingPersonnelNumberCount: 0 });
+  const exported = await asRole('taptime_time_exporter', admin, client => client.query(
+    'SELECT * FROM taptime_server.read_effective_time_entry_export_v5($1,$2,$3)', [org, period.fromInclusive, period.toExclusive]));
+  expect(exported.rows).toMatchObject([{ employee_membership_id: missing.membershipId, personnel_number: winner.value }]);
+});
 
 it('T123 preserves leading zeroes and records set, change and clear with exact old/new values', async () => {
   const commands: string[] = [];
@@ -138,6 +243,8 @@ it('T123 keeps uniqueness against former people, but permits the same number in 
   expect((await personnel('FORMER-001','admin',departed)).status).toBe('succeeded');
   await seedRecord('2026-09-03T08:00:00Z','2026-09-03T09:00:00Z',[],departed.userId);
   await db.query('UPDATE taptime_server.memberships SET revoked_at=clock_timestamp(),row_version=row_version+1 WHERE id=$1',[departed.membershipId]);
+  expect(await personnel('REPLACE', 'admin', departed)).toEqual({ status: 'already_departed' });
+  expect(await personnel(null, 'admin', departed)).toEqual({ status: 'already_departed' });
   expect((await personnel('FORMER-001')).status).toBe('personnel_number_conflict');
   expect((await personnel('FORMER-001','foreign',foreign)).status).toBe('succeeded');
   expect((await db.query('SELECT personnel_number FROM taptime_server.memberships WHERE id=$1',[departed.membershipId])).rows[0].personnel_number).toBe('FORMER-001');

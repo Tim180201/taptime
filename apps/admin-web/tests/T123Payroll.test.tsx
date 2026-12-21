@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { createPayrollCapability } from './T123Capability';
+import { archiveIds, createArchiveCapability } from './T127Capability';
 import { renameSelf, renameEmployee } from './T126Capability';
 import { App } from '../src/App';
 import { AdminWebApiClient } from '../src/AdminWebApiClient';
@@ -16,6 +17,74 @@ beforeAll(()=>{
   window.matchMedia=vi.fn().mockImplementation(()=>({matches:false,addEventListener(){},removeEventListener(){}}));
 });
 afterEach(()=>{cleanup();vi.restoreAllMocks();window.history.replaceState(null,'','/');});
+it('keeps a legacy personnel number readable but rejects a new leading hyphen before sending', async () => {
+  const cap = await createPayrollCapability();
+  cap.numbers.set(renameEmployee, '-001');
+  const save = vi.spyOn(cap.coordinator, 'setPersonnelNumber');
+  render(<PersonnelNumberChange administration={cap.coordinator} membershipId={renameEmployee}/>);
+  fireEvent.click(screen.getByRole('button', { name: 'Personalnummer pflegen' }));
+  const input = await screen.findByRole('textbox', { name: 'Personalnummer' });
+  expect(input).toHaveValue('-001');
+  fireEvent.change(input, { target: { value: '-002' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Personalnummer speichern' }));
+  expect(save).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert')).toHaveTextContent(/Buchstaben.*Ziffer/);
+  expect((await cap.coordinator.setPersonnelNumber(renameEmployee, 2, '-002', crypto.randomUUID())).status).toBe('error');
+  expect(cap.payrollCommands).toEqual([]);
+});
+
+it('qualifies the removal hint when the access list predates a departure in another window', async () => {
+  const cap = await createPayrollCapability();
+  cap.numbers.set(renameEmployee, null);
+  window.history.replaceState(null, '', '/beschaeftigte');
+  render(<App administration={cap.coordinator}/>);
+  fireEvent.click(await screen.findByRole('tab', { name: 'Zugänge' }));
+  const table = await screen.findByRole('table', { name: 'Zugänge' });
+  const row = (await within(table).findByText('Clara Beispiel')).closest('tr')!;
+  const person = cap.people.find(p => p.id === renameEmployee)!;
+  person.active = false;
+  person.rowVersion++;
+  fireEvent.click(within(row).getByRole('button', { name: 'Personalnummer pflegen' }));
+  expect(await screen.findByRole('textbox', { name: 'Personalnummer' }))
+    .toHaveAccessibleDescription(/nur bei aktivem Zugang.*entfernen/i);
+});
+
+it.each(['administrator', 'standortleitung'] as const)('limits archived payroll to one entry by an administrator (%s)', async role => {
+  const { coordinator, api } = await createArchiveCapability(role);
+  let number: string | null = null;
+  api.readMembershipPayroll = vi.fn(async () => ({
+    status: 'succeeded' as const, value: { personnelNumber: number, rowVersion: 3 },
+  }));
+  api.setPersonnelNumber = vi.fn(async (_token, _actor, _command, _id, _version, value) => {
+    number = value;
+    return { status: 'succeeded' as const, value: true as const };
+  });
+  window.history.replaceState(null, '', `/beschaeftigte/${archiveIds.former}?monat=2026-07`);
+  render(<App administration={coordinator}/>);
+  await screen.findByText('Diese Zeiten können nur noch angesehen werden.');
+  expect(screen.queryByRole('button', { name: /Name ändern|Einladung erneut senden|Personalnummer pflegen/ })).toBeNull();
+  if (role === 'standortleitung') {
+    expect(screen.queryByRole('button', { name: /Personalnummer/ })).toBeNull();
+    expect(api.readMembershipPayroll).not.toHaveBeenCalled();
+    return;
+  }
+  const open = () => fireEvent.click(screen.getByRole('button', { name: 'Personalnummer' }));
+  open();
+  const input = await screen.findByRole('textbox', { name: 'Personalnummer' });
+  expect(input).toHaveAccessibleDescription(/einmal.*weder ändern noch entfernen/);
+  expect(screen.queryByText(/Leer lassen/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Personalnummer speichern' }));
+  expect(api.setPersonnelNumber).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: '003-A' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Personalnummer speichern' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(api.setPersonnelNumber).toHaveBeenCalledWith('synthetic', archiveIds.self, expect.any(String), archiveIds.former, 3, '003-A');
+  open();
+  expect(await screen.findByText('003-A')).toBeVisible();
+  expect(screen.queryByRole('textbox', { name: 'Personalnummer' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Personalnummer speichern' })).toBeNull();
+});
+
 it('T123 carries a duplicate-number HTTP conflict through the real client to its actionable field message',async()=>{
   const cap=await createPayrollCapability();
   const client=new AdminWebApiClient(vi.fn<typeof fetch>(async()=>Response.json({error:{code:'personnel_number_conflict'}},{status:409})));

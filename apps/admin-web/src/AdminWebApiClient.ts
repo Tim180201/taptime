@@ -1,7 +1,7 @@
 import { BRANDING_MAX_BYTES, parseBrandingResponse, type BrandingResponse } from '@taptime/core';
 import { WORK_MODE_ACCEPT } from '@taptime/mobile-work-contract';
 import type {WorkMode} from '@taptime/core';
-import { isPersonnelNumber, isWorkWageType, type MembershipPayroll, type PayrollSettings } from '@taptime/administration-contract/payroll';
+import { isStoredPersonnelNumber, isWorkWageType, type MembershipPayroll, type PayrollSettings } from '@taptime/administration-contract/payroll';
 import type {SafeWorkTarget} from '@taptime/mobile-work-contract';
 import {MONTH_CLOSE_RESPONSE_BYTES,isMonthClosePage,type MonthClosePage,type MonthCloseRequest,isSelfTimeChangesPage,type SelfTimeChangesRequest,type SelfTimeChangesPage} from '@taptime/time-review-contract';
 import { parseReviewDaysRequest, parseReviewDaysResponse, REVIEW_DAYS_MAXIMUM_BYTES, type ReviewDaysRequest, type ReviewDaysResponse } from '@taptime/time-review-contract';
@@ -547,7 +547,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
   async readMembershipPayroll(token: string, membershipId: string, targetMembershipId: string): Promise<ApiResult<MembershipPayroll>> {
     return this.request('/v1/administration/memberships/payroll',token,'POST',{expectedMembershipId:membershipId,targetMembershipId}, value =>
       isRecord(value) && exact(value,['status','personnelNumber','rowVersion']) && value.status === 'succeeded'
-        && isPersonnelNumber(value.personnelNumber) && Number.isSafeInteger(value.rowVersion) && (value.rowVersion as number) > 0
+        && isStoredPersonnelNumber(value.personnelNumber) && Number.isSafeInteger(value.rowVersion) && (value.rowVersion as number) > 0
         ? {personnelNumber:value.personnelNumber,rowVersion:value.rowVersion as number} : null);
   }
   async readPayrollSettings(token: string, membershipId: string, fromInclusive: string, toExclusive: string): Promise<ApiResult<PayrollSettings>> {
