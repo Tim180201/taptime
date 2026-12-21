@@ -294,6 +294,7 @@ function postgresErrorCode(error: unknown): string | undefined {
 function requireReviewReason(
   value: string | null,
 ): import('@taptime/offline-sync-contract').OfflineReviewReason {
+  if (value === 'month_closed') return 'automatic_window_elapsed';
   if (isCaptureProofReviewReason(value)) return value;
   switch (value) {
     case 'identity_or_membership_not_current':

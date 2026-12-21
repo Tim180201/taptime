@@ -64,6 +64,16 @@ const reviewItem = {
 };
 type ReadyStateForTest = Extract<AdminWebState, { readonly status: 'ready' }>;
 
+it('follows a monthly blocker to the matching review beyond the first page',async()=>{
+  window.history.replaceState(null,'','/pruefungen?monat=2026-07&mitarbeiter='+reviewItem.employeeMembershipId+'&fall=review');
+  const unrelated={...reviewItem,reviewItemId:'other-month',occurredAt:'2026-06-08T08:00:00.000Z'};
+  const capability=new FakeCapability({...readyState,reviewItems:[unrelated],reviewItemsNextCursor:'next'});
+  await render(<App administration={capability}/>);
+  await waitFor(()=>expect(capability.loadMoreReviewItems).toHaveBeenCalledOnce());
+  act(()=>capability.emit({...readyState,reviewItems:[unrelated,reviewItem],reviewItemsNextCursor:null}));
+  expect(document.getElementById('review-'+reviewItem.reviewItemId)).toHaveFocus();
+});
+
 const earlierCaseHint = 'Erst den älteren Fall dieser Person entscheiden. Er steht weiter oben.';
 const decisionLabels = ['Ende nachtragen', 'Zeit ändern', 'So lassen'];
 
@@ -631,7 +641,8 @@ describe('professional Admin Web shell', () => {
     expect(screen.getByRole('button',{name:'Monat: August 2026'})).toBeVisible();
     expect(within(screen.getByRole('group',{name:'Status'})).getByRole('button',{name:'Abgeschlossen'})).toHaveAttribute('aria-pressed','true');
     expect(within(screen.getByRole('group',{name:'Erfasst mit'})).getByRole('button',{name:'Manuell erfasst'})).toHaveAttribute('aria-pressed','true');
-    expect(screen.getByText(/August 2026 · abgeschlossen/)).toBeInTheDocument();
+    expect(screen.getByText(/^August 2026/,{selector:'.page-subtitle'})).toBeInTheDocument();
+    expect(screen.queryByText(/August 2026 · abgeschlossen/)).toBeNull();
     await waitFor(() => expect(capability.setTimeWindow).toHaveBeenCalledWith(
       '2026-07-31T22:00:00.000Z',
       '2026-08-31T22:00:00.000Z',

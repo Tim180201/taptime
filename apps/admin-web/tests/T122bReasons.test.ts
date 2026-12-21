@@ -14,6 +14,7 @@ const expected:Record<string,string>={
  http_422:'Die Erfassung von Alex Berger am 20.07.2026 um 11:00 konnte nicht verarbeitet werden.',
  identity_or_membership_not_current:'Als die Erfassung von Alex Berger (20.07.2026, 11:00) ankam, war der Zugang der Person nicht mehr gültig.',
  capture_time_out_of_bounds:'Der Zeitpunkt der Erfassung von Alex Berger am 20.07.2026 (11:00 laut Handy) ließ sich nicht bestätigen.',
+ month_closed:'Die Erfassung von Alex Berger am 20.07.2026 um 11:00 kam nach dem Monatsabschluss an. Ein Administrator muss sie prüfen.',
  automatic_window_elapsed:'Alex Berger hat am 20.07.2026 um 11:00 erfasst; das Handy hat es zu spät übertragen, um die Zeit automatisch zu bilden.',
  customer_deleted:'Alex Berger hat am 20.07.2026 um 11:00 für Werkstatt erfasst; dieser Kunde ist inzwischen gelöscht.',
  sun_proof_missing:'Für die Erfassung von Alex Berger am 20.07.2026 um 11:00 fehlt der Kartennachweis. Prüfen Sie, ob die Person die Karte vor Ort benutzt hat.',

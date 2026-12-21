@@ -1393,6 +1393,8 @@ describe('complete offline PostgreSQL boundary', () => {
       deviceSequence: 1,
     });
 
+    expect(await reconciliationCoordinator.reconcileV2({accessToken:'valid',command:{workEventIds:[ids.event1]}}))
+      .toEqual({status:'authority_rejected'});
     const followingEvents = [
       { eventId: ids.event2, receiptId: ids.receipt2, sequence: 2 },
       { eventId: ids.event3, receiptId: ids.receipt3, sequence: 3 },
@@ -2394,6 +2396,8 @@ it('T106: future evidence is retained for review and following sequences are acc
   const future=new Date(Date.now()+10*60_000).toISOString();
   const first=eventCommand(lease,lease.items[0]!.itemId,ids.event1,ids.receipt1,1,future);
   expect(await eventCoordinator.ingest({accessToken:'valid',command:first})).toMatchObject({status:'review_pending',reason:'capture_time_out_of_bounds'});
+  expect(await reconciliationCoordinator.reconcileV2({accessToken:'valid',command:{workEventIds:[ids.event1]}}))
+    .toMatchObject({status:'ready',records:[{result:{status:'review_pending',reason:'capture_time_out_of_bounds'}}]});
   const next=eventCommand(lease,lease.items[0]!.itemId,ids.event2,ids.receipt2,2,new Date(Date.parse(lease.issuedAt)+1000).toISOString());
   expect(await eventCoordinator.ingest({accessToken:'valid',command:next})).toMatchObject({status:'review_pending',reason:'predecessor_requires_review',deviceSequence:2});
   expect(await eventCoordinator.ingest({accessToken:'valid',command:first})).toMatchObject({status:'review_pending',idempotentRetry:true});
@@ -2537,4 +2541,88 @@ describe('SUN capture through canonical and offline ingestion', () => {
       .toMatchObject({...result,idempotentRetry:true});
     expect(await eventCoordinator.ingest({...request,sunProof:higher})).toMatchObject({status:'conflict'});
   });
+});
+
+it('T152 defers a delayed online v2 envelope with lease and keeps the original response',async()=>{
+  const lease=await issueLeaseV3();
+  const item=lease.items.find(i=>i.itemType==='nfc_assignment' && i.subjectType==='work' && i.targetType==='customer')!;
+  const occurredAt=new Date(Date.now()-6*60_000).toISOString();
+  const base=eventCommandV3(lease,item,ids.event1,ids.receipt1,1,occurredAt);
+  const command={...base,clock:{...base.clock,monotonicDeltaMilliseconds:0,wallClockAnchor:occurredAt}};
+  for (const idempotentRetry of [false,true]) {
+    expect(await eventCoordinator.ingest({accessToken:'valid',command,onlineCapture:true})).toMatchObject({
+      status:'review_pending',reason:'automatic_window_elapsed',idempotentRetry,workEventId:ids.event1,receiptId:ids.receipt1});
+  }
+  expect((await installerPool.query('SELECT FROM taptime_server.time_entries')).rows).toEqual([]);
+});
+
+it.each(['nfc_assignment','manual_target'] as const)('T152 preserves late %s evidence, old responses, retries and reconciliation',async kind=>{
+  const lease=await issueLeaseV3();
+  const item=lease.items.find(i=>i.itemType===kind && i.subjectType==='work' && i.targetType==='customer')!;
+  const admin=randomUUID(), member=randomUUID();
+  await installerPool.query('INSERT INTO taptime_server.users(id) VALUES($1)',[admin]);
+  await installerPool.query("INSERT INTO taptime_server.memberships(id,organization_id,user_id,role) VALUES($1,$2,$3,'administrator')",
+    [member,ids.organization,admin]);
+  const c=await installerPool.connect();
+  try {
+    await c.query('BEGIN');
+    await c.query(`SELECT set_config('app.organization_id',$1,true),set_config('app.user_id',$2,true),
+      set_config('app.membership_id',$3,true),set_config('app.membership_role','administrator',true)`,[ids.organization,admin,member]);
+    await c.query('SET LOCAL ROLE taptime_time_review_writer');
+    expect((await c.query("SELECT taptime_server.close_month_v1('2026-09-01') AS result")).rows[0].result.closed).toBeTruthy();
+    await c.query('COMMIT');
+  } finally {await c.query('ROLLBACK');c.release();}
+  const occurredAt='2026-09-30T21:59:59.000Z';
+  const base=eventCommandV3(lease,item,ids.event1,ids.receipt1,1,occurredAt);
+  const command={...base,clock:{...base.clock,monotonicDeltaMilliseconds:0,wallClockAnchor:occurredAt}};
+  for (const idempotentRetry of [false,true]) {
+    expect(await eventCoordinator.ingest({accessToken:'valid',command})).toMatchObject({
+      status:'review_pending',reason:'automatic_window_elapsed',idempotentRetry,
+      workEventId:ids.event1,receiptId:ids.receipt1,deviceSequence:1});
+  }
+  expect((await installerPool.query('SELECT review_reason FROM taptime_server.offline_event_reconciliations')).rows)
+    .toEqual([{review_reason:'month_closed'}]);
+  expect((await installerPool.query('SELECT FROM taptime_server.time_entries')).rows).toEqual([]);
+  expect(await reconciliationCoordinator.reconcileV2({accessToken:'valid',command:{workEventIds:[ids.event1]}}))
+    .toMatchObject({status:'ready',records:[{result:{status:'review_pending',reason:'automatic_window_elapsed'}}]});
+});
+
+it.each(['skip','reconciliation'])('T152 blocks pending %s and lets only the administrator decide late evidence',async source=>{
+  await seedT091();
+  const person=t091People[0]!,manager=t091People[1]!,admin=t091People[4]!;
+  const lease=await t091Lease(person);
+  const item=lease.items.find(i=>i.subjectType==='work' && i.itemType==='manual_target')!;
+  const review=new TimeReviewCoordinator(canonicalPool,canonicalPool,verifier);
+  const month=()=>review.monthClose({accessToken:'t091:'+admin.user,
+    request:{month:'2026-09',expectedMembershipId:admin.membership,cursor:null}},true);
+  const evidence=async(sequence:number)=>{
+    const occurredAt='2026-09-10T09:00:00.000Z';
+    const base=eventCommandV3(lease,item,randomUUID(),randomUUID(),sequence,occurredAt);
+    const command={...base,clock:{...base.clock,monotonicDeltaMilliseconds:0,wallClockAnchor:occurredAt},
+      expectedMembershipId:person.membership,installationBinding:Buffer.from(person.user.replaceAll('-','').padEnd(64,'0'),'hex').toString('base64url')};
+    const accessToken='t091:'+person.user;
+    if(source==='skip') {
+      expect(await eventCoordinator.skip({accessToken,command:{organizationId:ids.organization,
+        expectedMembershipId:person.membership,installationBinding:command.installationBinding,leaseId:lease.leaseId,
+        leaseItemId:item.itemId,deviceSequence:sequence,workEventId:base.workEvent.id,receiptId:base.receipt.id,
+        occurredAt,reason:'http_400',evidenceSha256:'b'.repeat(64)}})).toMatchObject({status:'reported'});
+    } else {
+      expect(await eventCoordinator.ingest({accessToken,command})).toMatchObject({status:'review_pending'});
+    }
+    return base.workEvent.id;
+  };
+  const decide=(actor:typeof manager,id:string)=>review.adjudicateReviewItems({accessToken:'t091:'+actor.user,
+    request:{expectedMembershipId:actor.membership,commandId:randomUUID(),reviewItemIds:[id],
+      resolution:{type:'no_time_record_change'},reason:'Mit der Person geklärt'}});
+  const first=await evidence(1);
+  expect(await month()).toMatchObject({status:'ready',value:{closed:null,blockers:[{count:1,kind:'review'}]}});
+  expect(await decide(manager,first)).toMatchObject({status:'committed'});
+  expect(await month()).toMatchObject({status:'ready',value:{closed:{seconds:0}}});
+  const late=await evidence(2);
+  if(source==='reconciliation') {
+    const page=await review.queryReviewItemsV5({accessToken:'t091:'+admin.user,request:{expectedMembershipId:admin.membership,limit:20,cursor:null}});
+    expect(page).toMatchObject({status:'ready',value:{items:[{reviewReason:'month_closed'}]}});
+  }
+  expect(await decide(manager,late)).toMatchObject({status:'outside_window'});
+  expect(await decide(admin,late)).toMatchObject({status:'committed'});
 });

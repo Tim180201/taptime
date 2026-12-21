@@ -1,3 +1,4 @@
+import {MonthClose} from './MonthClose';
 import {workModeLabel} from '../WorkModeField';
 import { PayrollExportSettings } from './PayrollFields';
 import { useArchiveStatus } from '../archiveStatus';
@@ -24,12 +25,14 @@ export default function TimeRecordsView({state,administration,route,navigate}:{r
   const openCount=state.reviewItems.filter(item=>item.recovery?.state!=='completeness_unconfirmed').length;
   const openCases=state.availableSections.includes('review_items')&&state.sections.reviewItems.status==='ready'&&(openCount>0||state.reviewItemsNextCursor!==null)
     ?<a href={canonicalRoutePath(reviewRoute)} onClick={e=>navigateFromLink(e,reviewRoute,navigate)}>{openCount===0?'Weitere Fälle vorhanden':`${state.reviewItemsNextCursor?'Mindestens ':''}${openCount} ${openCount===1?'offener Fall':'offene Fälle'}`} · Zeiten prüfen</a>:null;
-  const exportAction=state.availableSections.includes('time_export')?<><label><span className="sr-only">Datei</span><select value={exportVersion} disabled={state.timeReviewBusy} onChange={e=>setExportVersion(Number(e.target.value) as 3|4|5)}><option value={5}>Monatsübersicht</option><option value={4}>Einzelzeiten · Standard</option><option value={3}>Einzelzeiten · Früheres Format</option></select></label><button className="primary-action" disabled={!windowReady||state.timeReviewBusy||state.sections.timeRecords.status==='loading'} aria-busy={state.timeReviewBusy} onClick={()=>void administration.exportTimeRecords(exportVersion)}>CSV herunterladen</button></>:null;
-  return <><PageHeader organization={state.projection.organization.name} title="Lohnexport" subtitle={<>{monthLabel(month)} · {month>=range.max?'läuft noch':'abgeschlossen'}{openCases?<> · {openCases}</>:null}</>}
+  const showClose=state.role==='administrator' && administration.monthClose && state.availableSections.includes('time_export');
+  const exportAction=(disabled:boolean,run:(send:()=>Promise<void>)=>void)=>state.availableSections.includes('time_export')?<div className="payroll-export-actions"><label><span className="sr-only">Datei</span><select value={exportVersion} disabled={state.timeReviewBusy} onChange={e=>setExportVersion(Number(e.target.value) as 3|4|5)}><option value={5}>Monatsübersicht</option><option value={4}>Einzelzeiten · Standard</option><option value={3}>Einzelzeiten · Früheres Format</option></select></label><button className="primary-action" disabled={disabled||!windowReady||state.timeReviewBusy||state.sections.timeRecords.status==='loading'} aria-busy={state.timeReviewBusy} onClick={()=>run(()=>administration.exportTimeRecords(exportVersion))}>CSV herunterladen</button></div>:null;
+  return <><PageHeader organization={state.projection.organization.name} title="Lohnexport" subtitle={<>{monthLabel(month)}{month>=range.max?' · läuft noch':''}{!showClose && openCases?<> · {openCases}</>:null}</>}
     actions={<><MonthSwitch value={month} {...range} onChange={month=>navigate({...route,month})}/></>}
     onRefresh={()=>void administration.refresh()}/>
     {state.role === 'administrator' && expectedWindow && administration.readPayrollSettings && administration.setWorkWageType ? <PayrollExportSettings key={month} administration={administration} {...expectedWindow} refreshKey={state.timeRecords} navigate={navigate} /> : null}
-    {exportAction ? <div className="payroll-export-actions">{exportAction}</div> : null}
+    {showClose ? <MonthClose key={state.membershipId+'/'+month} administration={administration} refreshKey={state.timeRecords}
+      month={month} navigate={navigate} exportAction={exportAction}/> : exportAction(false,send=>void send())}
     <p className="supporting">{exportVersion === 5 ? 'Monatsübersicht (CSV): eine Zeile je Person, nur abgeschlossene Zeiten; Pausen abgezogen. Laufende Zeiten werden als Hinweis ausgewiesen.' : 'Einzelzeiten (CSV): alle Einträge des Monats, unabhängig von den Filtern.'}</p>
     {!state.availableSections.includes('time_records')?null:<SectionBoundary state={windowReady?state.sections.timeRecords:{status:'loading'}} onRetry={()=>void administration.retrySection('timeRecords')}>
       <div className="payroll-filters">

@@ -3,7 +3,7 @@ import { WORK_MODE_ACCEPT } from '@taptime/mobile-work-contract';
 import type {WorkMode} from '@taptime/core';
 import { isPersonnelNumber, isWorkWageType, type MembershipPayroll, type PayrollSettings } from '@taptime/administration-contract/payroll';
 import type {SafeWorkTarget} from '@taptime/mobile-work-contract';
-import {isSelfTimeChangesPage,type SelfTimeChangesRequest,type SelfTimeChangesPage} from '@taptime/time-review-contract';
+import {MONTH_CLOSE_RESPONSE_BYTES,isMonthClosePage,type MonthClosePage,type MonthCloseRequest,isSelfTimeChangesPage,type SelfTimeChangesRequest,type SelfTimeChangesPage} from '@taptime/time-review-contract';
 import { parseReviewDaysRequest, parseReviewDaysResponse, REVIEW_DAYS_MAXIMUM_BYTES, type ReviewDaysRequest, type ReviewDaysResponse } from '@taptime/time-review-contract';
 import { TIME_ENTRY_EXPORT_MAXIMUM_BYTES } from '@taptime/time-entry-export-contract';
 import { parseArchiveRequest, isArchiveResponse, MANAGED_PEOPLE_ACCEPT_V7, type ArchiveKind, type ArchiveRequests, type ArchiveResponses } from '@taptime/mobile-work-contract';
@@ -108,6 +108,7 @@ export type ApiResult<Value> =
 
 export interface AdminWebApiPort {
   branding?(token: string): Promise<ApiResult<BrandingResponse>>;
+  monthClose?(token:string,request:MonthCloseRequest,close:boolean):Promise<ApiResult<MonthClosePage>>;
   querySelfTimeChanges?(token:string,request:SelfTimeChangesRequest):Promise<ApiResult<SelfTimeChangesPage>>;
   queryReviewDays?(token: string, request: ReviewDaysRequest): Promise<ApiResult<ReviewDaysResponse>>;
   queryArchive?<K extends ArchiveKind>(token: string, kind: K, request: ArchiveRequests[K]): Promise<ApiResult<ArchiveResponses[K]>>;
@@ -383,6 +384,31 @@ export class AdminWebApiClient implements AdminWebApiPort {
       }
       return value;
     }, false, false, kind === 'person_time' ? maximumTimeReviewBodyBytes : kind === 'status' ? 32 * 1024 : maximumJsonBodyBytes);
+  }
+  async monthClose(token:string,request:MonthCloseRequest,close:boolean):Promise<ApiResult<MonthClosePage>> {
+    const fetchPage=(body:MonthCloseRequest,write:boolean)=>this.request(
+      write ? '/v1/administration/month-close' : '/v1/administration/month-close/query',token,'POST',body,value=>{
+        if (!isRecord(value) || value.status!=='ready') return null;
+        const {status,...page}=value;
+        return isMonthClosePage(page) && page.month===request.month ? page : null;
+      },false,false,MONTH_CLOSE_RESPONSE_BYTES);
+    const first=await fetchPage(request,close);
+    if (first.status!=='succeeded' || !first.value.nextNoticeOffset) return first;
+    const {nextNoticeOffset,...page}=first.value;
+    const blockers=[...page.blockers],overlaps=[...page.overlaps];
+    let offset:number|undefined=nextNoticeOffset;
+    while (offset!==undefined) {
+      if (offset!==blockers.length+overlaps.length) return {status:'invalid_response'};
+      // Even if this began with a close, follow-up pages are always reads.
+      const next=await fetchPage({...request,noticeOffset:offset},false);
+      if (next.status!=='succeeded') return next;
+      if (next.value.closedThrough!==page.closedThrough || next.value.eligible!==page.eligible
+        || !next.value.blockers.length && !next.value.overlaps.length) return {status:'invalid_response'};
+      blockers.push(...next.value.blockers);
+      overlaps.push(...next.value.overlaps);
+      offset=next.value.nextNoticeOffset;
+    }
+    return {status:'succeeded',value:{...page,blockers,overlaps}};
   }
   async querySelfTimeChanges(token:string,request:SelfTimeChangesRequest):Promise<ApiResult<SelfTimeChangesPage>> {
     return this.request('/v1/administration/self-time-changes/query',token,'POST',request,value=>{

@@ -363,8 +363,15 @@ export class ServerCanonicalLifecycleIngestionCoordinator {
       await afterWrite('work_event', controls);
       const captureProofReview = await sunCaptureReview(client, workEvent, command.sunProof, false);
       const locationUnavailable = await workEventLocationUnavailable(client, workEvent.organizationId, workEvent.id);
-      if (policy === 'defer_only' || !configurationIsAutomaticallyEvaluable(configuration, command.workEvent.occurredAt)) {
-        const decision = captureProofReview || locationUnavailable ? this.businessEngine.evaluate(workEvent, {
+      // A retry already returned its original receipt above. New delayed
+      // evidence takes the durable defer path, including its offsite proof.
+      const {closed,late} = (await query<{closed:boolean;late:boolean}>(client,
+        `SELECT taptime_server.capture_month_closed_v1($1) AS closed,
+           $2::timestamptz < transaction_timestamp()-interval '5 minutes' AS late`,
+        [workEvent.id,workEvent.occurredAt])).rows[0]!;
+      const delayed = closed || (command.legacyOnlineCapture && late);
+      if (delayed || policy === 'defer_only' || !configurationIsAutomaticallyEvaluable(configuration, command.workEvent.occurredAt)) {
+        const decision = !closed && (captureProofReview || locationUnavailable) ? this.businessEngine.evaluate(workEvent, {
           captureProofReview,
           workLocationUnavailable: locationUnavailable,
           activeTimeEntryForUser: null,
@@ -383,7 +390,8 @@ export class ServerCanonicalLifecycleIngestionCoordinator {
           return { status: 'conflict', reason: 'receipt_metadata_conflict' };
         }
         await afterWrite('sync_receipt', controls);
-        const reason = policy === 'defer_only' ? 'cached_context_requires_review'
+        const reason = closed ? 'month_closed' : delayed ? 'automatic_window_elapsed'
+          : policy === 'defer_only' ? 'cached_context_requires_review'
           : configurationIsCurrentlyActive(configuration) ? 'configuration_not_valid_at_event_time' : 'current_configuration_inactive';
         await insertAuditEvent(client, command, workEvent, {
           eventType: decision && policy === 'canonical' ? 'LifecycleEvaluated' : 'LifecycleDeferred',

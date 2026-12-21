@@ -45,15 +45,17 @@ it('T123 validates without a request, preserves leading zeroes, reuses uncertain
   await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());expect(cap.numbers.get(renameEmployee)).toBeNull();
 });
 it('T123 defaults to the monthly export and exposes the missing-number count and maintenance link',async()=>{
-  const cap=await createPayrollCapability(); const exportCsv=vi.spyOn(cap.coordinator,'exportTimeRecords').mockResolvedValue();
+  const cap=await createPayrollCapability();
+  vi.spyOn(cap.coordinator,'monthClose').mockResolvedValue({month:'2026-09',closedThrough:null,closed:null,eligible:true,overlaps:[],blockers:[],changes:[],nextCursor:null});
+  const exportCsv=vi.spyOn(cap.coordinator,'exportTimeRecords').mockResolvedValue();
   const state={...cap.coordinator.getState(),timeWindow:monthTimeWindow('2026-09')!} as Extract<AdminWebState,{status:'ready'}>;
   render(<TimeRecordsView state={state} administration={cap.coordinator} route={{...defaultRoute('lohnexport'),month:'2026-09'}} navigate={vi.fn()}/>);
   expect(screen.getByRole('combobox',{name:'Datei'})).toHaveValue('5');
   await screen.findByText(/1 Person ohne Personalnummer/);
   expect(screen.getByRole('link',{name:'Personalnummern bei den Mitarbeitern pflegen'})).toHaveAttribute('href','/beschaeftigte');
-  fireEvent.click(screen.getByRole('button',{name:'CSV herunterladen'}));expect(exportCsv).toHaveBeenCalledWith(5);
+  fireEvent.click(screen.getByRole('button',{name:'CSV herunterladen'}));await waitFor(()=>expect(exportCsv).toHaveBeenCalledWith(5));
   fireEvent.change(screen.getByRole('combobox',{name:'Datei'}),{target:{value:'4'}});
-  fireEvent.click(screen.getByRole('button',{name:'CSV herunterladen'}));expect(exportCsv).toHaveBeenLastCalledWith(4);
+  fireEvent.click(screen.getByRole('button',{name:'CSV herunterladen'}));await waitFor(()=>expect(exportCsv).toHaveBeenLastCalledWith(4));
 });
 it('T123 changes and clears the optional wage type without changing its leading zeroes',async()=>{
   const cap=await createPayrollCapability();

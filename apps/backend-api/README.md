@@ -22,6 +22,9 @@ POST /v1/lifecycle-events/offline
 POST /v1/lifecycle-events/reconcile
   { workEventIds }
 
+POST /v1/administration/month-close/query
+POST /v1/administration/month-close
+  { expectedMembershipId, month, cursor }
 POST /v1/administration/customers
   { expectedMembershipId, commandId, displayName }
 POST /v1/administration/nfc-tags/provision
@@ -170,3 +173,29 @@ npm run typecheck --workspace=@taptime/backend-api
 npm test --workspace=@taptime/backend-api
 npm run build --workspace=@taptime/backend-api
 ```
+
+## Monthly close
+
+Both POST routes require an active administrator of the current organization. Send the exact membership,
+a Berlin calendar month in `YYYY-MM` and `cursor: null`. Use the returned `nextCursor` only with
+`/v1/administration/month-close/query`. Pages include up to 50 corrections. For long lists of blockers
+or overlaps, follow each optional `nextNoticeOffset` as `noticeOffset` with the same month and correction cursor
+on the query route. Append only the blockers and overlaps from these pages. The response has
+`status: "ready"`, eligibility, blockers by person and month, overlap names, `closedThrough` and a nullable
+`closed` receipt. Only the receipt confirms a close. Retrying the same month returns its existing receipt.
+
+The first close includes all earlier months and their unresolved cases. Subsequent closes advance one month.
+The effective start determines the month, including for overnight shifts. A close freezes net seconds per
+person and the distinct person count. Payroll continues to export effective times. Corrections record the
+per-month delta after clipped breaks, including both sides of a move. An administrator creates the immutable
+closing record. It is removed only with the organization. There is no reopen operation.
+
+Migration 082 serializes writes against closing in READ COMMITTED. The existing time-review reader and
+writer use separate functions. A blocked edit returns the existing `outside_window` or `reason_required`
+result. Offline evidence remains durable with the internal review reason `month_closed`. Submission, retries
+and reconciliation expose `review_pending` with `automatic_window_elapsed` to installed clients.
+
+The old v1/v2 online endpoints defer new evidence more than five minutes old. An existing event and receipt
+are matched first. A legacy queued submission has no reliable queue flag. Its archived acknowledgement
+remains HTTP 202 with exactly `status: "deferred"`, `evidenceStored: true`, `workEventId`, `receiptId` and
+`idempotentRetry`. The v2 lease envelope still follows offline sequence and reconciliation rules.

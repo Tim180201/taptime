@@ -1,4 +1,5 @@
 import type {WorkMode} from '@taptime/core';
+import {useClosedMonth} from './useClosedMonth';
 import {WorkModeField} from './WorkModeField';
 import {useAssignedTargets,combineTargets,targetLabel,targetKey} from '../../mobile/src/search/useAssignedTargets';
 import {useSearchPages} from '../../mobile/src/search/useSearchPages';
@@ -104,7 +105,8 @@ function TimeEditForm({kind,day,record,onClose}:{kind:Exclude<TimeEditInput['kin
   const olderOwn=own && (date.slice(0,7)!==context.today.slice(0,7) || (!!record && businessDay(record.startedAt).slice(0,7)!==context.today.slice(0,7)));
   const restrictMonth=own && !allowsOlder(context) && (kind==='backfill'||kind==='correct');
   const changingMode=kind==='correct' && !!selectedMode.workMode;
-  const reasonRequired=own ? olderOwn && (kind==='backfill'||kind==='correct') : changingMode || context.state.role==='standortleitung';
+  const closed=useClosedMonth(context, date.slice(0,7), record?.startedAt);
+  const reasonRequired=closed || (own ? olderOwn && (kind==='backfill'||kind==='correct') : changingMode || context.state.role==='standortleitung');
   const values={date,start,end,originalStart:record?.startedAt,originalEnd,stopOnly:kind==='stop'};
   const {startedAt,stoppedAt}=resolveTimeFields(values);
   const save=async()=>{

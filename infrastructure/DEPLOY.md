@@ -133,8 +133,26 @@ vorliegt. Laufende und nachgetragene Zeiten zählen in jeder Rolle, auch nach En
 fallen aus der Zählung. Bestand der Betrieb seit Beginn des ältesten angezeigten Monats, erscheint der Durchschnitt
 der drei abgeschlossenen Monate mit einer Nachkommastelle.
 
-Jeder Abruf berechnet die Zahlen neu. Nachträge, Korrekturen und Löschungen können einen früheren Monatswert ändern,
-bis der geplante Monatsabschluss (T-152) ihn festhält.
+Für offene Monate berechnet jeder Abruf die Zahlen neu. Ab dem Abschluss gilt für beide Anzeigen und den
+Durchschnitt die festgehaltene Nutzungszahl, auch nach Korrekturen.
+
+## Monatsabschluss prüfen (T-152, Migration 082)
+
+API und Portal gemeinsam ausliefern. Es sind keine neuen Schlüssel oder App-Builds erforderlich. Im Protokoll
+Migration 082 und danach den Gesundheitscheck prüfen. Die Migration schließt selbst keinen Monat ab.
+
+**PO-Probe ausschließlich im Testbetrieb.** Der erste Abschluss schließt auch alle früheren Monate ein. Ein
+Rollback der Anwendung hebt die Datenbanksperre nicht auf. Bei einer Rücknahme die Abschlüsse stehen lassen
+und zur Bearbeitung später Belege wieder eine API mit Unterstützung für 082 verwenden.
+
+1. Im Portal als Administrator „Lohnexport“ öffnen. Bei einem vergangenen Testmonat die Namen und Links für
+   laufende Zeiten und offene Fälle prüfen. Erst nach Klärung darf der Knopf erscheinen. Überschneidungen
+   müssen vor dem Abschluss und vor dem Download sichtbar bleiben.
+2. Abschließen, neu laden und Zeitpunkt, Person, Stundensumme und Nutzungszahl prüfen. Im nächsten Monat
+   darf kein Monat übersprungen werden. Standortleitung und Beschäftigte dürfen geschlossene Zeiten nicht ändern.
+3. Einen zurückgehaltenen Offline-Beleg übertragen und unter „Zeiten prüfen“ entscheiden. Eine Zeit mit Grund
+   korrigieren. Vorher, nachher und Differenz mit Korrekturliste, CSV und neuem Lohnexport vergleichen. Der
+   Abschlussstand und die Personenzahl im Betreiber-Web müssen gleich bleiben.
 
 ## Online / vor Ort nach dem gemeinsamen Deploy (T-148)
 

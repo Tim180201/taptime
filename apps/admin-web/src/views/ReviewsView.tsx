@@ -29,12 +29,36 @@ import { Confirmation,DataTable,Pill,SectionBoundary } from '../ui';
 import { resolutionLabel,returnFocus,reviewReasonLabel,useIntentFocusReturn } from '../viewHelpers';
 import {PageHeader} from '../PageHeader';
 type ReadyState = Extract<ReturnType<AdminWebCapability['getState']>, { status: 'ready' }>;
-export default function ReviewsView({state,administration,navigate}: {readonly state:ReadyState;readonly administration:AdminWebCapability;readonly navigate?:(route:AdminRoute)=>void}) {
+export default function ReviewsView({state,administration,navigate,route}: {readonly route?:AdminRoute;readonly state:ReadyState;readonly administration:AdminWebCapability;readonly navigate?:(route:AdminRoute)=>void}) {
   const openCount=state.reviewItems.filter(item=>item.recovery?.state!=='completeness_unconfirmed').length;
   const archive=useArchiveStatus(administration,state.reviewItems.map(item=>item.employeeMembershipId),state.reviewItems.flatMap(item=>item.targetId && (item.targetType==='customer'||item.targetType==='project')?[{targetType:item.targetType,targetId:item.targetId}]:[]));
   const retry=useRef<HTMLButtonElement>(null);
   const [selectedCase,setSelectedCase]=useState<string|null>(state.adjudicationIntent?.reviewItem.reviewItemId??null);
   const days=useReviewDays(state,administration);
+
+  // Keep the full list and its predecessor rules. Find the first matching
+  // open case even when the month link points beyond the first page.
+  const target=route?.reviewTarget;
+  const focused=useRef<string|null>(null);
+  const requested=useRef<string|null>(null);
+  useEffect(()=>{
+    if (!target || !route?.month) {focused.current=null;requested.current=null;return;}
+    if (state.sections.reviewItems.status!=='ready' || state.timeReviewBusy || state.adjudicationIntent) return;
+    const match=state.reviewItems.find(item=>item.employeeMembershipId===target.membershipId
+      && (item.source==='restore_recovery')===(target.kind==='recovery')
+      && item.recovery?.state!=='completeness_unconfirmed'
+      && toZonedMinuteInput(item.occurredAt).slice(0,7)===route.month);
+    if (match) {
+      if (focused.current!==match.reviewItemId) {
+        focused.current=match.reviewItemId;
+        document.getElementById('review-'+match.reviewItemId)?.focus();
+      }
+    } else if (state.reviewItemsNextCursor && requested.current!==state.reviewItemsNextCursor) {
+      requested.current=state.reviewItemsNextCursor;
+      void administration.loadMoreReviewItems();
+    }
+  },[administration,target,route?.month,state.reviewItems,state.reviewItemsNextCursor,
+    state.sections.reviewItems.status,state.timeReviewBusy,state.adjudicationIntent]);
 
   const focusFallback=useRef<HTMLElement>(null);
   const lastIntent=useRef(state.adjudicationIntent?.reviewItem.reviewItemId ?? null);

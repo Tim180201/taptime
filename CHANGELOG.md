@@ -8,6 +8,13 @@
 - Schließt du auf Android den Kartenleser, sagt dir die App, wie viele Karten du noch einmal ans Handy halten musst.
 - „Zeit beenden“ funktioniert auch, wenn sich währenddessen der Name deines Arbeitsziels ändert.
 - Erkennt die App ohne Netz einen Stopp direkt nach Pausenbeginn als doppelte Erfassung, zeigt sie „Schon erfasst.“ an. Die Pause läuft weiter.
+- Im Lohnexport können Administratoren vergangene Monate für den ganzen Betrieb abschließen. Stunden je Person und Nutzungszahl bleiben zum Abschlussstand erhalten.
+- Vor dem Abschluss führt das Portal zu laufenden Zeiten, offenen Prüffällen und Wiederaufnahmen.
+- Vor Abschluss und Lohnexport zeigt das Portal, wessen Zeiten sich überschneiden.
+- Abgeschlossene Monate können nur Administratoren mit Begründung korrigieren. Die Korrekturliste zeigt jede Änderung und lässt sich als CSV herunterladen.
+- Erfassungen, die erst nach dem Abschluss ankommen, bleiben zur Prüfung durch einen Administrator erhalten.
+- Bei der alten Online-Erfassung kommen Zeitangaben, die mehr als fünf Minuten zurückliegen, zur Prüfung.
+
 - Wenn du während einer Pause „Zeit beenden“ drückst, merkt sich die App den Zeitpunkt auch ohne Netz und nach einem Neustart. Sie beendet die Zeit, sobald das Pausenende bestätigt ist.
 - Auf Android erfasst die App verschiedene Karten kurz hintereinander mit ihrer jeweiligen Uhrzeit. Ist die Warteschlange voll, bittet dich die App, die Karte noch einmal dranzuhalten.
 - Auf dem iPhone zählt beim Scannen der erste Kontakt mit der Karte, auch wenn das Auslesen bis nach Mitternacht dauert.

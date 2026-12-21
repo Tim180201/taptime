@@ -2,7 +2,7 @@ import { SunSetupSessions, sunKeysConfigured, type SetupResult } from '@taptime/
 import { isCaptureProofReviewReason, BRANDING_MAX_BYTES, BRANDING_ERRORS } from '@taptime/core';
 import { SUN_LIFECYCLE_PATH, WORK_MODE_ACCEPT } from '@taptime/mobile-work-contract';
 import {validateManualLifecycleRequestV2, isBackfillTimeRequestV2} from '@taptime/mobile-work-contract';
-import {isSelfTimeChangesRequest, validateTimeRecordCorrectionRequestV3, validateTimeRecordCorrectionRequestV2, parseRestoreReviewRequestV2} from '@taptime/time-review-contract';
+import {MONTH_CLOSE_RESPONSE_BYTES,isMonthCloseRequest, isSelfTimeChangesRequest, validateTimeRecordCorrectionRequestV3, validateTimeRecordCorrectionRequestV2, parseRestoreReviewRequestV2} from '@taptime/time-review-contract';
 import { isRestoreEvidenceCommandV1, isSunCaptureEvidence } from '@taptime/offline-sync-contract';
 import { isPersonnelNumber, isWorkWageType } from '@taptime/administration-contract';
 import { RECOVERY_REVIEW_MAXIMUM_RESPONSE_BYTES, RECOVERY_LIFECYCLE_ACCEPT, parseRestoreReviewRequest, parseReviewDaysRequest, REVIEW_DAYS_MAXIMUM_BYTES } from '@taptime/time-review-contract';
@@ -128,6 +128,8 @@ export const BACKEND_HTTP_ROUTES = Object.freeze({
   '/v5/administration/review-items/query': 'admin_review_item_query_v5',
   '/v2/administration/restore-reviews/resolve': 'admin_restore_review_resolution_v2',
   '/v1/administration/restore-reviews/resolve': 'admin_restore_review_resolution',
+  '/v1/administration/month-close/query': 'admin_month_close_query',
+  '/v1/administration/month-close': 'admin_month_close',
   '/v1/administration/self-time-changes/query': 'admin_self_time_changes',
   '/v1/administration/review-days/query': 'admin_review_days_query',
   '/v4/administration/review-items/query': 'admin_review_item_query_v4',
@@ -1249,6 +1251,15 @@ async function handleRequest(
   if (route === 'admin_review_item_query') {
     await handleReviewItemQuery(response, accessToken, body, dependencies, options,
       correlationId, timeoutMilliseconds);
+    return;
+  }
+  if (route === 'admin_month_close_query' || route === 'admin_month_close') {
+    const close = route === 'admin_month_close';
+    if (!isMonthCloseRequest(body,close)) {respondError(response,400,'invalid_request'); return;}
+    const operation=dependencies.timeReview.monthClose?.bind(dependencies.timeReview);
+    if (!operation) {respondError(response,503,'service_unavailable'); return;}
+    await handleTimeReviewRead(response,options,correlationId,timeoutMilliseconds,
+      deadlineEpochMilliseconds=>operation({accessToken,request:body},close,{deadlineEpochMilliseconds}),MONTH_CLOSE_RESPONSE_BYTES);
     return;
   }
   if (route === 'admin_self_time_changes') {
@@ -2991,7 +3002,7 @@ async function handleLifecycle(
 
   try {
     const result = await withTimeout(
-      dependencies.lifecycleIngestor.ingest({...command, ...evidence}, expectedMembershipId),
+      dependencies.lifecycleIngestor.ingest({...command, ...evidence, legacyOnlineCapture:true}, expectedMembershipId),
       timeoutMilliseconds,
     );
     switch (result.status) {
@@ -3431,6 +3442,8 @@ function diagnosticCodeForRoute(route: Route | null): BackendApiDiagnostic['code
     case 'admin_review_item_query_v5':
     case 'admin_restore_review_resolution_v2':
     case 'admin_restore_review_resolution':
+    case 'admin_month_close':
+    case 'admin_month_close_query':
     case 'admin_self_time_changes':
     case 'admin_review_days_query':
     case 'admin_review_item_query_v4':
@@ -3538,6 +3551,7 @@ function isAdministrationRoute(route: Route): boolean {
     || route === 'admin_review_days_query_v2'
     || route === 'admin_review_item_query_v5'
     || route === 'admin_restore_review_resolution' || route === 'admin_restore_review_resolution_v2'
+    || route === 'admin_month_close_query' || route === 'admin_month_close'
     || route === 'admin_self_time_changes'
     || route === 'admin_review_days_query'
     || route === 'admin_review_item_query_v4'

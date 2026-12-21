@@ -263,7 +263,7 @@ function ReadyAdministration({state,administration,accountInvitations,route,navi
         {activeRoute.view==='einrichtung'?<SetupView route={activeRoute} state={state} administration={administration}/>:null}
         {activeRoute.view==='beschaeftigte'?activeRoute.personId?<PersonView accountInvitations={accountInvitations} state={state} administration={administration} route={activeRoute} navigate={navigate}/>:<EmployeesView route={activeRoute} state={state} administration={administration} accountInvitations={accountInvitations} navigate={navigate}/>:null}
         {activeRoute.view==='lohnexport'?<TimeRecordsView state={state} administration={administration} route={activeRoute} navigate={navigate}/>:null}
-        {activeRoute.view==='pruefungen'?<ReviewsView state={state} administration={administration} navigate={navigate}/>:null}
+        {activeRoute.view==='pruefungen'?<ReviewsView route={activeRoute} state={state} administration={administration} navigate={navigate}/>:null}
         {activeRoute.view==='kunden'?<CustomersView key={`${state.membershipId}/${state.role}`} authorityContext={JSON.stringify([state.membershipId,state.role,state.managementScope,state.locationsEnabled])} administration={administration} route={activeRoute} navigate={navigate}/>:null}
         {activeRoute.view==='meine-zeiten'?<OwnTimeView state={state} administration={administration} route={activeRoute} navigate={navigate}/>:null}
         {activeRoute.view==='manuell'?<ManualView state={state} administration={administration}/>:null}

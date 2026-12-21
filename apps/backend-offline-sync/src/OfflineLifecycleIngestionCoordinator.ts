@@ -81,7 +81,7 @@ type LogicalDurableResult = Extract<OfflineLifecycleEventResult, {
   readonly status: 'synchronized' | 'review_pending';
 }>;
 
-type PersistedOfflineReviewReason = OfflineReviewReason
+type PersistedOfflineReviewReason = OfflineReviewReason | 'month_closed'
   | typeof ENGINE_ESCALATION_REVIEW_REASON;
 
 interface ActorRow extends QueryResultRow {
@@ -573,12 +573,16 @@ export class OfflineLifecycleIngestionCoordinator implements OfflineLifecycleIng
       await persistWorkEvent(client, workEvent, workEventHash);
       const proofReview = workEvent.nfcTagId === undefined ? null
         : await sunCaptureReview(client, {...workEvent, nfcTagId: workEvent.nfcTagId}, request.sunProof, !request.onlineCapture && reliableCaptureTime);
-      const reviewReason = proofReview ?? configurationReview;
+      // The work-event trigger holds the organization lock through commit.
+      const closed = (await query<{closed:boolean}>(client,
+        'SELECT taptime_server.capture_month_closed_v1($1) AS closed',[workEvent.id])).rows[0]!.closed;
+      const lateOnline = request.onlineCapture && Date.parse(workEvent.occurredAt) < serverNow.getTime()-5*60_000;
+      const reviewReason = closed ? 'month_closed' : proofReview ?? (lateOnline ? 'automatic_window_elapsed' : configurationReview);
       const locationUnavailable = await workEventLocationUnavailable(client, workEvent.organizationId, workEvent.id);
       let result: LogicalDurableResult;
       // A departed actor can store review evidence but cannot create canonical decisions.
       // Its revoked home must not route an otherwise durable review into the engine.
-      if (reviewReason !== null && (proofReview !== null || !locationUnavailable || reviewReason === 'customer_deleted' || (reviewReason === 'capture_time_out_of_bounds'
+      if (reviewReason !== null && (closed || lateOnline || proofReview !== null || !locationUnavailable || reviewReason === 'customer_deleted' || (reviewReason === 'capture_time_out_of_bounds'
         && Date.parse(workEvent.occurredAt) > serverTime.rows[0]!.now.getTime() + OFFLINE_CLOCK_TOLERANCE_MILLISECONDS) || !actor.membership_current || !actor.identity_current)) {
         await persistReceipt(client, request.command, workEvent, 'received', null);
         await persistAudit(client, request.command, workEvent, 'OfflineLifecycleReviewStored', {
@@ -598,7 +602,7 @@ export class OfflineLifecycleIngestionCoordinator implements OfflineLifecycleIng
         result = {
           status: 'review_pending',
           idempotentRetry: false,
-          reason: reviewReason,
+          reason: reviewReason==='month_closed' ? 'automatic_window_elapsed' : reviewReason,
           workEventId: request.command.workEvent.id,
           receiptId: request.command.receipt.id,
           deviceSequence: request.command.deviceSequence,
@@ -1188,7 +1192,7 @@ async function priorResult(
     return {
       status: 'review_pending',
       idempotentRetry: true,
-      reason: prior.review_reason,
+      reason: prior.review_reason==='month_closed' ? 'automatic_window_elapsed' : prior.review_reason,
       workEventId: prior.work_event_id,
       receiptId: prior.receipt_id,
       deviceSequence: Number(prior.device_sequence),

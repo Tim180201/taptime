@@ -26,6 +26,7 @@ export function reviewReasonLabel(value: string, facts: Partial<Pick<import('./c
     http_422:`Die Erfassung${who}${when} konnte nicht verarbeitet werden.`,
     identity_or_membership_not_current:`Als die Erfassung${who}${stamp?` (${stamp})`:''} ankam, war der Zugang der Person nicht mehr gültig.`,
     capture_time_out_of_bounds:`Der Zeitpunkt der Erfassung${who}${date?` am ${date} (${time} laut Handy)`:''} ließ sich nicht bestätigen.`,
+    month_closed:`Die Erfassung${who}${when} kam nach dem Monatsabschluss an. Ein Administrator muss sie prüfen.`,
     automatic_window_elapsed:`${captured} erfasst; das Handy hat es zu spät übertragen, um die Zeit automatisch zu bilden.`,
     customer_deleted:`${captured}${target?` für ${target}`:''} erfasst; dieser Kunde ist inzwischen gelöscht.`,
     sun_proof_missing:`Für die Erfassung${who}${when} fehlt der Kartennachweis. Prüfen Sie, ob die Person die Karte vor Ort benutzt hat.`,
