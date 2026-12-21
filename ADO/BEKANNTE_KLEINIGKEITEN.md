@@ -4,6 +4,10 @@ Hierher gehören die nicht blockierenden Befunde aus Reviews und Tests (AGENTS 5
 Klammern, Einzelheiten in Git. Erledigte Zeilen werden entfernt, nicht durchgestrichen. Keine Seitengrenze, aber nichts
 als diese Liste. Einordnung in die Analyse-Pakete mit B16. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
 
+- **T-152, Durchsicht (P3):** „Monat abschließen“ wirkt sofort und lässt sich nicht zurücknehmen; der Hinweis steht nur
+  darüber. Ob eine Rückfrage nötig ist, entscheidet der PO nach der Probe. Ein Kommentar an einer Zeit im abgeschlossenen
+  Monat steht mit seinem Text als Grund in der Korrekturliste. Das Löschen eines ganzen Betriebs (T-016) scheitert schon
+  heute an unveränderlichen Arbeitszielen.
 - **T-179, Development (P2, Verbesserungsliste 17):** Ohne Netz übernimmt der Beleg eine um bis zu fünf Minuten falsche
   Handyuhr. Aus dem heutigen Belegformat lässt sich die richtige Zeit nicht eindeutig ableiten, auch nicht mit SUN. Der
   kleinste sichere Weg ist ein neues Belegformat mit der Laufzeituhr beim Kontakt; alte Belege bleiben unverändert.
