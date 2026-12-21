@@ -1465,3 +1465,17 @@ it('uses the selected repeated hour when preparing a review decision',async()=>{
   const dialog=await screen.findByRole('alertdialog',{name:'Entscheidung ausdrücklich bestätigen'});
   expect(dialog).toHaveTextContent(/02:15.*Erste Stunde.*02:15.*Zweite Stunde/);
 });
+
+it('T182: back after the first click restores the previous menu and address',async()=>{
+  window.history.replaceState(null,'','/uebersicht');
+  await render(<App administration={new FakeCapability(readyState)}/>);
+  fireEvent.click(screen.getByRole('link',{name:'Lohnexport'}));
+  expect(window.location.pathname).toBe('/lohnexport');
+  await act(async()=>{
+    const back=new Promise<void>(resolve=>window.addEventListener('popstate',()=>resolve(),{once:true}));
+    window.history.back();
+    await back;
+  });
+  expect(window.location.pathname).toBe('/uebersicht');
+  expect(screen.getByRole('link',{name:'Übersicht'})).toHaveAttribute('aria-current','page');
+});

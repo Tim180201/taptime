@@ -67,3 +67,8 @@ END $$;
 ALTER FUNCTION taptime_server.set_customer_quota_v2(uuid,integer,uuid,integer) OWNER TO taptime_admin_setup_data_function_owner;
 REVOKE ALL ON FUNCTION taptime_server.set_customer_quota_v2(uuid,integer,uuid,integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION taptime_server.set_customer_quota_v2(uuid,integer,uuid,integer) TO taptime_admin_setup;
+
+-- Both versions of manage_customer look up the original command in the audit history.
+CREATE INDEX audit_events_customer_command
+  ON taptime_server.audit_events (organization_id, correlation_id)
+  WHERE entity_type = 'Customer';

@@ -97,3 +97,22 @@ it('keeps the quota seen on opening and drops a conflict after leaving the custo
   await act(async()=>finish({status:'stale'}));
   expect(props.onSaved).not.toHaveBeenCalled();
 });
+
+it('T182: a second click during a delayed quota save sends only one removal',async()=>{
+  let finish!:(v:{status:'succeeded'})=>void;
+  const setCustomerQuota=vi.fn(()=>new Promise(resolve=>{finish=resolve;}));
+  const onSaved=vi.fn();
+  const customer={customerId:cid,workDurationSeconds:0,quotaSeconds:5400};
+  render(<CustomerQuota customer={customer} administration={{setCustomerQuota} as unknown as AdminWebCapability}
+    editable onSaved={onSaved}/>);
+  fireEvent.click(screen.getByText('Ändern'));
+  fireEvent.change(screen.getByLabelText('Stunden pro Monat (optional)'),{target:{value:''}});
+  const button=screen.getByText('Kontingent speichern');
+  fireEvent.click(button);
+  expect(button).toBeDisabled();
+  fireEvent.click(button);
+  expect(setCustomerQuota).toHaveBeenCalledExactlyOnceWith(cid,null,90);
+  expect(onSaved).not.toHaveBeenCalled();
+  await act(async()=>finish({status:'succeeded'}));
+  expect(onSaved).toHaveBeenCalledOnce();
+});

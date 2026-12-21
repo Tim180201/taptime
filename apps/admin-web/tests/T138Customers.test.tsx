@@ -98,3 +98,18 @@ it('offers no rename or deletion without a customer version',async()=>{
   expect(screen.queryByText('Kunde löschen')).toBeNull();
   expect(screen.queryByText('Kunde umbenennen')).toBeNull();
 });
+
+it('T182: a late second page does not replace the version in the rename form',async()=>{
+  const manageCustomer=vi.fn().mockResolvedValue({status:'stale'});
+  const props={administration:{manageCustomer} as unknown as AdminWebCapability,onSaved:vi.fn()};
+  const view=render(<CustomerManagement {...props} customer={customer}/>);
+  fireEvent.click(screen.getByText('Kunde umbenennen'));
+  fireEvent.change(screen.getByLabelText('Neuer Kundenname'),{target:{value:'Hafen'}});
+  view.rerender(<CustomerManagement {...props} customer={{...customer,displayName:'Hof',rowVersion:2}}/>);
+  const submit=screen.getByText('Namen speichern');
+  fireEvent.click(submit);
+  fireEvent.click(submit);
+  await waitFor(()=>expect(props.onSaved).toHaveBeenCalledWith(expect.stringContaining('inzwischen geändert')));
+  expect(manageCustomer).toHaveBeenCalledExactlyOnceWith(customer.customerId,{action:'rename',displayName:'Hafen'},1);
+  expect(screen.queryByText('Namen speichern')).toBeNull();
+});

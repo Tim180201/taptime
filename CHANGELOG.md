@@ -15,6 +15,7 @@
 - Hat sich ein Kunde inzwischen geändert, zeigt das Portal den aktuellen Stand und verlangt vor dem Löschen eine neue Bestätigung.
 - Beim Umbenennen im Portal kannst du eine zwischenzeitliche Namensänderung nicht mehr unbemerkt überschreiben.
 - Hat jemand das Stundenkontingent geändert, zeigt das Portal den neuen Wert, bevor du es erneut ändern oder entfernen kannst.
+- Bleibt die Bestätigung aus, kannst du nach dem Neuladen der Kundendetails dasselbe Stundenkontingent erneut speichern, auch wenn es inzwischen zurückgesetzt wurde.
 - Am Kommentarfeld im Portal steht, dass dein Büro den Text sieht und er in der Datei mit den Einzelzeiten erscheint.
 - Bei der Zeitumstellung im Herbst kannst du im Portal zwischen der ersten und der zweiten Stunde wählen.
 - Beim Bestätigen eines Prüffalls erkennst du, welche der beiden Herbststunden gemeint ist.

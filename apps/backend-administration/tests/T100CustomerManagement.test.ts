@@ -220,3 +220,49 @@ it('rejects malformed expected values at the coordinator boundary',async()=>{
   expect(await setup.manageCustomer({...deactivate(),expectedRowVersion:0})).toEqual({status:'invalid_request'});
   expect(await setup.setCustomerQuota({...admin,customerId:ids.customerA,minutes:60,commandId:randomUUID(),expectedMinutes:31})).toEqual({status:'invalid_request'});
 });
+
+it('T182: two v2 renames of the same version commit exactly one name',async()=>{
+  const expectedRowVersion=await customerVersion();
+  const names=['Hafen','Wiese'];
+  const results=await Promise.all(names.map(displayName=>setup.manageCustomer({...rename(displayName),expectedRowVersion})));
+  expect(results.map(r=>r.status).sort()).toEqual(['stale','succeeded']);
+  const saved=await pool.query('SELECT display_name FROM taptime_server.customers WHERE id=$1',[ids.customerA]);
+  expect(saved.rows[0].display_name).toBe(names[results.findIndex(r=>r.status==='succeeded')]);
+  expect(await customerVersion()).toBe(expectedRowVersion+1);
+});
+
+it('T182: two v2 quota edits of the same value persist only the winning change',async()=>{
+  const values=[90,120];
+  const results=await Promise.all(values.map(minutes=>setup.setCustomerQuota({...admin,customerId:ids.customerA,
+    minutes,expectedMinutes:null,commandId:randomUUID()})));
+  expect(results.map(r=>r.status).sort()).toEqual(['stale','succeeded']);
+  const saved=await pool.query('SELECT minutes FROM taptime_server.customer_quota_settings WHERE customer_id=$1',[ids.customerA]);
+  expect(saved.rows).toEqual([{minutes:values[results.findIndex(r=>r.status==='succeeded')]}]);
+});
+
+// VORPRUEFUNG T-182 F1 — server half of the lost-reply case, replay itself is correct.
+it('T182: replay after a second edit acknowledges the old command without writing again', async()=>{
+  const quota=(minutes:number,expectedMinutes:number|null)=>({...admin,customerId:ids.customerA,minutes,expectedMinutes,commandId:randomUUID()});
+  const first=quota(90,60);
+  for(const command of [quota(60,null),first,quota(60,90),first]){
+    expect(await setup.setCustomerQuota(command)).toEqual({status:'succeeded'});
+  }
+  const history=await pool.query('SELECT minutes FROM taptime_server.customer_quota_settings WHERE customer_id=$1 ORDER BY sequence',[ids.customerA]);
+  expect(history.rows.map(r=>r.minutes)).toEqual([60,90,60]);
+});
+
+// VORPRUEFUNG T-182 F2
+it('T182: the customer replay lookup can use the command as an index condition',async()=>{
+  const client=await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // Ask whether an index path is available even on the tiny fixture.
+    await client.query('SET LOCAL enable_seqscan=off');
+    const plan=await client.query(`EXPLAIN (FORMAT JSON) SELECT FROM taptime_server.audit_events
+      WHERE organization_id=$1 AND correlation_id=$2 AND entity_type='Customer'`,[ids.organizationA,randomUUID()]);
+    expect(JSON.stringify(plan.rows)).toMatch(/"Index Cond":"[^"]*correlation_id/);
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+});

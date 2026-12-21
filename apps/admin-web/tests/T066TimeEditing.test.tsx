@@ -522,3 +522,18 @@ it('stops a running time in the selected second hour and clears an obsolete choi
   fireEvent.click(screen.getByRole('button',{name:'Zeit beenden'}));
   await waitFor(()=>expect(save).toHaveBeenCalledWith(expect.objectContaining({stoppedAt:'2026-10-25T01:30:00.000Z'})));
 });
+
+it('T182: rapid and delayed comment changes keep the last text and the export notice',async()=>{
+  const {save}=show('employee');
+  fireEvent.click(screen.getByRole('button',{name:'Kommentar schreiben'}));
+  const field=screen.getByLabelText('Kommentar');
+  const parts=vi.spyOn(Intl.DateTimeFormat.prototype,'formatToParts');
+  for(const text of ['A','Ab','Abc','Ab','Abend']){
+    if(text==='Abc') await new Promise(resolve=>setTimeout(resolve,80));
+    fireEvent.change(field,{target:{value:text}});
+    expect(field).toHaveAccessibleDescription(/Büro.*Einzelzeiten/);
+  }
+  expect(parts.mock.instances.filter(f=>f instanceof Intl.DateTimeFormat && f.resolvedOptions().locale==='en-CA')).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button',{name:'Speichern'}));
+  await waitFor(()=>expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({comment:'Abend'})));
+});

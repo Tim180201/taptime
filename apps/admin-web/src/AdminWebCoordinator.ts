@@ -316,12 +316,14 @@ export class AdminWebCoordinator implements AdminWebCapability {
     }finally{this.customerManagementBusy=false;}
   }
 
-  private pendingQuota: {key:string;commandId:string;generation:number}|null=null;
+  private pendingQuota: {customerId:string;minutes:number|null;expectedMinutes:number|null;commandId:string;generation:number}|null=null;
   async setCustomerQuota(customerId:string,minutes:number|null,expectedMinutes:number|null):Promise<import('@taptime/mobile-work-contract').SetCustomerQuotaResultV2> {
     const session=this.session,generation=this.generation;
     if(this.state.status!=='ready' || !session || session.role==='employee') return {status:'forbidden'};
-    const key=JSON.stringify([customerId,minutes,expectedMinutes]);
-    if(this.pendingQuota?.key!==key || this.pendingQuota.generation!==generation) this.pendingQuota={key,commandId:crypto.randomUUID(),generation};
+    if(this.pendingQuota?.customerId!==customerId || this.pendingQuota.minutes!==minutes
+      || this.pendingQuota.expectedMinutes!==expectedMinutes || this.pendingQuota.generation!==generation) {
+      this.pendingQuota={customerId,minutes,expectedMinutes,commandId:crypto.randomUUID(),generation};
+    }
     const pending=this.pendingQuota;
     const result=await this.safeSectionRead(()=>this.auth.withAccessToken(token=>this.api.setCustomerQuota?.(token,
       {expectedMembershipId:session.membershipId,customerId,minutes,expectedMinutes,commandId:pending.commandId})??Promise.resolve({status:'unreachable'})));
@@ -358,6 +360,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
     const epoch=(this.searchEpochs.get(searchKey)??0)+1;this.searchEpochs.set(searchKey,epoch);
     const assigned=kind==='work_targets'&&'assignedOnly' in request&&request.assignedOnly===true&&'search' in request&&request.search===null;
     if(assigned&&request.cursor===null)this.assignedTargets=null;
+    const pendingQuota=this.pendingQuota;
     const result=await this.safeSectionRead(()=>this.auth.withAccessToken(token=>this.api.querySearch?.(token,kind,
       {...request,expectedMembershipId:session.membershipId,limit:50} as SearchRequests[K])??Promise.resolve({status:'unreachable'})));
     if(generation!==this.generation||session!==this.session||this.state.status!=='ready')return {status:'authority_rejected'};
@@ -367,7 +370,12 @@ export class AdminWebCoordinator implements AdminWebCapability {
     if(assigned&&result.status==='succeeded')this.assignedTargets={session,targets:[...(request.cursor!==null&&this.assignedTargets?.session===session?this.assignedTargets.targets:[]),...(result.value as SearchResponses['work_targets']).targets]};
     if(result.status!=='succeeded')return {status:'unavailable'};
     const current=this.state;
-    if(kind==='setup_customers'||kind==='setup_tags') {
+    // A fresh detail view starts a new edit, even if the quota was changed back.
+    // Pagination and reads started before the command must preserve its retry ID.
+    if(kind==='customer_detail' && request.cursor===null && pendingQuota && pendingQuota===this.pendingQuota) {
+      const page=result.value as SearchResponses['customer_detail'];
+      if(page.scope==='people' && page.customer.customerId===pendingQuota.customerId) this.pendingQuota=null;
+    } else if(kind==='setup_customers'||kind==='setup_tags') {
       const page=result.value as SearchResponses['setup_tags'];
       if(!sameOrganization(current.projection.organization,page.organization))return {status:'unavailable'};
       const field=kind==='setup_tags'?'nfcTags':'customers';

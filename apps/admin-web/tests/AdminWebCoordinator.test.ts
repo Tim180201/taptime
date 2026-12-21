@@ -2149,3 +2149,66 @@ it('accepts versioned customer details only for the requested customer in the ma
     expect(await read()).toEqual({status:'invalid_response'});
   }
 });
+
+// VORPRUEFUNG T-182 F1
+it('T182: a fresh edit after rereading the restored quota is a new command', async () => {
+  const {coordinator, api} = setup();
+  const customerId = projection.customers[0]!.id;
+  const customer = {customerId,displayName:'Hof',active:true,workDurationSeconds:0,running:false,
+    quotaSeconds:3600,quotaStage:'ok',rowVersion:1};
+  const page = {version:'customer-hours.detail.v3',scope:'people',asOf:'2026-07-12T12:00:00.000Z',
+    customer,people:[],nextCursor:null};
+  // Window one committed 90 but lost the reply. Window two restored 60.
+  const send = vi.fn<typeof fetch>().mockRejectedValueOnce(new TypeError('offline'))
+    .mockResolvedValueOnce(Response.json(page)).mockResolvedValueOnce(Response.json({status:'succeeded'}));
+  const web = new AdminWebApiClient(send);
+  Object.assign(api,{setCustomerQuota:web.setCustomerQuota.bind(web),querySearch:web.querySearch.bind(web)});
+  await coordinator.signIn('synthetic@example.invalid','synthetic');
+  expect(await coordinator.setCustomerQuota(customerId,90,60)).toEqual({status:'unavailable'});
+  const read = await coordinator.querySearch('customer_detail',{customerId,
+    fromInclusive:'2026-06-30T22:00:00.000Z',toExclusive:'2026-07-31T22:00:00.000Z',cursor:null});
+  expect(read).toMatchObject({status:'ready',value:{customer:{quotaSeconds:3600}}});
+  expect(await coordinator.setCustomerQuota(customerId,90,60)).toEqual({status:'succeeded'});
+  const commands = send.mock.calls.filter(([url])=>String(url).endsWith('/quota'))
+    .map(([,options])=>JSON.parse(String(options?.body)).commandId);
+  expect(commands).toHaveLength(2);
+  expect(commands[1]).not.toBe(commands[0]);
+});
+
+it('T182: a quota retry keeps its ID across failed, unrelated and paginated reads',async()=>{
+  const {coordinator,api}=setup();
+  const customerId=projection.customers[0]!.id;
+  const customer={customerId,displayName:'Hof',active:true,workDurationSeconds:0,running:false};
+  const page={version:'customer-hours.detail.v3',scope:'people',asOf:'2026-07-12T12:00:00.000Z',
+    customer:{...customer,quotaSeconds:3600,quotaStage:'ok',rowVersion:1},people:[],nextCursor:null};
+  const request={customerId,fromInclusive:'2026-06-30T22:00:00.000Z',toExclusive:'2026-07-31T22:00:00.000Z',cursor:null};
+  const querySearch=vi.fn().mockResolvedValue({status:'succeeded',value:page});
+  const setCustomerQuota=vi.fn<NonNullable<AdminWebApiPort['setCustomerQuota']>>().mockResolvedValue({status:'unreachable'});
+  Object.assign(api,{querySearch,setCustomerQuota});
+  await coordinator.signIn('synthetic@example.invalid','synthetic');
+  const save=async(minutes:number|null)=>{
+    expect(await coordinator.setCustomerQuota(customerId,minutes,60)).toEqual({status:'unavailable'});
+    return setCustomerQuota.mock.calls.at(-1)![1].commandId;
+  };
+  const id=await save(90);
+  expect(await save(90)).toBe(id);
+  querySearch.mockResolvedValueOnce({status:'unreachable'});
+  expect(await coordinator.querySearch('customer_detail',request)).toEqual({status:'unavailable'});
+  const other=crypto.randomUUID();
+  querySearch.mockResolvedValueOnce({status:'succeeded',value:{...page,customer:{...page.customer,customerId:other}}});
+  await coordinator.querySearch('customer_detail',{...request,customerId:other});
+  await coordinator.querySearch('customer_detail',{...request,cursor:'next'});
+  querySearch.mockResolvedValueOnce({status:'succeeded',value:{version:'customer-hours.detail.v1',scope:'self',
+    asOf:page.asOf,customer,days:[],nextCursor:null}});
+  await coordinator.querySearch('customer_detail',request);
+  expect(await save(90)).toBe(id);
+
+  const read=deferred<ApiResult<typeof page>>();
+  querySearch.mockReturnValueOnce(read.promise);
+  const late=coordinator.querySearch('customer_detail',request);
+  const removal=await save(null);
+  expect(removal).not.toBe(id);
+  read.resolve({status:'succeeded',value:page});
+  expect(await late).toMatchObject({status:'ready'});
+  expect(await save(null)).toBe(removal);
+});
