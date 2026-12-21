@@ -2625,3 +2625,10 @@ läuft! Also vorerst bleiben wir bei Supabase!“). Vorher nichts daran bauen.
 **Warum:** Der Umzug spart 25 US-Dollar im Monat und eine US-Firma, bringt aber Ausfälle und schnelle Sicherheitsupdates
 in die eigene Verantwortung. Zu beachten: Die Adresse der Anmeldung steckt fest in den Apps; ein Umzug nach den
 Pilot-Builds verlangt neue Builds und eine neue Anmeldung aller Personen.
+
+## D-213 · Strenge Zuordnung: Karte eines nicht zugeordneten Kunden wird ein Prüffall · 21.12.2026 · Team der Company AI Platform
+Bei eingeschalteter strenger Zuordnung (T-150) nimmt der Server die Karte eines nicht zugeordneten Kunden an und legt einen
+Prüffall mit eigenem Grund an. Die App zeigt den Namen des Kunden dabei nicht. Allgemeine Arbeit, Pause und das Beenden
+einer laufenden Zeit gehen immer. Der Schalter gilt nur für die Rolle Beschäftigte. Schärft D-135.
+Das ist eine Annahme des Teams, bis frogs die Frage zur Vertretung beantwortet hat; der PO hat sie noch nicht bestätigt.
+**Warum:** Eine Vertretung darf keine Zeit verlieren, und eine fremde Karte darf nicht ohne Prüfung als Arbeitszeit zählen.
