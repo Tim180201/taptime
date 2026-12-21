@@ -47,14 +47,14 @@ it('proves latest/historical recovery and exposes a lost unarchived lease on rep
     volumes.push(name);
     return name;
   }
-  async function connect(container: string) {
+  async function connect(container: string, database = 'postgres') {
     const address = await docker('port', container, '5432/tcp').catch(async error => {
       const logs = await execute('docker', ['logs', container]).catch(() => null);
       console.error(logs ? logs.stdout + logs.stderr : 'Container log unavailable');
       throw error;
     });
     const port = address.split(':').at(-1)!;
-    const pool = new Pool({ connectionString: `postgresql://postgres@127.0.0.1:${port}/postgres`, max: 2 });
+    const pool = new Pool({ connectionString: `postgresql://postgres@127.0.0.1:${port}/${database}`, max: 2 });
     pools.push(pool);
     await expect.poll(async () => {
       try { return (await pool.query('SELECT NOT pg_is_in_recovery() AS ready')).rows[0]?.ready; }
@@ -202,7 +202,7 @@ USER node
     const original = await connect(source);
     // The base and historical target precede recovery metadata; latest WAL includes it.
     await applyMigrationSet(original, beforeRecovery);
-    await original.query(`
+    const fixture = `
       INSERT INTO taptime_server.users (id) VALUES ('${ids.user}');
       INSERT INTO taptime_server.identity_bindings (id,user_id,issuer,subject)
         VALUES ('${ids.binding}','${ids.user}','restore-test','employee');
@@ -216,8 +216,27 @@ USER node
       INSERT INTO taptime_server.nfc_assignments
         (id,organization_id,nfc_tag_id,target_type,target_customer_id,active,valid_from)
         VALUES ('${ids.assignment}','${ids.organization}','${ids.tag}','customer','${ids.customer}',true,now());
-    `);
-    const archivedLease = await lease(original);
+    `;
+    await original.query(fixture);
+    // The historical base predates later lease columns (085), which the current code writes.
+    // Issue with current code in a fully migrated scratch database of the same cluster,
+    // then copy the written rows; columns unknown to the older schema are omitted.
+    await original.query('CREATE DATABASE lease_scratch');
+    const scratch = await connect(source, 'lease_scratch');
+    await migrate(scratch);
+    await scratch.query(fixture);
+    const archivedLease = await lease(scratch);
+    for (const table of ['offline_installations', 'offline_capture_leases', 'offline_capture_lease_items',
+      'offline_capture_lease_receipts']) {
+      const { rows } = await scratch.query(`SELECT to_jsonb(t) AS row FROM taptime_server.${table} t`);
+      expect(rows.length).toBeGreaterThan(0);
+      for (const { row } of rows) {
+        await original.query(`INSERT INTO taptime_server.${table}
+          SELECT * FROM pg_catalog.jsonb_populate_record(NULL::taptime_server.${table}, $1)`, [row]);
+      }
+    }
+    await scratch.end(); pools.splice(pools.indexOf(scratch), 1);
+    await original.query('DROP DATABASE lease_scratch');
     await docker('exec', '-u', 'postgres', source, 'pg_basebackup', '-D', '/base', '-Fp', '-Xs', '-c', 'fast');
     await docker('exec', '-u', 'postgres', source, 'pg_verifybackup', '/base');
     const historicalTarget = (await original.query(`SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC',
