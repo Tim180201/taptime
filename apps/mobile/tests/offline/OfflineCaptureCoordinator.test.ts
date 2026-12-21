@@ -416,6 +416,24 @@ describe('T140 confirmed baseline and RAM projection with the real queue',()=>{
       expect(h.coordinator.getOwnTimeDisplay().activeRecord).toBeNull();expect(await h.database().queueCount()).toBe(4);
     }finally{controls.dispose();await h.close();}
   });
+  it.each([1_000,60_000])('T179 shows the same paired result in the moment and history after %i ms',async delay=>{
+    const h=await accountHarness(false,true);
+    const controls=activeControls(h.coordinator);
+    try {
+      await confirm(h);
+      h.suspend();
+      await vi.waitFor(()=>expect(h.coordinator.getState().status).toBe('offline_ready'));
+      await h.coordinator.captureManual(target);
+      h.tick(60_000); h.elapseMonotonic(60_000);
+      await h.coordinator.captureBreak();
+      h.tick(delay); h.elapseMonotonic(delay);
+      await controls.stop(h.coordinator.getOwnTimeDisplay().activeRecord!);
+      const duplicate = delay === 1_000;
+      expect(h.coordinator.presentation.getState().moment?.outcome).toBe(duplicate ? 'duplicate_scan_ignored' : 'time_entry_stopped');
+      expect(controls.getState().feedback).toContain(duplicate ? 'Doppelte Erfassung' : 'Pausenende gespeichert');
+    } finally {controls.dispose(); await h.close();}
+  });
+
   it('archive completion preserves a newer confirmed baseline',async()=>{
     const h=await accountHarness();
     try{
@@ -3105,3 +3123,128 @@ describe('T154 restore notices', () => {
       } finally { await h.close(); }
     });
 });
+
+// VORPRUEFUNG T-179 F1
+it('F1 retains the pressed stop across shutdown during the pre-save check', async () => {
+  const h = await accountHarness(false, true);
+  const gate = deferred<void>();
+  const controls = activeControls(h.coordinator);
+  try {
+    await h.coordinator.confirmOwnTime(session,{activeRecord:null,records:[],nextCursor:null,
+      windowStartedAt:'2026-07-01T00:00:00.000Z',windowEndedAt:'2026-08-01T00:00:00.000Z'},
+      h.coordinator.ownTimeReadFence(),h.now());
+    h.suspend();
+    await vi.waitFor(() => expect(h.coordinator.getState().status).toBe('offline_ready'));
+    await h.coordinator.captureManual(t107ActiveRecord);
+    h.tick(60_000); h.elapseMonotonic(60_000);
+    await controls.pause(h.coordinator.getOwnTimeDisplay().activeRecord!);
+    const paused = h.coordinator.getOwnTimeDisplay().activeRecord!;
+    expect(paused.breakStartedAt).toBe(h.now());
+    const db = h.database();
+    const lookup = db.lookupActiveManualBreak.bind(db);
+    const reading = vi.spyOn(db,'lookupActiveManualBreak').mockImplementationOnce(async () => {
+      const item = await lookup();
+      await gate.promise;
+      return item;
+    });
+    h.tick(60_000); h.elapseMonotonic(60_000);
+    const pressed = h.now();
+    const flight = controls.stop(paused);
+    await vi.waitFor(() => expect(reading).toHaveBeenCalledOnce());
+    controls.dispose();
+    const shutdown = h.coordinator.stop();
+    gate.resolve();
+    await Promise.all([flight,shutdown]);
+    h.tick(60_000);
+    h.elapseMonotonic(60_000);
+    await h.coordinator.start();
+    await vi.waitFor(() => expect(h.coordinator.getState().status).toBe('saved_locally'));
+    const saved = await h.database().readOwnTimeEvidence();
+    expect(saved.slice(0,2).map(({command:c})=>c.workEvent.occurredAt)).toEqual([paused.startedAt,paused.breakStartedAt]);
+    expect(saved.slice(2).map(({command:c})=>c.workEvent)).toMatchObject([
+      {subject:{type:'break'},occurredAt:pressed}, {subject:{type:'work'},occurredAt:pressed},
+    ]);
+  } finally { gate.resolve(); controls.dispose(); await h.close(); }
+});
+
+it.each([-240_000,240_000])('RV179 keeps the observed wall time and clock evidence at skew %i', async skew => {
+  const h = await accountHarness(false,true);
+  try {
+    h.suspend();
+    await vi.waitFor(() => expect(h.coordinator.getState().status).toBe('offline_ready'));
+    h.tick(600_000);
+    h.elapseMonotonic(600_000);
+    const estimated = Date.parse(h.now());
+    h.setClockSkew(skew);
+    expect(await h.coordinator.preparePausedStop(t107ActiveRecord)()).toMatchObject({status:'saved'});
+    const rows = await h.database().readOwnTimeEvidence();
+    expect(rows).toHaveLength(2);
+    for (const {command:c} of rows) {
+      expect(Date.parse(c.clock.wallClockAnchor)+c.clock.monotonicDeltaMilliseconds).toBe(estimated);
+      expect(Date.parse(c.workEvent.occurredAt)-estimated).toBe(skew);
+    }
+  } finally { await h.close(); }
+});
+
+// VORPRUEFUNG T-179 F4
+it('F4 shows the local duplicate decision when stopping right after pausing offline', async () => {
+  const h = await accountHarness(false,true);
+  const controls = activeControls(h.coordinator);
+  try {
+    await h.coordinator.confirmOwnTime(session,{activeRecord:null,records:[],nextCursor:null,
+      windowStartedAt:'2026-07-01T00:00:00.000Z',windowEndedAt:'2026-08-01T00:00:00.000Z'},
+      h.coordinator.ownTimeReadFence(),h.now());
+    h.suspend();
+    await vi.waitFor(() => expect(h.coordinator.getState().status).toBe('offline_ready'));
+    await h.coordinator.captureManual(t107ActiveRecord);
+    h.tick(60_000); h.elapseMonotonic(60_000);
+    await controls.pause(h.coordinator.getOwnTimeDisplay().activeRecord!);
+    const paused = h.coordinator.getOwnTimeDisplay().activeRecord!;
+    expect(paused.breakStartedAt).toBe(h.now());
+    h.tick(1_000);
+    h.elapseMonotonic(1_000);
+    await controls.stop(paused);
+    const display = h.coordinator.getOwnTimeDisplay();
+    expect([...display.decisions.values()]).toEqual(['time_entry_started','break_started','duplicate_scan_ignored']);
+    expect(display.activeRecord?.breakStartedAt).toBe(paused.breakStartedAt);
+    expect(h.coordinator.presentation.getState().moment).toMatchObject({outcome:'duplicate_scan_ignored',title:'Schon erfasst.'});
+  } finally {controls.dispose(); await h.close();}
+});
+
+it.each(['authenticated','revoked','offline revoked','break only','explicit logout','changed generation'])(
+  'T179 drains only an authorized paused stop on shutdown (%s)', async scenario => {
+    const h = await accountHarness(false,true);
+    const gate = deferred<void>();
+    try {
+      if (scenario === 'offline revoked') {
+        h.suspend();
+        await vi.waitFor(() => expect(h.coordinator.getState().status).toBe('offline_ready'));
+      }
+      const db = h.database();
+      const lookup = db.lookupActiveManualBreak.bind(db);
+      const reading = vi.spyOn(db,'lookupActiveManualBreak').mockImplementationOnce(async () => {
+        const item = await lookup();
+        await gate.promise;
+        return item;
+      });
+      const append = vi.spyOn(db,'appendEvent');
+      const save = h.coordinator.preparePausedStop(t107ActiveRecord);
+      const flight = scenario === 'break only' ? h.coordinator.captureBreak() : save();
+      expect(reading).toHaveBeenCalledOnce();
+      if (scenario === 'revoked') vi.spyOn(h.reader,'isCurrent').mockReturnValue(false);
+      if (scenario === 'offline revoked') vi.spyOn(h.reader,'isOfflineRestorationSnapshotCurrent').mockReturnValue(false);
+      if (scenario === 'changed generation') {
+        h.change(session);
+        await vi.waitFor(() => expect(h.coordinator.getState().status).toBe('ready'));
+      }
+      const shutdown = h.coordinator.stop();
+      if (scenario === 'explicit logout') await h.coordinator.onExplicitLogout();
+      expect(await save()).toEqual({status:'unavailable'});
+      gate.resolve();
+      const [result] = await Promise.all([flight,shutdown]);
+      expect(result.status).toBe(scenario === 'authenticated' ? 'saved' : 'unavailable');
+      expect(append).toHaveBeenCalledTimes(scenario === 'authenticated' ? 1 : 0);
+      expect(h.sent).toEqual([]);
+    } finally {gate.resolve(); await h.close();}
+  },
+);

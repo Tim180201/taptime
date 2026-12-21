@@ -176,6 +176,7 @@ export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
       let discovered = false;
       const pending = new Set<string>();
       let delivery = Promise.resolve();
+      let delivering = false;
       let actionFlight: Promise<unknown> = Promise.resolve();
       let cleanupFlight: Promise<void> | null = null;
       let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
@@ -194,6 +195,14 @@ export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
             return Promise.resolve();
           }
           settled = true;
+          // A card already handed off may still be saved. Only retry cards
+          // waiting for delivery, never the one being processed.
+          const waiting = pending.size - (delivering ? 1 : 0);
+          if (waiting > 0) {
+            Alert.alert('Karte nicht erfasst', waiting === 1
+              ? 'Bitte öffne „Erfassen“ und halte die letzte Karte noch einmal ans Handy.'
+              : `Bitte öffne „Erfassen“ und halte die letzten ${waiting} Karten noch einmal einzeln ans Handy.`);
+          }
           if (timeoutHandle !== null) {
             this.clearScheduledTimeout(timeoutHandle);
             timeoutHandle = null;
@@ -245,8 +254,14 @@ export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
             actionFlight = read.catch(() => undefined);
             delivery = delivery.then(async () => {
               const capture = await read;
-              if (capture && !settled) await deliver(capture);
-            }).catch(() => undefined).finally(() => { pending.delete(key); });
+              if (capture && !settled) {
+                delivering = true;
+                await deliver(capture);
+              }
+            }).catch(() => undefined).finally(() => {
+              delivering = false;
+              pending.delete(key);
+            });
             return;
           }
           discovered = true;

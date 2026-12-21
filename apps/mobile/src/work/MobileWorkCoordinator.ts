@@ -422,7 +422,7 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
     const save = active.breakStartedAt ? this.offlineCapture?.preparePausedStop?.(target) : undefined;
     return this.guardCapture(async () => {
       const latest = this.state.status === 'ready' && this.state.ownTime.activeRecord;
-      if (!this.session.isCurrent(snapshot) || !latest || !sameOwnTimeRecord(active, latest)) return;
+      if (!this.session.isCurrent(snapshot) || !latest || !sameStopRecord(active, latest)) return;
       await this.capture(active.breakStartedAt ? 'break' : target, active.breakStartedAt ? target : undefined, undefined, save);
     });
   }
@@ -643,11 +643,12 @@ function sameOwnTimeFrame(
       current.activeRecord === null
         ? next.activeRecord === null
         : next.activeRecord !== null
-          && sameOwnTimeRecord(current.activeRecord, next.activeRecord)
+          && current.activeRecord.targetDisplayName === next.activeRecord.targetDisplayName
+          && sameStopRecord(current.activeRecord, next.activeRecord)
     );
 }
 
-function sameOwnTimeRecord(
+function sameStopRecord(
   left: NonNullable<Extract<MobileWorkState, { status: 'ready' }>['ownTime']['activeRecord']>,
   right: NonNullable<Extract<MobileWorkState, { status: 'ready' }>['ownTime']['activeRecord']>,
 ): boolean {
@@ -655,7 +656,6 @@ function sameOwnTimeRecord(
     && left.timeRecordId === right.timeRecordId
     && left.source === right.source
     && left.targetType === right.targetType
-    && left.targetDisplayName === right.targetDisplayName
     && left.status === right.status
     && left.startedAt === right.startedAt
     && left.stoppedAt === right.stoppedAt

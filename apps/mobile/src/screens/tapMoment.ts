@@ -137,10 +137,10 @@ export class TapMomentPresenter {
     this.publish({recognized:true,moment:null});
   }
 
-  projected(id: string, display: OwnTimeDisplay, offline: boolean) {
+  projected(id: string, display: OwnTimeDisplay, offline: boolean, prediction = display.decisions.get(id)) {
     const current = this.pending;
     if (current?.id !== id) return;
-    current.prediction = display.decisions.get(id) ?? null;
+    current.prediction = prediction ?? null;
     current.target ||= display.activeRecord?.targetDisplayName ?? '';
     if (current.prediction === 'time_entry_stopped') {
       const stopped = display.records.at(-1);

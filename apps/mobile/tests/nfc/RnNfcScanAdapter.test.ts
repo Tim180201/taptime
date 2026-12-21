@@ -74,6 +74,47 @@ describe('RnNfcScanAdapter (Block D)', () => {
     vi.useRealTimers();
   });
 
+  // VORPRUEFUNG T-179 F2
+  it('F2 reports an already read second card lost on closing the reader', async () => {
+    const adapter = createAdapter();
+    const first = deferred<void>();
+    const deliver = vi.fn(async () => first.promise);
+    const listening = adapter.listen(deliver);
+    await vi.waitFor(() => expect(nfcManagerMock.registerTagEvent).toHaveBeenCalledOnce());
+    discoverListener()({id:'04AAAAAA'});
+    discoverListener()({id:'04BBBBBB'});
+    await new Promise(resolve => setImmediate(resolve));
+    expect(deliver).toHaveBeenCalledOnce();
+    const cancelled = adapter.cancelCapture();
+    first.resolve();
+    await Promise.all([cancelled,listening]);
+    await new Promise(resolve => setImmediate(resolve));
+    if (deliver.mock.calls.length < 2) {
+      expect(alert).toHaveBeenCalledWith('Karte nicht erfasst',expect.stringContaining('noch einmal'));
+    }
+  });
+
+  it.each([
+    ['2026-03-29T00:59:59.999Z','2026-03-29T01:00:00.001Z'],
+    ['2026-10-25T00:59:59.999Z','2026-10-25T01:00:00.001Z'],
+    ['2026-07-31T21:59:59.999Z','2026-07-31T22:00:00.001Z'],
+    ['2026-12-31T22:59:59.999Z','2026-12-31T23:00:00.001Z'],
+    ['2026-07-18T10:04:00.000Z','2026-07-18T10:00:00.000Z'],
+    ['2026-07-18T09:56:00.000Z','2026-07-18T10:00:00.000Z'],
+  ])('RV179 Android orders two cards across %s', async (a,b) => {
+    let now = createTimestamp(a);
+    const adapter = createAdapter({captureTimestamp:()=>now});
+    const deliver = vi.fn(async () => {});
+    const listening = adapter.listen(deliver);
+    await vi.waitFor(() => expect(nfcManagerMock.registerTagEvent).toHaveBeenCalledOnce());
+    discoverListener()({id:'04AAAAAA'});
+    now = createTimestamp(b);
+    discoverListener()({id:'04BBBBBB'});
+    await new Promise(resolve => setImmediate(resolve));
+    await adapter.stop();
+    await listening;
+    expect(deliver.mock.calls).toMatchObject([[{capturedAt:a}],[{capturedAt:b}]]);
+  });
   it('T179 delivers simultaneous discoveries in order with their own time, proof and debounce', async () => {
     let now = capturedAt;
     const adapter = createAdapter({captureTimestamp: () => now});
@@ -140,6 +181,28 @@ describe('RnNfcScanAdapter (Block D)', () => {
     await Promise.all([stopping,listening]);
     expect(nfcManagerMock.connect).toHaveBeenCalledOnce();
   });
+
+  it.each([[], ['04BBBBBB'], ['04BBBBBB','04CCCCCC']].map(ids=>({ids})))(
+    'T179 warns once only for cards still waiting at close ($ids)', async ({ids}) => {
+      const adapter = createAdapter();
+      const first = deferred<void>();
+      const deliver = vi.fn(async () => first.promise);
+      const listening = adapter.listen(deliver);
+      try {
+        await vi.waitFor(() => expect(nfcManagerMock.registerTagEvent).toHaveBeenCalledOnce());
+        const discover = discoverListener();
+        for (const id of ['04AAAAAA','04AAAAAA',...ids]) discover({id});
+        await new Promise(resolve => setImmediate(resolve));
+        expect(deliver).toHaveBeenCalledOnce();
+        await adapter.cancelCapture();
+        await adapter.stop();
+        if (!ids.length) expect(alert).not.toHaveBeenCalled();
+        else expect(alert).toHaveBeenCalledExactlyOnceWith('Karte nicht erfasst',
+          expect.stringContaining(ids.length === 1 ? 'die letzte Karte' : 'die letzten 2 Karten'));
+      } finally {first.resolve(); await adapter.stop(); await listening;}
+      expect(deliver).toHaveBeenCalledOnce();
+    },
+  );
 
   it('T179 does not deliver queued cards to a later listener after cancellation', async () => {
     const adapter = createAdapter();

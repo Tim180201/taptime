@@ -406,3 +406,18 @@ it('closes the native sheet successfully for an already configured card', async 
   expect(manager.setAlertMessageIOS).toHaveBeenLastCalledWith('Karte ist bereits eingerichtet.');
   expect(manager.invalidateSessionWithErrorIOS).not.toHaveBeenCalled();
 });
+
+it.each([
+  ['2026-03-29T00:59:59.999Z','2026-03-29T01:00:00.001Z'],
+  ['2026-10-25T00:59:59.999Z','2026-10-25T01:00:00.001Z'],
+  ['2026-07-31T21:59:59.999Z','2026-07-31T22:00:00.001Z'],
+  ['2026-12-31T22:59:59.999Z','2026-12-31T23:00:00.001Z'],
+  ['2026-07-18T10:04:00.000Z','2026-07-18T10:00:00.000Z'],
+  ['2026-07-18T09:56:00.000Z','2026-07-18T10:00:00.000Z'],
+])('RV179 iOS retains connection time across %s',async (a,b) => {
+  let now = capturedAt;
+  const reader = new RnNfcScanAdapter({platform:'ios',captureTimestamp:()=>now});
+  manager.requestTechnology.mockImplementationOnce(async () => { now = createTimestamp(a); return 'mifare'; });
+  manager.getTag.mockImplementationOnce(async () => { now = createTimestamp(b); return tag; });
+  expect(await reader.scan()).toMatchObject({status:'captured',capturedAt:a});
+});

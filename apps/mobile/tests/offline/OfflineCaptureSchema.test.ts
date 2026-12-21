@@ -54,3 +54,18 @@ it('T140 migrates an existing V7 owner and stores exactly one owner-bound confir
     expect(await connection.getFirstAsync('SELECT confirmed_own_time_json FROM offline_owner')).toEqual({confirmed_own_time_json:null});
   }finally{await db.close();}
 });
+
+it('RV179 enforces required draft fields, integer byte counts and unique positions', () => {
+  const sql = new DatabaseSync(':memory:');
+  try {
+    sql.exec(OFFLINE_SCHEMA_V12);
+    const insert = sql.prepare('INSERT INTO offline_deferred_capture VALUES (?,?,?,?,?)');
+    const row = [1,'break',1,'{}',2] as const;
+    for (const index of [1,2,3,4]) {
+      expect(() => insert.run(...row.map((v,i)=>i===index?null:v))).toThrow(/NOT NULL/);
+    }
+    expect(() => insert.run(1,'break',1,'{}',1.5)).toThrow(/INTEGER/);
+    insert.run(...row);
+    expect(() => insert.run(...row)).toThrow(/UNIQUE/);
+  } finally {sql.close();}
+});

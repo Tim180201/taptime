@@ -207,3 +207,34 @@ it('starts a new read when an old representation is still in flight', async () =
     expect(api.read).toHaveBeenLastCalledWith(snapshot.session.membershipId,null,true);
   } finally {work.stop();}
 });
+
+// VORPRUEFUNG T-179 F3
+it('F3 still stops the same paused record after a display name refresh', async () => {
+  const {api} = setup(true);
+  const save = vi.fn(async () => ({status:'saved' as const,workEventId:'stop'}));
+  const work = new MobileWorkCoordinator(session,api,{captureManual:vi.fn(),preparePausedStop:()=>save});
+  work.lockScreenBoundary = {beforeCapture:async () => {
+    vi.mocked(api.read).mockResolvedValueOnce({status:'ready',ownTime:{...ownTime,
+      activeRecord:{...active,breakStartedAt:'2026-10-04T08:30:00.000Z',targetDisplayName:'Projekt Neu'}},
+      targets:{targets:[],nextCursor:null}});
+    await work.refresh();
+    return true;
+  },afterCapture:async()=>{}};
+  try {
+    await work.refresh();
+    await work.stopActiveTime();
+    expect(work.getState()).toMatchObject({status:'ready',ownTime:{activeRecord:{targetDisplayName:'Projekt Neu'}}});
+    expect(save).toHaveBeenCalledOnce();
+  } finally { work.stop(); }
+});
+
+it('T179 still rejects pages from different display name snapshots',async()=>{
+  const {api,work}=setup(false);
+  vi.mocked(api.read).mockResolvedValueOnce({status:'ready',ownTime:{...ownTime,nextCursor:'next'},
+    targets:{targets:[],nextCursor:null}});
+  api.readOwnTimePage=async()=>({status:'ready',ownTime:{...ownTime,activeRecord:{...active,targetDisplayName:'Anderes Label'}}});
+  try {
+    await work.refresh();
+    expect(work.getState().status).toBe('unavailable');
+  } finally {work.stop();}
+});

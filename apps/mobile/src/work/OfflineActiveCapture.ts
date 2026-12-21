@@ -62,9 +62,10 @@ export class OfflineActiveCapture {
       this.publish({busy:false,actionFailed:true,pending:false,feedback:'Die Erfassung konnte nicht gespeichert werden. Prüfe „Übertragung“.'});return;
     }
     this.pendingId=result.workEventId;
-    this.publish({busy:false,pending:true,feedback:pausedStop
-      ? 'Pausenende gespeichert. Nach seiner Bestätigung wird die Zeit beendet.'
-      : 'Deine Erfassung ist gespeichert, wird übertragen.'});
+    const feedback = result.localBreakOutcome ? manualCaptureOutcome(result.localBreakOutcome)
+      : pausedStop ? 'Pausenende gespeichert. Nach seiner Bestätigung wird die Zeit beendet.'
+      : 'Deine Erfassung ist gespeichert, wird übertragen.';
+    this.publish({busy:false,pending:true,feedback});
     this.check();
   }
   private check=()=>{

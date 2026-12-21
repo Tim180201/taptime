@@ -334,6 +334,39 @@ describe('OfflineCaptureDatabase state machine', () => {
 });
 
 describe('T179 conditional stop in SQLite', () => {
+  it('RV179 budgets the sequence digit at the deferred 9 to 10 boundary', async () => {
+    const {sql,store,draft} = await setup();
+    try {
+      await sql.execAsync('UPDATE offline_owner SET next_device_sequence=7');
+      await store.appendEvent(draft,stop);
+      const later = breakEventDraft(leasePageV3(),ids.identityBinding,ids.assignment,2_000);
+      expect(await store.appendEvent(later)).toEqual({status:'ready'});
+      const last = await sql.getFirstAsync<{serialized_bytes:number}>(
+        'SELECT serialized_bytes FROM offline_deferred_capture ORDER BY position DESC LIMIT 1');
+      expect(last?.serialized_bytes).toBe(new TextEncoder().encode(JSON.stringify({...later,deviceSequence:10})).length);
+    } finally {await store.close();}
+  });
+
+  it('RV179 groups later actions with the right pause and preserves their order after rejection', async () => {
+    const {store,draft} = await setup();
+    try {
+      const second = breakEventDraft(leasePageV3(),ids.identityBinding,ids.assignment,2_000);
+      const third = breakEventDraft(leasePageV3(),ids.user,ids.item,3_000);
+      const fourth = breakEventDraft(leasePageV3(),ids.organization,ids.tag,4_000);
+      await store.appendEvent(draft,stop);
+      await store.appendEvent(second,{...stop,id:ids.installation,receiptId:ids.customer});
+      await store.appendEvent(third);
+      await store.appendEvent(fourth);
+      const rows = await store.readOwnTimeEvidence();
+      expect(rows.map(r=>r.afterBreak)).toEqual([undefined,ids.event1,undefined,ids.identityBinding,undefined,undefined]);
+      const rejected = {status:'break_without_active_time_entry_rejected' as const};
+      await store.acknowledgeHead(identity,'synchronized',rejected);
+      expect((await store.claimHead(20_000))?.command).toEqual({...second,deviceSequence:2});
+      await store.acknowledgeHead({deviceSequence:2,workEventId:second.workEvent.id,receiptId:second.receipt.id},'synchronized',accepted);
+      expect((await store.readOwnTimeEvidence()).map(r=>[r.command.deviceSequence,r.command.workEvent.id,r.afterBreak]))
+        .toEqual([[3,ids.installation,undefined],[4,third.workEvent.id,undefined],[5,fourth.workEvent.id,undefined]]);
+    } finally {await store.close();}
+  });
   const target = {targetType:'project' as const,targetId:ids.customer};
   const stop = {target,id:ids.event2,receiptId:ids.receipt2};
   const identity = {deviceSequence:1,workEventId:ids.event1,receiptId:ids.receipt1};

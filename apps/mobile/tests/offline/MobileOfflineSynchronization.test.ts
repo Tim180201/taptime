@@ -2296,3 +2296,65 @@ describe('T-172 reconnect and server deadlines', () => {
     } finally {await h.close();}
   });
 });
+
+it.each([false,true])('RV179 sends a v11 backlog in order after v12 migration (interrupted=%s)', async interrupted => {
+  const dir = await mkdtemp(join(tmpdir(),'rv179-'));
+  const filename = join(dir,'offline.db');
+  const seed = await archiveHarness(join(dir,'owner.db'));
+  const before = [1,2,3].map(deviceSequence => {
+    const draft = eventDraft(deviceSequence);
+    const delta = deviceSequence * 15_000;
+    return {...draft,deviceSequence,clock:{...draft.clock,monotonicDeltaMilliseconds:delta},
+      workEvent:{...draft.workEvent,occurredAt:new Date(Date.parse(draft.clock.wallClockAnchor)+delta).toISOString()}};
+  });
+  try {
+    const old = new NodeSqliteOfflineConnection(filename);
+    try {
+      await old.execAsync(OFFLINE_SCHEMA_V11+'PRAGMA user_version=11;');
+      await old.runAsync('ATTACH DATABASE ? AS seed',[join(dir,'owner.db')]);
+      for (const table of ['offline_owner','offline_lease_generations','offline_lease_items']) {
+        await old.execAsync(`INSERT INTO main.${table} SELECT * FROM seed.${table}`);
+      }
+      await old.execAsync('DETACH DATABASE seed');
+      for (const c of before) {
+        const json = JSON.stringify(c);
+        await old.runAsync("INSERT INTO offline_event_queue VALUES (?,?,?,?,?,?,?,'pending',0,NULL)",
+          [c.deviceSequence,c.workEvent.id,c.receipt.id,c.leaseId,c.leaseItemId,json,new TextEncoder().encode(json).length]);
+      }
+      await old.runAsync('UPDATE offline_owner SET next_device_sequence=?',[before.length]);
+    } finally { await old.closeAsync(); }
+    const open = (sql:NodeSqliteOfflineConnection) =>
+      new OfflineCaptureDatabase(async()=>sql,new Uint8Array(32).fill(8));
+    if (interrupted) {
+      const connection = new NodeSqliteOfflineConnection(filename);
+      const exec = connection.execAsync.bind(connection);
+      let interruptedAfterDDL = false;
+      connection.execAsync = async source => {
+        await exec(source);
+        if (source.includes('CREATE TABLE offline_deferred_capture')) {
+          interruptedAfterDDL = true;
+          throw Error('simulated interruption after CREATE');
+        }
+      };
+      expect(await open(connection).initialize()).toEqual({status:'migration_failed'});
+      expect(interruptedAfterDDL).toBe(true);
+    }
+    const sql = new NodeSqliteOfflineConnection(filename);
+    const db = open(sql);
+    const scheduler = new OfflineSyncScheduler(db,{ingest:seed.ingest,reconcile:seed.reconcile,readReviewState:seed.readReviewState},
+      {async ingest(){return {status:'unavailable'};}},{async rejectOfflineCapture(){}},()=>20_000,()=>0.5,seed.timer);
+    try {
+      expect(await sql.getFirstAsync('PRAGMA user_version')).toEqual({user_version:11});
+      expect(await sql.getFirstAsync("SELECT name FROM sqlite_master WHERE name='offline_deferred_capture'")).toBeNull();
+      expect(await db.initialize()).toEqual({status:'ready'});
+      expect(await sql.getFirstAsync('PRAGMA user_version')).toEqual({user_version:OFFLINE_LOCAL_SCHEMA_VERSION_V12});
+      expect(await sql.getAllAsync('SELECT command_json FROM offline_event_queue ORDER BY device_sequence'))
+        .toEqual(before.map(c=>({command_json:JSON.stringify(c)})));
+      scheduler.start();
+      await scheduler.trigger('runtime_start');
+      expect(seed.ingest.mock.calls.map(([c])=>c)).toEqual(before);
+      expect(await db.queueCount()).toBe(0);
+      expect(await db.readAwaitingArchive(0,before.length)).toHaveLength(before.length);
+    } finally {scheduler.stop(); await db.close();}
+  } finally {await seed.close(); await rm(dir,{recursive:true,force:true});}
+});

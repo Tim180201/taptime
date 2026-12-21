@@ -3,6 +3,7 @@ import { OFFLINE_RECONCILIATION_MAXIMUM_EVENT_IDS } from '@taptime/offline-sync-
 import type { RestoreReviewsV1 } from '@taptime/offline-sync-contract';
 import type { MobileBranding } from '../branding/MobileBranding';
 import type { LinkSession, ResolvedCard } from '../nfc/SunLink';
+import type { ManualTriggerOutcome } from '../work/contracts';
 import type { SunProof, WorkMode } from '@taptime/core';
 import {manualCaptureOutcome} from '../work/manualCaptureFeedback';
 import { projectOwnTime, ownTimeOwnerKey, EMPTY_OWN_TIME_DISPLAY, type ConfirmedOwnTime, type OwnTimeDisplay, type OwnTimeEvidence, type OwnTimeOwner } from '../work/ProvisionalOwnTime';
@@ -131,7 +132,7 @@ type NativeNfcSessionBinding =
       readonly owner: Pick<OfflineDatabaseOwner, 'organizationId' | 'userId' | 'membershipId'> | null };
 
 export type ManualOfflineCaptureResult =
-  | { readonly status: 'saved'; readonly workEventId: string }
+  | { readonly status: 'saved'; readonly workEventId: string; readonly localBreakOutcome?: ManualTriggerOutcome }
   | { readonly status: 'full' | 'protected' | 'unavailable' };
 
 export type ManualOfflineAcknowledgement =
@@ -362,6 +363,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
   private protectedLegacy = false;
   private ownerSession: ProductScanSessionSnapshot | null = null;
   private readonly manualFlights = new Set<Promise<ManualOfflineCaptureResult>>();
+  private drainingPausedStopGeneration: number | null = null;
   // Only for routing live feedback. SQLite owns the continuation across restarts.
   private readonly pausedStops = new Map<string,string>();
   private readonly manualAcknowledgements = new Map<string, ManualOfflineAcknowledgement>();
@@ -514,6 +516,13 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
 
   async stop(): Promise<void> {
     if (!this.started) return;
+    // The runtime tears down the session immediately after calling stop(). Only
+    // finish a paused stop already authorized for this generation and its open DB.
+    const mode = this.captureMode;
+    if (mode && this.isCaptureCurrent(this.generation, mode, this.offlineRestorationSnapshot)
+      && (mode === 'offline' || this.canSynchronize())) {
+      this.drainingPausedStopGeneration = this.generation;
+    }
     this.started = false;
     this.bindPresentation(null);
     this.unsubscribeReviewSession?.();
@@ -550,6 +559,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     this.scheduler = null;
     await this.nfcLifecycle.stop();
     await Promise.all([transition, this.operationFlight, ...this.manualFlights, scheduler?.whenIdle?.()].map(p => p?.catch(() => undefined)));
+    this.drainingPausedStopGeneration = null;
     await this.database?.close().catch(() => undefined);
     this.database = null;
     this.setState({ status: 'inactive' });
@@ -1611,14 +1621,16 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     if (database === null || secrets === null || mode === null
       || (mode === 'offline' && (restorationSnapshot === null
         || expectedOfflineContext === null))) return { status: 'unavailable' };
+    const canAppend = () => this.isCaptureCurrent(generation, mode, restorationSnapshot)
+      || (stop !== undefined && this.drainingPausedStopGeneration === generation);
     const item = await database.lookupActiveManualBreak();
-    if (!this.isCaptureCurrent(generation, mode, restorationSnapshot)
+    if (!canAppend()
       || item?.itemType !== 'manual_break') return { status: 'unavailable' };
     const sample = await (stop?.sample ?? this.monotonicClock.sample().catch(() => null));
     if (sample?.wallClockMilliseconds === undefined
       || !Number.isSafeInteger(sample.wallClockMilliseconds)) return { status: 'unavailable' };
     const context = await database.readActiveCaptureContext();
-    if (!this.isCaptureCurrent(generation, mode, restorationSnapshot)
+    if (!canAppend()
       || context === null || context.leaseId !== item.leaseId
       || (expectedOfflineContext !== null
         && !sameActiveCaptureContext(context, expectedOfflineContext))) {
@@ -1659,12 +1671,17 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     this.presenter.appended(visibleId, '');
     const count = await database.queueCount().catch(() => null);
     await this.refreshOwnTimeDisplay();
+    let localBreakOutcome;
     if (this.isCaptureCurrent(generation, mode, restorationSnapshot)) {
       if (count !== null) this.presenter.queue(count);
-      this.presenter.projected(visibleId, this.ownTimeDisplay, mode === 'offline');
+      // A duplicate or rejected break ends the pair locally. Keep the stop
+      // ID for acknowledgements, but show the break decision in both views.
+      const decision = continuation && this.ownTimeDisplay.decisions.get(workEventId);
+      if (decision !== 'break_stopped') localBreakOutcome = decision;
+      this.presenter.projected(visibleId, this.ownTimeDisplay, mode === 'offline', localBreakOutcome);
     }
     void this.scheduler?.trigger('event_append');
-    return { status: 'saved', workEventId:visibleId };
+    return { status: 'saved', workEventId:visibleId, localBreakOutcome };
   }
 
   async readOfflineManualTargets(): Promise<
@@ -1953,6 +1970,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
   }
 
   private async invalidateCapture(removeLookupKey: boolean): Promise<void> {
+    this.drainingPausedStopGeneration = null;
     this.bindPresentation(null);
     this.clearOwnTimeMemory();
     this.clearServerReviews();
