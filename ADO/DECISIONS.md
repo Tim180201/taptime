@@ -2598,3 +2598,12 @@ genau einmal, auch wenn „Beim Öffnen direkt scannen“ aus ist. Abgemeldet ze
 in T-073c (#34); T-073d nutzt denselben Weg für den Knopf „Stempeln“.
 **Warum:** Befund des TL im Review von T-073c: Sonst entstand eine Schleife aus Mitteilung und Hinweis ohne
 Erfassung. Wer die Karte ans iPhone hält, will stempeln; deshalb gilt die Einstellung hier nicht.
+
+## D-210 · Das Team der Company AI Platform baut auf eigenen Zweigen weiter · 21.12.2026 · Tim (PO)
+Das Team der Company AI Platform setzt die offenen Aufgaben und seine Verbesserungsliste (34 Punkte, Stand `a450b2d`)
+in einer eigenen lokalen Kopie um, je Aufgabe ein Zweig `engineering/t…`, aufeinander aufbauend. Kein Push, kein Merge,
+kein Deploy und kein App-Build, bis der Technical Lead von Taptura geprüft und der PO zugestimmt hat. Dokumentiert wird
+wie bisher: Brief in TASK, Zeile in PLAN, Entscheidungen hier, Änderungen aus Nutzersicht in `CHANGELOG.md`. Aufgaben ab
+T-179 und Entscheidungen ab D-210 hat dieses Team vergeben.
+**Warum:** Der PO erwartet, dass das Produkt so schneller fertig wird. Die Verbesserungsliste soll mit abgearbeitet
+werden.
