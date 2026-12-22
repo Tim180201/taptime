@@ -8,16 +8,13 @@ import { useContext, useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { captureStatus, captureClock, type MobileOwnTimeQueryResponse, type SafeWorkTarget } from '@taptime/mobile-work-contract';
 import type {
-  OfflineManualCaptureCapability,
+  OfflineManualCaptureCapability, OfflineManualTargets,
 } from '../offline/OfflineCaptureCoordinator';
 import { ActionButton, AppText as Text, Card, Screen, TextField } from '../design/primitives';
 import { useThemedStyles } from '../design/useMobileTheme';
 import type { MobileTokens } from '../design/tokens';
 
-type ProjectionState =
-  | { readonly status: 'loading' }
-  | { readonly status: 'ready'; readonly targets: readonly SafeWorkTarget[]; readonly workModeEnabled?: boolean }
-  | { readonly status: 'unavailable' | 'protected' };
+type ProjectionState = { readonly status: 'loading' } | OfflineManualTargets;
 export function OfflineManualCaptureScreen({
   manual,
   offlineActive,
@@ -65,6 +62,19 @@ export function OfflineManualCaptureScreen({
     });
     return () => { current = false; };
   }, [manual, restorationKey]);
+  useEffect(() => {
+    if (projection.status !== 'ready' || projection.validUntil === undefined) return;
+    const timeout = setTimeout(() => {
+      if (selected?.targetType !== 'general_work') {
+        setSelected(null);
+        setWorkMode(undefined);
+      }
+      setSearch('');
+      setProjection({status:'ready',workModeEnabled:projection.workModeEnabled,
+        targets:projection.targets.filter(target => target.targetType === 'general_work')});
+    }, Math.max(0, projection.validUntil - Date.now()));
+    return () => clearTimeout(timeout);
+  }, [projection, selected?.targetType]);
   const visible = useMemo(() => projection.status === 'ready'
     ? projection.targets.filter((target) => target.displayName.toLocaleLowerCase('de-DE')
         .includes(search.trim().toLocaleLowerCase('de-DE')))

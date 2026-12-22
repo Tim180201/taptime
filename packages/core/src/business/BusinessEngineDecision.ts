@@ -20,6 +20,7 @@ export const BUSINESS_ENGINE_ESCALATION_REASONS = [
   ...CAPTURE_PROOF_REVIEW_REASONS,
   'capture_time_out_of_bounds',
   'work_location_unavailable',
+  'target_not_assigned',
   'administration_stopped',
   'active_time_entry_organization_mismatch',
   'active_time_entry_user_mismatch',

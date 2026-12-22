@@ -15,6 +15,7 @@ import {
   OFFLINE_LOCAL_SCHEMA_VERSION_V5,
   OFFLINE_LOCAL_SCHEMA_VERSION_V6,
   OFFLINE_LOCAL_SCHEMA_VERSION_V7,
+  type OfflineCanonicalDecision,
   type OfflineDurableResultIdentity,
   type OfflineReconciliationRecordV2,
   OFFLINE_QUEUE_MAXIMUM_EVENT_BYTES,
@@ -186,6 +187,8 @@ interface OwnerRow {
 }
 
 interface QueueSummaryRow {
+  readonly waiting_for: string | null;
+  readonly deferred_count: number;
   readonly event_count: number;
   readonly total_bytes: number;
 }
@@ -296,7 +299,7 @@ export interface UntransferredCapture {
   readonly reason: string;
 }
 
-export const OFFLINE_LOCAL_SCHEMA_VERSION_V11 = 11;
+export const OFFLINE_LOCAL_SCHEMA_VERSION_V12 = 12;
 
 export const OFFLINE_DATABASE_NAME = 'taptime-offline-v1.db';
 const lowercaseSha256Pattern = /^[0-9a-f]{64}$/;
@@ -341,18 +344,18 @@ export class OfflineCaptureDatabase {
           await database.closeAsync().catch(() => undefined);
           return this.protect('corrupt_row');
         }
-        if (version.user_version > OFFLINE_LOCAL_SCHEMA_VERSION_V11) {
+        if (version.user_version > OFFLINE_LOCAL_SCHEMA_VERSION_V12) {
           await database.closeAsync().catch(() => undefined);
           return this.protect('unknown_schema');
         }
-        if (version.user_version < OFFLINE_LOCAL_SCHEMA_VERSION_V11) {
+        if (version.user_version < OFFLINE_LOCAL_SCHEMA_VERSION_V12) {
           try {
             // Parent-table replacement requires FK enforcement off before BEGIN, not inside it.
             // Validate the complete graph before committing and re-enable enforcement below.
             await database.execAsync('PRAGMA foreign_keys = OFF;');
             await database.withExclusiveTransactionAsync(async (transaction) => {
               if (version.user_version === 0) {
-                await transaction.execAsync(OFFLINE_SCHEMA_V11);
+                await transaction.execAsync(OFFLINE_SCHEMA_V12);
               } else {
                 if (version.user_version === 1) await transaction.execAsync(OFFLINE_SCHEMA_V1_TO_V2);
                 if (version.user_version <= 2) await transaction.execAsync(OFFLINE_SCHEMA_V2_TO_V3);
@@ -364,11 +367,12 @@ export class OfflineCaptureDatabase {
               }
               if (version.user_version > 0 && version.user_version <= 8) await transaction.execAsync(OFFLINE_SCHEMA_V8_TO_V9);
               if (version.user_version > 0 && version.user_version < 10) await transaction.execAsync(OFFLINE_SCHEMA_V9_TO_V10);
-              if (version.user_version > 0) await transaction.execAsync(OFFLINE_SCHEMA_V10_TO_V11);
+              if (version.user_version > 0 && version.user_version < 11) await transaction.execAsync(OFFLINE_SCHEMA_V10_TO_V11);
+              if (version.user_version > 0) await transaction.execAsync(OFFLINE_SCHEMA_V11_TO_V12);
               if ((await transaction.getAllAsync('PRAGMA foreign_key_check')).length !== 0) {
                 throw new Error('Offline migration foreign key check failed');
               }
-              await transaction.execAsync(`PRAGMA user_version = ${OFFLINE_LOCAL_SCHEMA_VERSION_V11}`);
+              await transaction.execAsync(`PRAGMA user_version = ${OFFLINE_LOCAL_SCHEMA_VERSION_V12}`);
             });
           } catch (error) {
             await database.closeAsync().catch(() => undefined);
@@ -471,6 +475,7 @@ export class OfflineCaptureDatabase {
         AND review_pending_sequence IS NULL
         AND NOT EXISTS (SELECT 1 FROM offline_restore_delivery)
         AND NOT EXISTS (SELECT 1 FROM offline_event_queue WHERE queue_state <> 'confirmed_awaiting_archive')
+        AND NOT EXISTS (SELECT 1 FROM offline_deferred_capture)
         AND NOT EXISTS (SELECT 1 FROM offline_legacy_queue)`,
         [JSON.stringify(value),owner.organizationId,owner.userId,owner.membershipId]);
       return result.changes===1;
@@ -481,13 +486,23 @@ export class OfflineCaptureDatabase {
     return this.serialized(async()=>{await this.requireReady().runAsync('UPDATE offline_owner SET confirmed_own_time_json=NULL',[]);});
   }
 
-  readOwnTimeEvidence():Promise<readonly {command:OfflineQueueHead['command'];displayName:string}[]> {
+  readOwnTimeEvidence():Promise<readonly {command:OfflineQueueHead['command'];displayName:string;afterBreak?:string}[]> {
     return this.serialized(async()=>{
-      const rows=await this.requireReady().getAllAsync<{command_json:string;display_name:string|null}>(`SELECT q.command_json,i.display_name
+      // A sequence for display only. Never assign one to a stored draft before its turn.
+      const rows=await this.requireReady().getAllAsync<{command_json:string;display_name:string|null;after_break:string|null}>(`
+        SELECT q.command_json,i.display_name,NULL AS after_break,q.device_sequence AS position
         FROM offline_event_queue q LEFT JOIN offline_lease_items i ON i.lease_id=q.lease_id AND i.item_id=q.lease_item_id
-        WHERE q.queue_state IN ('pending','retry_wait','in_flight') AND q.work_event_id NOT IN (SELECT work_event_id FROM offline_restore_delivery) ORDER BY q.device_sequence`);
+        WHERE q.queue_state IN ('pending','retry_wait','in_flight') AND q.work_event_id NOT IN (SELECT work_event_id FROM offline_restore_delivery)
+        UNION ALL
+        SELECT json_set(d.draft_json,'$.deviceSequence',o.next_device_sequence + row_number() OVER (ORDER BY d.position)),
+          i.display_name,CASE WHEN d.conditional_stop THEN d.break_id END,
+          o.next_device_sequence + row_number() OVER (ORDER BY d.position)
+        FROM offline_deferred_capture d CROSS JOIN offline_owner o
+        LEFT JOIN offline_lease_items i ON i.lease_id=json_extract(d.draft_json,'$.leaseId')
+          AND i.item_id=json_extract(d.draft_json,'$.leaseItemId')
+        ORDER BY position`);
       return rows.map(row=>{const command=parseOfflineCommand(row.command_json);if(!command)throw Error('Invalid own-time evidence');
-        return {command,displayName:row.display_name??'Arbeitsziel'};});
+        return {command,displayName:row.display_name??'Arbeitsziel',afterBreak:row.after_break??undefined};});
     });
   }
 
@@ -500,6 +515,7 @@ export class OfflineCaptureDatabase {
       if (existing === null || !sameOwner(existing, owner) || existing.review_pending_sequence !== null) return false;
       const row = await db.getFirstAsync<{ empty: number }>(`SELECT (
         NOT EXISTS (SELECT 1 FROM offline_event_queue)
+        AND NOT EXISTS (SELECT 1 FROM offline_deferred_capture)
         AND NOT EXISTS (SELECT 1 FROM offline_legacy_queue)
         AND NOT EXISTS (SELECT 1 FROM offline_restore_delivery)
         AND NOT EXISTS (SELECT 1 FROM offline_protected_quarantine q WHERE NOT EXISTS (SELECT 1 FROM offline_quarantine_reports r WHERE r.work_event_id=q.quarantine_id)
@@ -522,6 +538,7 @@ export class OfflineCaptureDatabase {
           const evidence = await transaction.getFirstAsync<{ count: number }>(`SELECT (
             (SELECT count(*) FROM offline_event_queue)
             + (SELECT count(*) FROM offline_legacy_queue)
+            + (SELECT count(*) FROM offline_deferred_capture)
             + (SELECT count(*) FROM offline_protected_quarantine)
           ) AS count`);
           // A current login cannot establish the provenance of pre-existing evidence.
@@ -741,7 +758,11 @@ export class OfflineCaptureDatabase {
       const database = this.requireReady();
       if (typeof lookup === 'string' && !lowercaseSha256Pattern.test(lookup)) return null;
       const selection = typeof lookup === 'string' ? 'item.lookup_value = ?'
-        : 'item.assignment_id = ? AND item.nfc_tag_id = ? AND item.target_id IS ?';
+        // A fresh scan and an older lease can disagree about masking. Only
+        // the same work card may bridge that change. Use the lease for evidence.
+        : `item.assignment_id = ? AND item.nfc_tag_id = ?
+           AND (item.target_id IS ? OR (item.subject_type = 'work' AND ? IS NOT NULL
+             AND (item.target_id = item.assignment_id OR ? = item.assignment_id)))`;
       const row = await database.getFirstAsync<LeaseLookupRow>(
         `SELECT generation.lease_id, item.item_id, item.assignment_id, item.nfc_tag_id,
                 item.subject_type, item.target_type, item.target_id, item.display_name,
@@ -755,7 +776,7 @@ export class OfflineCaptureDatabase {
            AND owner.capture_invalidated = 0
            AND item.item_type = 'nfc_assignment'
            AND ${selection}`,
-        typeof lookup === 'string' ? [lookup] : [lookup.assignmentId, lookup.nfcTagId, lookup.customerId],
+        typeof lookup === 'string' ? [lookup] : [lookup.assignmentId, lookup.nfcTagId, lookup.customerId, lookup.customerId, lookup.customerId],
       );
       if (row === null) return null;
       const common = {
@@ -882,7 +903,11 @@ export class OfflineCaptureDatabase {
     });
   }
 
-  appendEvent(draft: OfflineLifecycleEventDraft): Promise<
+  appendEvent(draft: OfflineLifecycleEventDraft, stop?: {
+    readonly target: Pick<SafeWorkTarget, 'targetType' | 'targetId'>;
+    readonly id: string;
+    readonly receiptId: string;
+  }): Promise<
     | {
         readonly status: 'ready';
         readonly command: StoredOfflineCommand;
@@ -899,13 +924,16 @@ export class OfflineCaptureDatabase {
         | OfflineLocalStoreResult = { status: 'unavailable' };
       await database.withExclusiveTransactionAsync(async (transaction) => {
         const summary = await transaction.getFirstAsync<QueueSummaryRow>(
-          `SELECT (
+          `SELECT (SELECT break_id FROM offline_deferred_capture ORDER BY position DESC LIMIT 1) AS waiting_for,
+           (SELECT count(*) FROM offline_deferred_capture) AS deferred_count, (
              (SELECT count(*) FROM offline_event_queue)
+             + (SELECT count(*) FROM offline_deferred_capture)
              + (SELECT count(*) FROM offline_legacy_queue)
              + (SELECT count(*) FROM offline_protected_quarantine)
            ) AS event_count,
            (
-             COALESCE((SELECT sum(serialized_bytes) FROM offline_event_queue), 0)
+             COALESCE((SELECT sum(serialized_bytes) FROM offline_deferred_capture), 0)
+             + COALESCE((SELECT sum(serialized_bytes) FROM offline_event_queue), 0)
              + COALESCE((SELECT sum(serialized_bytes) FROM offline_legacy_queue), 0)
              + COALESCE((
                SELECT sum(length(CAST(evidence_json AS BLOB)))
@@ -915,7 +943,7 @@ export class OfflineCaptureDatabase {
         );
         if (
           summary === null
-          || summary.event_count >= OFFLINE_QUEUE_MAXIMUM_EVENTS
+          || summary.event_count + (stop ? 2 : 1) > OFFLINE_QUEUE_MAXIMUM_EVENTS
         ) {
           output = { status: 'full' };
           return;
@@ -983,7 +1011,8 @@ export class OfflineCaptureDatabase {
           output = this.protect('identity_mismatch');
           return;
         }
-        const sequence = owner.next_device_sequence + 1;
+        // Use the largest possible sequence to budget the final serialized bytes.
+        const sequence = owner.next_device_sequence + summary.deferred_count + 1;
         if (!Number.isSafeInteger(sequence) || sequence < 1) {
           output = this.protect('impossible_sequence');
           return;
@@ -993,43 +1022,91 @@ export class OfflineCaptureDatabase {
           output = this.protect('corrupt_row');
           return;
         }
-        const serialized = JSON.stringify(command);
-        const serializedBytes = new TextEncoder().encode(serialized).length;
+        const serializedBytes = commandBytes(command);
+        let stopDraft: OfflineLifecycleEventDraft | undefined;
+        let stopBytes = 0;
+        if (stop) {
+          const item = await transaction.getFirstAsync<{item_id: string}>(`
+            SELECT item_id FROM offline_lease_items
+            WHERE lease_id=? AND item_type='manual_target' AND target_type=? AND target_id=?`,
+            [draft.leaseId,stop.target.targetType,stop.target.targetId]);
+          if (!breakEvent || trigger?.type !== 'manual' || !item) return;
+          stopDraft = {
+            ...draft, provenanceVersion: 3, leaseItemId: item.item_id,
+            workEvent: { id: stop.id, subject: {type:'work'}, trigger: {type:'manual'},
+              target: {targetType:stop.target.targetType,targetId:stop.target.targetId},
+              occurredAt: draft.workEvent.occurredAt },
+            receipt: {id:stop.receiptId,attemptNumber:1},
+          };
+          const candidate = {...stopDraft,deviceSequence:sequence + 1};
+          const identifiers = [draft.workEvent.id,draft.receipt.id,stop.id,stop.receiptId];
+          if (!validOfflineCommand(candidate) || new Set(identifiers).size !== identifiers.length) return;
+          stopBytes = commandBytes(candidate);
+        }
         if (
-          serializedBytes > OFFLINE_QUEUE_MAXIMUM_EVENT_BYTES
-          || summary.total_bytes + serializedBytes > OFFLINE_QUEUE_MAXIMUM_TOTAL_BYTES
+          Math.max(serializedBytes,stopBytes) > OFFLINE_QUEUE_MAXIMUM_EVENT_BYTES
+          || summary.total_bytes + serializedBytes + stopBytes > OFFLINE_QUEUE_MAXIMUM_TOTAL_BYTES
         ) {
           output = { status: 'full' };
           return;
         }
-        const inserted = await transaction.runAsync(
-          `INSERT INTO offline_event_queue (
-             device_sequence, work_event_id, receipt_id, lease_id, lease_item_id,
-             command_json, serialized_bytes, queue_state, attempt_count, next_attempt_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL)`,
-          [
-            sequence,
-            command.workEvent.id,
-            command.receipt.id,
-            command.leaseId,
-            command.leaseItemId,
-            serialized,
-            serializedBytes,
-          ],
-        );
-        const advanced = await transaction.runAsync(
-          `UPDATE offline_owner
-           SET next_device_sequence = ?
-           WHERE singleton_id = 1 AND next_device_sequence = ?`,
-          [sequence, sequence - 1],
-        );
-        if (inserted.changes !== 1 || advanced.changes !== 1) {
-          throw new Error('Offline queue sequence allocation failed');
-        }
-        output = { status: 'ready', command };
+        const defer = (id: string, conditional: boolean, value: OfflineLifecycleEventDraft, bytes: number) =>
+          transaction.runAsync(`INSERT INTO offline_deferred_capture
+            (break_id,conditional_stop,draft_json,serialized_bytes) VALUES (?,?,?,?)`,
+            [id,Number(conditional),JSON.stringify(value),bytes]);
+        if (summary.waiting_for) await defer(summary.waiting_for,false,draft,serializedBytes);
+        else await this.insertCommand(transaction,command);
+        if (stopDraft) await defer(command.workEvent.id,true,stopDraft,stopBytes);
+        // A deferred draft has no transport identity until the break is settled.
+        output = summary.waiting_for ? { status:'ready' } : { status:'ready', command };
       });
       return output;
     });
+  }
+
+  private async insertCommand(transaction: OfflineDatabaseConnection, command: StoredOfflineCommand) {
+    const sequence = command.deviceSequence;
+    const serialized = JSON.stringify(command);
+    const serializedBytes = new TextEncoder().encode(serialized).length;
+    const inserted = await transaction.runAsync(
+      `INSERT INTO offline_event_queue (
+         device_sequence, work_event_id, receipt_id, lease_id, lease_item_id,
+         command_json, serialized_bytes, queue_state, attempt_count, next_attempt_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL)`,
+      [
+        sequence,
+        command.workEvent.id,
+        command.receipt.id,
+        command.leaseId,
+        command.leaseItemId,
+        serialized,
+        serializedBytes,
+      ],
+    );
+    const advanced = await transaction.runAsync(
+      `UPDATE offline_owner
+       SET next_device_sequence = ?
+       WHERE singleton_id = 1 AND next_device_sequence = ?
+         AND organization_id = ? AND membership_id = ?`,
+      [sequence, sequence - 1, command.organizationId, command.expectedMembershipId],
+    );
+    if (inserted.changes !== 1 || advanced.changes !== 1) {
+      throw new Error('Offline queue sequence allocation failed');
+    }
+  }
+
+  private async settleBreak(tx: OfflineDatabaseConnection, identity: OfflineDurableResultIdentity, confirmed: boolean) {
+    const rows = await tx.getAllAsync<{conditional_stop:number;draft_json:string}>(`
+      SELECT conditional_stop,draft_json FROM offline_deferred_capture WHERE break_id=? ORDER BY position`,
+      [identity.workEventId]);
+    let sequence = identity.deviceSequence;
+    for (const row of rows) {
+      if (row.conditional_stop && !confirmed) continue;
+      const command = {...JSON.parse(row.draft_json),deviceSequence:++sequence};
+      if (!validOfflineCommand(command)) throw Error('Invalid deferred capture');
+      await this.insertCommand(tx,command);
+    }
+    await tx.runAsync('DELETE FROM offline_deferred_capture WHERE break_id=?',[identity.workEventId]);
   }
 
   importLegacyReplayable(
@@ -1068,10 +1145,12 @@ export class OfflineCaptureDatabase {
           `SELECT (
              (SELECT count(*) FROM offline_event_queue)
              + (SELECT count(*) FROM offline_legacy_queue)
+             + (SELECT count(*) FROM offline_deferred_capture)
            ) AS event_count,
            (
              COALESCE((SELECT sum(serialized_bytes) FROM offline_event_queue), 0)
              + COALESCE((SELECT sum(serialized_bytes) FROM offline_legacy_queue), 0)
+             + COALESCE((SELECT sum(serialized_bytes) FROM offline_deferred_capture), 0)
            ) AS total_bytes`,
         );
         if (
@@ -1200,6 +1279,7 @@ export class OfflineCaptureDatabase {
         const deleted = await tx.runAsync('DELETE FROM offline_event_queue WHERE device_sequence = ? AND work_event_id = ? AND receipt_id = ?',
           [identity.deviceSequence,identity.workEventId,identity.receiptId]);
         if (deleted.changes !== 1) throw new Error('Quarantine transfer failed');
+        await this.settleBreak(tx,identity,false);
         quarantined = true;
       });
       return quarantined;
@@ -1259,6 +1339,7 @@ export class OfflineCaptureDatabase {
         (SELECT count(*) FROM offline_protected_quarantine q WHERE NOT EXISTS (SELECT 1 FROM offline_quarantine_reports r WHERE r.work_event_id=q.quarantine_id)
           AND q.quarantine_id NOT IN (SELECT work_event_id FROM offline_transferred_quarantine)) AS quarantined,
         ((SELECT count(*) FROM offline_event_queue WHERE queue_state <> 'confirmed_awaiting_archive') +
+         (SELECT count(*) FROM offline_deferred_capture) +
          (SELECT count(*) FROM offline_legacy_queue) + (SELECT count(*) FROM offline_owner WHERE review_pending_sequence IS NOT NULL) + (SELECT count(*) FROM offline_restore_delivery WHERE answered=0)) AS open,
         (SELECT count(*) FROM offline_event_queue WHERE queue_state = 'confirmed_awaiting_archive') + (SELECT count(*) FROM offline_restore_delivery WHERE answered=1) AS archived`);
       if (!row) throw new Error('Owner release state unavailable');
@@ -1554,21 +1635,24 @@ export class OfflineCaptureDatabase {
   confirmHead(
     identity: OfflineDurableResultIdentity,
     durableStatus: 'synchronized' | 'review_pending',
+    decision?: OfflineCanonicalDecision,
   ): Promise<void> {
-    return this.finishHead(identity, durableStatus, false);
+    return this.finishHead(identity, durableStatus, false, decision);
   }
 
   acknowledgeHead(
     identity: OfflineDurableResultIdentity,
     durableStatus: 'synchronized' | 'review_pending' = 'synchronized',
+    decision?: OfflineCanonicalDecision,
   ): Promise<void> {
-    return this.finishHead(identity, durableStatus, true);
+    return this.finishHead(identity, durableStatus, true, decision);
   }
 
   private finishHead(
     identity: OfflineDurableResultIdentity,
     durableStatus: 'synchronized' | 'review_pending',
     archived: boolean,
+    decision?: OfflineCanonicalDecision,
   ): Promise<void> {
     return this.serialized(async () => {
       const database = this.requireReady();
@@ -1607,6 +1691,7 @@ export class OfflineCaptureDatabase {
         if (deleted.changes !== 1) {
           throw new Error('Offline durable acknowledgement identity mismatch');
         }
+        await this.settleBreak(transaction,identity,durableStatus === 'synchronized' && decision?.status === 'break_stopped');
       });
     });
   }
@@ -1624,7 +1709,10 @@ export class OfflineCaptureDatabase {
   }
 
   acceptRestore(delivery: RestoreDelivery, result: Parameters<typeof acceptRestore>[2]): Promise<void> {
-    return this.serialized(() => this.requireReady().withExclusiveTransactionAsync(tx => acceptRestore(tx, delivery, result)));
+    return this.serialized(() => this.requireReady().withExclusiveTransactionAsync(async tx => {
+      await acceptRestore(tx, delivery, result);
+      await this.settleBreak(tx,result,result.status === 'synchronized' && result.decision.status === 'break_stopped');
+    }));
   }
 
   releaseRestoreWithoutIntake(delivery: RestoreDelivery): Promise<void> {
@@ -1725,6 +1813,7 @@ export class OfflineCaptureDatabase {
            (SELECT count(*) FROM offline_event_queue
             WHERE queue_state <> 'confirmed_awaiting_archive')
            + (SELECT count(*) FROM offline_legacy_queue)
+           + (SELECT count(*) FROM offline_deferred_capture)
            + (SELECT count(*) FROM offline_protected_quarantine WHERE reason = 'legacy_membership_unknown')
          ) AS count`,
       );
@@ -2078,6 +2167,10 @@ function parseLegacySubmission(serialized: string): LifecycleEventSubmission | n
   } catch {
     return null;
   }
+}
+
+function commandBytes(command: StoredOfflineCommand) {
+  return new TextEncoder().encode(JSON.stringify(command)).length;
 }
 
 function freezeOfflineCommand(
@@ -2817,6 +2910,19 @@ CREATE TABLE offline_branding (
   dark_accent TEXT NOT NULL, dark_logo TEXT NOT NULL, etag TEXT
 ) STRICT;`;
 export const OFFLINE_SCHEMA_V11 = OFFLINE_SCHEMA_V10 + OFFLINE_SCHEMA_V10_TO_V11;
+
+// D-117/D-121: a conditional stop cannot have a device sequence yet. Later taps
+// wait behind it, in local order, until the same transaction that settles the break.
+const OFFLINE_SCHEMA_V11_TO_V12 = `
+CREATE TABLE offline_deferred_capture (
+  position INTEGER PRIMARY KEY,
+  break_id TEXT NOT NULL,
+  conditional_stop INTEGER NOT NULL CHECK(conditional_stop IN (0,1)),
+  draft_json TEXT NOT NULL,
+  serialized_bytes INTEGER NOT NULL
+) STRICT;
+`;
+export const OFFLINE_SCHEMA_V12 = OFFLINE_SCHEMA_V11 + OFFLINE_SCHEMA_V11_TO_V12;
 
 function validConfirmedOwnTime(value:unknown):value is ConfirmedOwnTime {
   if(!isRecord(value)||!['activeTimeId,breakStartedAt,confirmedAt,startedAt,target','activeTimeId,breakStartedAt,confirmedAt,startedAt,target,workMode'].includes(Object.keys(value).sort().join(','))

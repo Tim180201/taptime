@@ -20,14 +20,14 @@ function fixture(platform = 'ios', initial: string | null = null, role: ProductM
   const post = vi.fn(async () => ({status:'response',statusCode:200,contentType:'application/json',
     body:JSON.stringify({assignmentId:'11111111-2222-4333-8444-555555555555',
       nfcTagId:'11111111-2222-4333-8444-555555555556',subject:{type:'break'}})} as const));
-  const session = {organizationId:person.organizationId,offline:false,current:() => true,
-    readAgain:vi.fn(async () => {}),capture:vi.fn(async () => {})};
+  const session = {organizationId:person.organizationId,membershipId:'member',offline:false,current:() => true,
+    readAgain:vi.fn(async () => 'saved' as const),capture:vi.fn(async () => 'saved' as const)};
   let end = () => {};
   const capture = {
     cardOwner: () => owner, linkSession: () => owner && session,
     waitForCaptureGrant: async () => {}, canReadCard: () => !!owner, getState: () => ({status:'ready'}),
     subscribe(listener: () => void) { changed = listener; return () => {}; },
-    scan:vi.fn(async () => {}), listenForCards:vi.fn((_visible:() => boolean) => new Promise<void>(resolve => { end = resolve; })),
+    scan:vi.fn(async () => {}), listenForCards:vi.fn((_visible:() => boolean, _started?:()=>void) => new Promise<void>(resolve => { end = resolve; })),
     stopListening:vi.fn(async () => end()),
   };
   const setupActive = vi.fn(() => false);
@@ -582,5 +582,88 @@ it('listens on Android only in the visible capture view, stopping in setup, back
   await vi.advanceTimersByTimeAsync(1000);
   expect(h.capture.stopListening).toHaveBeenCalledTimes(3);
   expect(h.capture.listenForCards).toHaveBeenCalledTimes(3);
+  h.stop();
+});
+
+it('warns after repeated Android registration failures, backs off and clears on registration', async()=>{
+  const h=fixture('android');
+  const listen=h.capture.listenForCards;
+  listen.mockRejectedValueOnce(Error()).mockRejectedValueOnce(Error()).mockRejectedValueOnce(Error());
+  await h.start();
+  expect(h.cards.getState().readerUnavailable).toBeFalsy();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(h.cards.getState().readerUnavailable).toBe(true);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(listen).toHaveBeenCalledTimes(3);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(listen).toHaveBeenCalledTimes(4);
+  listen.mock.calls[3][1]!();
+  expect(h.cards.getState().readerUnavailable).toBeFalsy();
+  h.stop();
+});
+
+it('drops the warning and delayed retry when leaving capture',async()=>{
+  const h=fixture('android');
+  const listen=h.capture.listenForCards;
+  listen.mockRejectedValueOnce(Error()).mockRejectedValueOnce(Error()).mockRejectedValueOnce(Error());
+  await h.start();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(h.cards.getState().readerUnavailable).toBe(true);
+  h.cards.setVisible(false);
+  expect(h.cards.getState().readerUnavailable).toBeFalsy();
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(listen).toHaveBeenCalledTimes(3);
+  h.cards.setVisible(true);
+  expect(listen).toHaveBeenCalledTimes(4);
+  h.stop();
+});
+
+it.each(['account','screen'])('ignores a late registration failure after changing the Android %s',async change=>{
+  const h=fixture('android');
+  let fail!:()=>void;
+  const listen=h.capture.listenForCards;
+  listen.mockImplementationOnce(()=>new Promise<void>((_,reject)=>{fail=()=>reject(Error());}))
+    .mockRejectedValueOnce(Error()).mockRejectedValueOnce(Error());
+  await h.start();
+  if(change==='account') h.change('two'); else h.cards.setVisible(false);
+  await vi.advanceTimersByTimeAsync(0);
+  fail();
+  await vi.advanceTimersByTimeAsync(0);
+  h.cards.setVisible(true);
+  await vi.advanceTimersByTimeAsync(400);
+  expect(listen).toHaveBeenCalledTimes(3);
+  expect(h.cards.getState().readerUnavailable).toBeFalsy();
+  h.stop();
+});
+
+it('does not clear another account’s warning on a stale registration callback',async()=>{
+  const h=fixture('android');
+  await h.start();
+  const listen=h.capture.listenForCards;
+  const previous=listen.mock.calls[0][1]!;
+  listen.mockRejectedValueOnce(Error()).mockRejectedValueOnce(Error()).mockRejectedValueOnce(Error());
+  h.change('two');
+  await vi.advanceTimersByTimeAsync(800);
+  expect(h.cards.getState().readerUnavailable).toBe(true);
+  previous();
+  expect(h.cards.getState().readerUnavailable).toBe(true);
+  h.stop();
+});
+
+it('T181 pauses failed retries in the background and starts fresh on resume',async()=>{
+  const h=fixture('android');
+  const listen=h.capture.listenForCards;
+  listen.mockRejectedValue(Error('synthetic fault'));
+  await h.start();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(h.cards.getState().readerUnavailable).toBe(true);
+  h.app('background');
+  const calls=listen.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(listen).toHaveBeenCalledTimes(calls);
+  h.app('active');
+  await vi.advanceTimersByTimeAsync(10);
+  expect(listen).toHaveBeenCalledTimes(calls+1);
+  expect(h.cards.getState().readerUnavailable).toBeFalsy();
   h.stop();
 });

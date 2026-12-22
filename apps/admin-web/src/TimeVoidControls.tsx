@@ -1,3 +1,4 @@
+import {useClosedMonth} from './useClosedMonth';
 import { RequiredForm } from './RequiredForm';
 import {useContext,useEffect,useRef,useState} from 'react';
 import {businessDay,dayStart,shiftDay,formatZonedDateTime} from '@taptime/core';
@@ -9,7 +10,9 @@ import {timeEditMessages} from './timeEditing';
 export function VoidTimeForm({record,onClose,trigger}:{record:SafeOwnTimeRecord;onClose:()=>void;trigger?:HTMLElement|null}) {
   const context=useContext(TimeEditingContext)!;
   const [code,setCode]=useState<VoidReasonCode|''>(''),[text,setText]=useState(''),[error,setError]=useState(''),[saving,setSaving]=useState(false);
-  const reasonRequired=context.targetMembershipId===context.state.membershipId && businessDay(record.startedAt).slice(0,7)!==context.today.slice(0,7);
+  const period=businessDay(record.startedAt).slice(0,7);
+  const closed=useClosedMonth(context,period);
+  const reasonRequired=closed || (context.targetMembershipId===context.state.membershipId && period!==context.today.slice(0,7));
   const reasonLabel=reasonRequired?'Grund (Pflicht)':'Grund (freiwillig)';
   const mounted=useRef(true);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);

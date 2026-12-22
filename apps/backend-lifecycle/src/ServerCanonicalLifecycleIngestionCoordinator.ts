@@ -292,7 +292,7 @@ export class ServerCanonicalLifecycleIngestionCoordinator {
         }
         const persisted = await findPersistedDecision(client, workEvent);
         if (policy === 'defer_only' && persisted !== null && !(
-          persisted.status === 'escalation_required' && (persisted.reason === 'work_location_unavailable' || isCaptureProofReviewReason(persisted.reason))
+          persisted.status === 'escalation_required' && (persisted.reason === 'work_location_unavailable' || persisted.reason === 'target_not_assigned' || isCaptureProofReviewReason(persisted.reason))
         )) {
           await rollback(client);
           transactionOpen = false;
@@ -343,6 +343,19 @@ export class ServerCanonicalLifecycleIngestionCoordinator {
         );
       }
 
+      // A retry above keeps its original outcome even if membership assignments changed.
+      // Read the live assignment in a fresh snapshot after lock_lifecycle_configuration
+      // has acquired the target lock shared with change_target_assignment_v1.
+      const targetNotAssigned = configuration.assignment_type === 'work' && (await query<{missing:boolean}>(client,
+        'SELECT taptime_server.target_not_assigned_v1($1,$2,$3,false) AS missing',
+        [actor.organization_id, configuration.target_type, configuration.target_customer_id])).rows[0]!.missing;
+      if (!targetNotAssigned && !isBreakEvidence(command.workEvent)
+        && configuration.target_customer_id !== command.workEvent.target.targetId) {
+        await rollback(client);
+        transactionOpen = false;
+        return nonDurableDeferredResult();
+      }
+
       if ((await query<{ blocked: boolean }>(client, 'SELECT taptime_server.has_open_restore_recovery_v1() AS blocked')).rows[0]?.blocked === true) {
         await rollback(client);
         transactionOpen = false;
@@ -363,10 +376,18 @@ export class ServerCanonicalLifecycleIngestionCoordinator {
       await afterWrite('work_event', controls);
       const captureProofReview = await sunCaptureReview(client, workEvent, command.sunProof, false);
       const locationUnavailable = await workEventLocationUnavailable(client, workEvent.organizationId, workEvent.id);
-      if (policy === 'defer_only' || !configurationIsAutomaticallyEvaluable(configuration, command.workEvent.occurredAt)) {
-        const decision = captureProofReview || locationUnavailable ? this.businessEngine.evaluate(workEvent, {
+      // A retry already returned its original receipt above. New delayed
+      // evidence takes the durable defer path, including its offsite proof.
+      const {closed,late} = (await query<{closed:boolean;late:boolean}>(client,
+        `SELECT taptime_server.capture_month_closed_v1($1) AS closed,
+           $2::timestamptz < transaction_timestamp()-interval '5 minutes' AS late`,
+        [workEvent.id,workEvent.occurredAt])).rows[0]!;
+      const delayed = closed || (command.legacyOnlineCapture && late);
+      if (delayed || policy === 'defer_only' || !configurationIsAutomaticallyEvaluable(configuration, command.workEvent.occurredAt)) {
+        const decision = !closed && (captureProofReview || locationUnavailable || targetNotAssigned) ? this.businessEngine.evaluate(workEvent, {
           captureProofReview,
           workLocationUnavailable: locationUnavailable,
+          targetNotAssigned,
           activeTimeEntryForUser: null,
           previousAcceptedWorkEventForUserAndTarget: null,
         }) : null;
@@ -383,7 +404,8 @@ export class ServerCanonicalLifecycleIngestionCoordinator {
           return { status: 'conflict', reason: 'receipt_metadata_conflict' };
         }
         await afterWrite('sync_receipt', controls);
-        const reason = policy === 'defer_only' ? 'cached_context_requires_review'
+        const reason = closed ? 'month_closed' : delayed ? 'automatic_window_elapsed'
+          : policy === 'defer_only' ? 'cached_context_requires_review'
           : configurationIsCurrentlyActive(configuration) ? 'configuration_not_valid_at_event_time' : 'current_configuration_inactive';
         await insertAuditEvent(client, command, workEvent, {
           eventType: decision && policy === 'canonical' ? 'LifecycleEvaluated' : 'LifecycleDeferred',
@@ -404,6 +426,7 @@ export class ServerCanonicalLifecycleIngestionCoordinator {
         serverNow: createTimestamp(serverTime.rows[0]!.now.toISOString()),
         captureProofReview,
         workLocationUnavailable: locationUnavailable,
+        targetNotAssigned,
         administrationStoppedBeforeTrigger: (await client.query(
           'SELECT taptime_server.was_stopped_by_administration_v1($1::timestamptz) AS stopped',
           [workEvent.occurredAt],
@@ -574,7 +597,10 @@ function configurationMatches(
       isBreakEvidence(command.workEvent)
         ? row.target_type === null && row.target_customer_id === null
         : row.target_type === command.workEvent.target.targetType
-          && row.target_customer_id === command.workEvent.target.targetId
+          && (row.target_customer_id === command.workEvent.target.targetId
+            // A masked reference remains valid after an assignment change.
+            // The assignment and tag must still match. Only the server supplies the real target.
+            || row.assignment_id === String(command.workEvent.target.targetId))
     );
 }
 

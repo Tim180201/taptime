@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createBackendApiRuntime } from './runtime.js';
-import { createBackendApiDiagnosticLogSink } from './diagnosticLog.js';
+import { createBackendApiDiagnosticLogSink, logServerError } from './diagnosticLog.js';
 import type { BackendHttpServerOptions } from './BackendHttpServer.js';
 
 const TRUSTED_PROXY_SECRET_FILE = '/run/secrets/taptime_proxy_shared_secret';
@@ -45,6 +45,7 @@ const supabaseIssuer = requiredEnvironmentValue('SUPABASE_ISSUER');
 const clientAddressMode = readClientAddressMode(process.env.TAPTIME_CLIENT_ADDRESS_MODE);
 const port = parsePort(process.env.PORT ?? '3000');
 const runtime = createBackendApiRuntime({
+  maxConnections: Number(requiredEnvironmentValue('TAPTIME_MAX_CONNECTIONS')),
   operatorDatabaseUrl: process.env.TAPTIME_OPERATOR_DATABASE_URL,
   operatorVersion: process.env.TAPTIME_VERSION,
   sessionDatabaseUrl,
@@ -73,6 +74,7 @@ const runtime = createBackendApiRuntime({
   operatorHost: process.env.TAPTIME_OPERATOR_HOST,
   clientAddressMode,
   onDiagnostic: createBackendApiDiagnosticLogSink(),
+  onServerError: logServerError,
 });
 
 runtime.server.listen(port, '0.0.0.0');
@@ -100,6 +102,7 @@ runtime.server.once('error', () => {
 });
 
 type RequiredRuntimeEnvironmentName =
+  | 'TAPTIME_MAX_CONNECTIONS'
   | 'SUPABASE_ISSUER'
   | 'TAPTIME_ADMINISTRATION_DATABASE_URL'
   | 'TAPTIME_EMPLOYEE_ENROLLMENT_DATABASE_URL'

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { localListeners, requestSite, siteBlock } from '../../../infrastructure/caddy/tests/localCaddy.mjs';
+import { caddyImage, localListeners, requestSite, siteBlock } from '../../../infrastructure/caddy/tests/localCaddy.mjs';
 
 const container = `taptime-t094b-${randomUUID()}`;
 let directory: string | undefined;
@@ -24,7 +24,7 @@ beforeAll(async () => {
   mkdirSync(join(directory, 'admin-web', 'current'), { recursive: true });
   writeFileSync(join(directory, 'admin-web', 'current', 'index.html'), index);
   docker('create', '--name', container, '--publish', '127.0.0.1:0:8080',
-    'caddy:2.10.2-alpine', 'caddy', 'run', '--config', '/etc/caddy/Caddyfile', '--adapter', 'caddyfile');
+    caddyImage, 'caddy', 'run', '--config', '/etc/caddy/Caddyfile', '--adapter', 'caddyfile');
   docker('cp', join(directory, 'Caddyfile'), `${container}:/etc/caddy/Caddyfile`);
   docker('cp', join(directory, 'admin-web'), `${container}:/srv/admin-web`);
   docker('start', container);

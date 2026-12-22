@@ -16,6 +16,7 @@ export function reviewReasonLabel(value: string, facts: Partial<Pick<import('./c
   const captured=`${name?`${name} hat`:'Es wurde'}${when}`;
   const asCaptured=`Als ${name?`${name}${when} erfasst hat`:`${when.trim()}${when?' ':''}erfasst wurde`}`;
   const labels:Record<TimeReviewReason,string>={
+    target_not_assigned:`Das Arbeitsziel war ${name ?? 'der Person'}${when} nicht zugeordnet. Prüfen Sie, ob eine Vertretung vorlag.`,
     event_content_conflict:`${stamp?`Für ${stamp} liegen`:'Es liegen'} zwei verschiedene Angaben zur selben Erfassung${who} vor.`,
     sequence_content_conflict:`Das Handy${who} hat${stamp?` für ${stamp}`:''} dieselbe Erfassung zweimal mit unterschiedlichen Angaben geschickt.`,
     receipt_metadata_conflict:`${stamp?`Für ${stamp} liegt`:'Es liegt'} bereits ein Beleg vor, zu dem diese Erfassung${who} nicht passt.`,
@@ -26,6 +27,7 @@ export function reviewReasonLabel(value: string, facts: Partial<Pick<import('./c
     http_422:`Die Erfassung${who}${when} konnte nicht verarbeitet werden.`,
     identity_or_membership_not_current:`Als die Erfassung${who}${stamp?` (${stamp})`:''} ankam, war der Zugang der Person nicht mehr gültig.`,
     capture_time_out_of_bounds:`Der Zeitpunkt der Erfassung${who}${date?` am ${date} (${time} laut Handy)`:''} ließ sich nicht bestätigen.`,
+    month_closed:`Die Erfassung${who}${when} kam nach dem Monatsabschluss an. Ein Administrator muss sie prüfen.`,
     automatic_window_elapsed:`${captured} erfasst; das Handy hat es zu spät übertragen, um die Zeit automatisch zu bilden.`,
     customer_deleted:`${captured}${target?` für ${target}`:''} erfasst; dieser Kunde ist inzwischen gelöscht.`,
     sun_proof_missing:`Für die Erfassung${who}${when} fehlt der Kartennachweis. Prüfen Sie, ob die Person die Karte vor Ort benutzt hat.`,

@@ -1,3 +1,4 @@
+import {monthError} from './monthClose.js';
 import { isOrganizationPausedError } from '@taptime/backend-identity';
 import type { Pool } from 'pg';
 import type { AccessTokenVerifier } from '@taptime/backend-identity';
@@ -34,6 +35,8 @@ export class TimeSupplementCoordinator {
     } catch (error) {
       await client.query('ROLLBACK');
       if (isOrganizationPausedError(error)) throw error;
+      const denied=monthError(error);
+      if (denied) return denied;
       return {status:'unavailable'};
     } finally { client.release(); }
   }

@@ -1,5 +1,5 @@
 import { MANAGED_PEOPLE_ACCEPT_V5, MANAGED_PEOPLE_ACCEPT_V4, MANAGED_PEOPLE_ACCEPT_V3, MANAGED_PEOPLE_ACCEPT_V2 } from '@taptime/administration-contract/managed-people';
-import { WORK_MODE_ACCEPT, MANAGED_PEOPLE_ACCEPT_V6, TIME_CALENDAR_ACCEPT_V2, TIME_CALENDAR_ACCEPT, TIME_DETAILS_ACCEPT_V3 as TIME_DETAILS_ACCEPT } from '@taptime/mobile-work-contract';
+import { ASSIGNMENT_REVIEW_ACCEPT, WORK_MODE_ACCEPT, MANAGED_PEOPLE_ACCEPT_V6, TIME_CALENDAR_ACCEPT_V2, TIME_CALENDAR_ACCEPT, TIME_DETAILS_ACCEPT_V3 as TIME_DETAILS_ACCEPT } from '@taptime/mobile-work-contract';
 import type { AuthenticatedRequestCapability } from '../auth/contracts';
 import {
   OFFLINE_LEASE_PAGE_RESPONSE_MAXIMUM_BYTES,
@@ -103,7 +103,11 @@ export class AuthenticatedHttpRequestExecutor implements AuthenticatedJsonPostPo
           const response = await this.fetchRequest(endpoint.href, {
             method: body === undefined ? 'GET' : 'POST',
             headers: {
-              Accept: options?.includeWorkMode ? WORK_MODE_ACCEPT : options?.includePeopleSearch === true ? MANAGED_PEOPLE_ACCEPT_V6 : options?.includeSelectedMonth === true ? MANAGED_PEOPLE_ACCEPT_V5 : options?.includePackageUsage === true ? MANAGED_PEOPLE_ACCEPT_V4 : options?.includeMonthHours === true ? MANAGED_PEOPLE_ACCEPT_V3 : options?.includeDeparted === true ? MANAGED_PEOPLE_ACCEPT_V2 : options?.includeActiveCapture === true ? TIME_CALENDAR_ACCEPT_V2 : options?.includeCalendarBreaks === true ? TIME_CALENDAR_ACCEPT : options?.includeTimeDetails === true ? TIME_DETAILS_ACCEPT : 'application/json',
+              Accept: endpoint.pathname === '/v3/offline-capture-leases' || endpoint.pathname === '/v3/offline-capture-leases/page'
+                ? ASSIGNMENT_REVIEW_ACCEPT
+                : options?.includeWorkMode ? WORK_MODE_ACCEPT : options?.includePeopleSearch === true ? MANAGED_PEOPLE_ACCEPT_V6 : options?.includeSelectedMonth === true ? MANAGED_PEOPLE_ACCEPT_V5 : options?.includePackageUsage === true ? MANAGED_PEOPLE_ACCEPT_V4 : options?.includeMonthHours === true ? MANAGED_PEOPLE_ACCEPT_V3 : options?.includeDeparted === true ? MANAGED_PEOPLE_ACCEPT_V2 : options?.includeActiveCapture === true ? TIME_CALENDAR_ACCEPT_V2 : options?.includeCalendarBreaks === true ? TIME_CALENDAR_ACCEPT : options?.includeTimeDetails === true
+                ? (endpoint.pathname.includes('/lifecycle-events') || endpoint.pathname.endsWith('/restore-recovery/evidence')) ? ASSIGNMENT_REVIEW_ACCEPT : TIME_DETAILS_ACCEPT
+                : 'application/json',
               Authorization: `Bearer ${accessToken()}`,
               'Cache-Control': 'no-store',
               'Content-Type': 'application/json',

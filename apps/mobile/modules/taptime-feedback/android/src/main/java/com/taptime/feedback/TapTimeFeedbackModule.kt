@@ -126,7 +126,7 @@ class TapTimeFeedbackModule : Module() {
       AudioManager.AUDIO_SESSION_ID_GENERATE,
     )
     try {
-      if (track.state != AudioTrack.STATE_INITIALIZED) return
+      if (track.state == AudioTrack.STATE_UNINITIALIZED) return
       if (track.write(pcm, 0, pcm.size) != pcm.size) return
       track.setVolume(volume.toFloat())
       if (Thread.currentThread().isInterrupted || track.state != AudioTrack.STATE_INITIALIZED) return

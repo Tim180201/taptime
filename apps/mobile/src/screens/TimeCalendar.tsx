@@ -14,6 +14,15 @@ import type { MobileTokens } from '../design/tokens';
 import { businessDay, dayStart, formatClock, formatDuration, formatHours, intervalMilliseconds,
   monthDays, provenance, monthTimeSummary, recordDaySummary, recordDaySectionLabels, recordsForDay, shiftDay, shiftMonth, weekStart } from './ownTimeCalendar';
 
+// In Berlin the same minute occurs an hour apart when the clocks go back.
+function calendarClock(at: number): string {
+  const time = formatClock(at);
+  const hour = 60 * 60 * 1000;
+  if (formatClock(at + hour) === time) return time + ' (erste Stunde)';
+  if (formatClock(at - hour) === time) return time + ' (zweite Stunde)';
+  return time;
+}
+
 export function TimeCalendar({value: ownTime,onRefresh,onMonthChange,targetMembershipId}: {readonly targetMembershipId?: string; readonly value: MobileOwnTimeQueryResponse; readonly onRefresh: ()=>Promise<void>; readonly onMonthChange?: (month: string)=>void}) {
   const styles = useThemedStyles(createStyles);
 
@@ -70,7 +79,7 @@ export function TimeCalendar({value: ownTime,onRefresh,onMonthChange,targetMembe
     <Text style={styles.muted}>{daily.complete ? `${formatDuration(daily.milliseconds)} Arbeitszeit · ${formatDuration(daily.breakMilliseconds)} Pause` : 'Zeitraum nicht vollständig geladen'}</Text>
     <AddTimeControl currentMonth={currentMonth} day={selected} targetMembershipId={targetMembershipId} onSaved={onRefresh} />
     {records.map((record) => {
-      const sections = recordDaySectionLabels(record, selected);
+      const sections = recordDaySectionLabels(record, selected, calendarClock);
       const origin = record.details ? ({nfc:'gescannt',manual:'manuell erfasst',backfilled:'nachgetragen',recovered:'wiederhergestellt'} as const)[record.details.origin] : provenance(record);
       return <Card key={record.timeRecordId}>
       {sections.length ? <>
@@ -78,8 +87,8 @@ export function TimeCalendar({value: ownTime,onRefresh,onMonthChange,targetMembe
         <Text style={styles.muted}>{origin}</Text>
       </> : <>
       <Text style={{ fontWeight: '800' }}>{record.targetDisplayName}</Text>
-      <Text style={styles.muted}>{formatClock(Math.max(dayStart(selected), Date.parse(record.startedAt)))} – {
-        record.stoppedAt === null ? 'läuft' : formatClock(Math.min(dayStart(shiftDay(selected, 1)), Date.parse(record.stoppedAt)))} · {origin}</Text>
+      <Text style={styles.muted}>{calendarClock(Math.max(dayStart(selected), Date.parse(record.startedAt)))} – {
+        record.stoppedAt === null ? 'läuft' : calendarClock(Math.min(dayStart(shiftDay(selected, 1)), Date.parse(record.stoppedAt)))} · {origin}</Text>
       <Text style={styles.duration}>{formatDuration(recordDaySummary(record,selected).milliseconds)}</Text>
       </>}
       <WorkModeText record={record}/>

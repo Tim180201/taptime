@@ -18,6 +18,9 @@ export interface BusinessEngineEvaluationContext {
   readonly captureProofReview?: CaptureProofReviewReason | null;
   readonly serverNow?: Timestamp;
   readonly workLocationUnavailable?: boolean;
+  readonly targetNotAssigned?: boolean;
+  /** The capture was already marked for review, independent of later changes. */
+  readonly assignmentReviewRequired?: boolean;
   readonly administrationStoppedBeforeTrigger?: boolean;
   readonly activeTimeEntryForUser: StartedTimeEntry | null;
   readonly activeBreakIntervalForUser?: StartedBreakInterval | null;
@@ -52,6 +55,14 @@ export class BusinessEngine {
     }
     if (context.workLocationUnavailable) {
       return { status: 'escalation_required', reason: 'work_location_unavailable', workEvent };
+    }
+
+    // Only an ordinary tap can stop a running target after assignment removal.
+    // A receipt marked for review cannot stop a later shift on another device.
+    if (!isBreakWorkEvent(workEvent) && (context.assignmentReviewRequired
+      || (context.targetNotAssigned && (!context.activeTimeEntryForUser
+        || !targetsAreEqual(context.activeTimeEntryForUser.target, workEvent.target))))) {
+      return { status: 'escalation_required', reason: 'target_not_assigned', workEvent };
     }
 
     if (context.administrationStoppedBeforeTrigger && workEventTriggerType(workEvent) !== 'administration') {

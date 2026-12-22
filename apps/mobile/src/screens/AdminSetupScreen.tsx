@@ -1,4 +1,4 @@
-import { alreadyConfiguredMessage, holdAgain } from '../administration/SunCardSetup';
+import { alreadyConfiguredMessage, holdAgain, proofMessage } from '../administration/SunCardSetup';
 import {DestructiveDialog} from '../design/DestructiveDialog';
 import {useSearchPages} from '../search/useSearchPages';
 import {SearchField,SearchStatus} from '../search/SearchControls';
@@ -87,6 +87,21 @@ export function AdminSetupScreen({ administration, setSetupVisible }: {
   </Card></Screen>;
   if (state.status === 'not_authorized') return <Message title="Du hast keine Berechtigung zum Zuordnen von Karten." />;
   const projection = state.projection;
+  const activeCustomers = customers.state.items.filter(customer => customer.active);
+  const names = new Map<string, number>();
+  const suffixes = new Map<string, number>();
+  for (const customer of activeCustomers) {
+    const suffix = customer.id.slice(-6);
+    names.set(customer.displayName, (names.get(customer.displayName) ?? 0) + 1);
+    suffixes.set(suffix, (suffixes.get(suffix) ?? 0) + 1);
+  }
+  // The server sorts by name, so only the last loaded name can have a namesake on the next page.
+  const lastName = customers.state.nextCursor ? customers.state.items.at(-1)?.displayName : undefined;
+  function customerLabel({ id, displayName }: typeof activeCustomers[number]) {
+    if (displayName !== lastName && names.get(displayName) === 1) return displayName;
+    const suffix = id.slice(-6);
+    return displayName + ' · Kennung ' + (suffixes.get(suffix) === 1 ? suffix : id);
+  }
   const busy = removing || state.status === 'creating_customer' || state.status === 'capturing' || state.status === 'writing' || state.status === 'submitting';
   const presentation = presentAdminSetupState(state, Platform.OS);
   const capture = () => {
@@ -102,14 +117,15 @@ export function AdminSetupScreen({ administration, setSetupVisible }: {
     {assigning ? <>
       <SubviewBack label="Karten" disabled={locked} onBack={goBack}/>
       <Text accessibilityRole="header" style={styles.title}>NFC-Karte einrichten</Text>
-      <Text style={styles.muted}>Wähle ein Arbeitsziel und gib der Karte einen Namen. Tippe dann auf den Kreis und halte dein Handy an die Karte, bis sie zugeordnet ist. Beim Beschreiben wird der bisherige Inhalt ersetzt. Karten mit eingerichtetem Echtheitsnachweis behalten ihren Inhalt.</Text>
+      <Text style={styles.muted}>Wähle ein Arbeitsziel und gib der Karte einen Namen. Tippe dann auf den Kreis und halte dein Handy an die Karte, bis sie zugeordnet ist. Vor dem Ersetzen fremder Daten fragt die App nach. Karten mit eingerichtetem Echtheitsnachweis behalten ihren Inhalt.</Text>
       <RequiredField form={form} error={!pauseTag && !customerId ? "Bitte einen Kunden oder Pause wählen." : null}><Text style={styles.label}>Arbeitsziel</Text>
-      <SearchField value={customers.input} onChange={customers.setSearch} disabled={busy||pending}/><SearchStatus state={customers.state} onRetry={customers.pager.retry} onClear={()=>customers.setSearch('')}/><View accessibilityRole="list">{customers.state.items.filter((customer) => customer.active).map((customer) => <ActionButton
-        key={customer.id} title={customer.displayName} tone={!pauseTag && customerId === customer.id ? 'primary' : 'secondary'}
+      <SearchField value={customers.input} onChange={customers.setSearch} disabled={busy||pending}/><SearchStatus state={customers.state} onRetry={customers.pager.retry} onClear={()=>customers.setSearch('')}/><View accessibilityRole="list">{activeCustomers.map((customer) => <ActionButton
+        key={customer.id} title={customerLabel(customer)} tone={!pauseTag && customerId === customer.id ? 'primary' : 'secondary'}
         accessibilityState={{ selected: !pauseTag && customerId === customer.id }} disabled={busy || pending}
         onPress={() => { setCustomerId(customer.id); setPauseTag(false); if (!nameEdited) setTagName(Array.from(customer.displayName.trim()).slice(0,80).join('')); }} />)}
-      </View>{customers.state.nextCursor?<ActionButton title="Weitere laden" disabled={customers.state.busy||busy} onPress={()=>customers.pager.loadMore()}/>:null}
-      {customers.state.items.filter((customer) => customer.active).length === 0 && !customers.state.search
+      </View>{customers.state.nextCursor || names.size < activeCustomers.length ? <Text style={styles.muted}>Vergleiche die letzten Zeichen der Kennung unter „Kunden“.</Text> : null}
+      {customers.state.nextCursor?<ActionButton title="Weitere laden" disabled={customers.state.busy||busy} onPress={()=>customers.pager.loadMore()}/>:null}
+      {activeCustomers.length === 0 && !customers.state.search
         ? <Text>Lege deinen ersten Kunden im Reiter „Kunden“ an. Danach kannst du seine Karte einrichten.</Text> : null}
       <ActionButton title="Pause" tone={pauseTag ? 'primary' : 'quiet'} disabled={busy || pending}
         accessibilityState={{ selected: pauseTag }} onPress={() => {setPauseTag(true); if (!nameEdited) setTagName('Pause');}} /></RequiredField>
@@ -186,14 +202,14 @@ export function presentAdminSetupState(state: AdminSetupState, platform = 'andro
     case 'customer_request_failed': return { title: 'Noch keine Bestätigung', message: 'Prüfe deine Verbindung und versuche es mit denselben Eingaben erneut. Der Kunde wird dabei nicht doppelt angelegt.' };
     case 'tag_interrupted': return { title: 'Einrichtung fortsetzen', message: holdAgain };
     case 'tag_provisioned': return state.outcome.alreadyConfigured
-      ? { title: alreadyConfiguredMessage, message: 'Die bisherige Zuordnung bleibt erhalten.' }
-      : { title: 'Karte eingerichtet', message: 'Die Karte und ihre Zuordnung sind gespeichert.' };
+      ? { title: alreadyConfiguredMessage, message: proofMessage(state.outcome.cardKind) + ' Die bisherige Zuordnung bleibt erhalten.' }
+      : { title: 'Karte eingerichtet', message: proofMessage(state.outcome.cardKind) };
     case 'tag_already_registered': return { title: 'Karte bereits registriert', message: 'Die bisherige Zuordnung bleibt erhalten.' };
-    case 'tag_write_failed': return { title: 'Karte konnte nicht beschrieben werden, nichts wurde registriert', message: {
+    case 'tag_write_failed': return { title: 'Karte konnte nicht beschrieben werden', message: {
       ndef_not_supported: 'Die Karte wurde nicht eingerichtet. Verwende eine andere beschreibbare Karte.',
       read_only: 'Diese Karte ist schreibgeschützt. Verwende eine beschreibbare Karte.',
       capacity_exceeded: 'Diese Karte hat nicht genug Speicher. Verwende eine andere Karte.',
-      tag_changed: 'Es wurde eine andere Karte erkannt. Versuche es mit derselben Karte erneut.',
+      tag_changed: 'Die Karte oder ihr Inhalt hat sich geändert. Prüfe die Karte und versuche es erneut.',
       write_failed: 'Halte dein Handy an der Karte und versuche es erneut.',
       cancelled: 'Das Beschreiben wurde abgebrochen. Du kannst es erneut versuchen.',
     }[state.outcome.reason] };
@@ -201,7 +217,7 @@ export function presentAdminSetupState(state: AdminSetupState, platform = 'andro
     case 'invalid_input': return { title: 'Eingabe ungültig', message: 'Prüfe Kunde und Kartenbezeichnung.' };
     case 'unreadable': return { title: 'Karte nicht lesbar', message: 'Bitte versuche die Erfassung erneut.' };
     case 'timed_out': return { title: 'Erfassung abgelaufen', message: 'Es wurde keine Karte erkannt und nichts gesendet. Versuche den Scan erneut.' };
-    case 'cancelled': return { title: 'Erfassung abgebrochen', message: 'Es wurden keine Kartendaten gesendet.' };
+    case 'cancelled': return { title: 'Erfassung abgebrochen', message: 'Du kannst es erneut versuchen.' };
     case 'nfc_unavailable': return { title: 'NFC nicht verfügbar', message: 'Die Karte wurde nicht eingerichtet. Prüfe, ob NFC am Handy eingeschaltet ist.' };
     case 'session_rejected': return { title: 'Sitzung nicht mehr gültig', message: 'Bitte melde dich erneut an.' };
     case 'request_failed': return { title: 'Einrichtung nicht abgeschlossen', message: state.pendingTag

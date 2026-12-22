@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { build } from 'vite';
 import YAML from 'yaml';
-import { localListeners, requestSite } from './localCaddy.mts';
+import { caddyImage, localListeners, requestSite } from './localCaddy.mts';
 const id=`t031-landing-${process.pid}`;
 const root=mkdtempSync(join(process.cwd(),'.t031-local-'));
 const docker=(...args)=>execFileSync('docker',args,{encoding:'utf8',stdio:['pipe','pipe','pipe']}).trim();
@@ -34,7 +34,7 @@ const authFile=()=>docker('exec',id,'cat','/srv/landing-auth/password.hash');
 const resetTrace=()=>docker('run','--rm','--volume',`${id}-trace:/trace`,'--entrypoint','sh','taptime-t031-tools:local','-c','rm -f /trace/*');
 before(async()=>{
   const production = readFileSync(process.env.TAPTIME_TEST_CADDY_SOURCE ?? 'infrastructure/caddy/Caddyfile', 'utf8');
-  writeFileSync(join(root, 'Caddyfile'), '{\n auto_https off\n}\n' + localListeners(production));
+  writeFileSync(join(root, 'Caddyfile'), localListeners(production).replace(/^\{/, '{\n auto_https off'));
   mkdirSync(join(root,'landing-web/releases/abcdef0/assets'),{recursive:true});
   mkdirSync(join(root,'landing-web/releases/abcdef0/app-assets'),{recursive:true});
   mkdirSync(join(root,'landing-web/releases/abcdef0/tag-assets/fonts'),{recursive:true});
@@ -69,11 +69,16 @@ exec /usr/bin/curl "$@"
   oldHash=execFileSync('docker',['run','--rm','-i','--entrypoint','caddy','taptime-t031-tools:local','hash-password'],{input:oldPassword+'\n',encoding:'utf8'}).trim();
   execFileSync('docker',['run','--rm','-i','--volume',`${id}-auth:/auth`,'--entrypoint','sh','taptime-t031-tools:local','-c','chmod 700 /auth; umask 077; cat > /auth/password.hash'],{input:oldHash+'\n'});
   docker('run','-d','--name',id,'--label',`com.docker.compose.project=${id}`,'--label','com.docker.compose.service=caddy','--network',id,'--network-alias','tb-infra.de','-p','127.0.0.1:0:8080',
-    '--volume',`${root}/Caddyfile:/etc/caddy/Caddyfile:ro`,'--volume',`${root}/landing-web:/srv/landing-web`,'--volume',`${id}-auth:/srv/landing-auth:ro`,'caddy:2.10.2-alpine');
+    '--volume',`${root}/Caddyfile:/etc/caddy/Caddyfile:ro`,'--volume',`${root}/landing-web:/srv/landing-web`,'--volume',`${id}-auth:/srv/landing-auth:ro`,caddyImage);
   docker('exec',id,'ln','-s','releases/abcdef0','/srv/landing-web/current');
   port=docker('inspect','--format','{{(index (index .NetworkSettings.Ports "8080/tcp") 0).HostPort}}',id);
   for(let attempt=0;attempt<30;attempt++){try {if((await requestHost('tb-infra.de','/')).status===401)return;} catch{} await new Promise(resolve=>setTimeout(resolve,100));}
   throw new Error('Local landing Caddy did not start');
+});
+test('public landing documents negotiate compression', async () => {
+  const page = await requestSite(port, 'taptura.de', '/datenschutz', { 'Accept-Encoding': 'gzip' });
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get('content-encoding'), 'gzip');
 });
 after(()=>{try{docker('rm','-f',id);}catch{}for(const resource of ['auth','trace'])try{docker('volume','rm',`${id}-${resource}`);}catch{}try{docker('network','rm',id);}catch{}rmSync(root,{recursive:true,force:true});});
 test('T120 named brand assets are public on the landing/tag host, with identical bytes and unchanged CSP; adjacent files stay private', async () => {

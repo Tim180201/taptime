@@ -6,8 +6,8 @@ import { canonicalRoutePath, defaultRoute, type AdminRoute } from '../navigation
 import { navigateFromLink } from '../viewHelpers';
 
 type Value = { value: string | null; rowVersion: number };
-function PayrollValueSheet({ label, help, numeric, load, save, onCancel, onSaved }: {
-  label: string; help: string; numeric: boolean; load: () => Promise<PayrollReadResult<Value>>;
+function PayrollValueSheet({ label, help, numeric, departed, load, save, onCancel, onSaved }: {
+  label: string; help: string; numeric: boolean; departed?: boolean; load: () => Promise<PayrollReadResult<Value>>;
   save: (version: number, value: string | null, command: string) => Promise<RenameMembershipResult>;
   onCancel: () => void; onSaved: () => void;
 }) {
@@ -31,13 +31,20 @@ function PayrollValueSheet({ label, help, numeric, load, save, onCancel, onSaved
     <h2>{label}</h2>
     {!loaded ? <>{error ? <><p role="alert">{error}</p><button onClick={() => setRetry(n => n + 1)}>Erneut laden</button></> : <p role="status">Angabe wird geladen …</p>}
       <button className="secondary" onClick={onCancel}>Schließen</button></> :
-      <form className="form-grid" noValidate onSubmit={event => {
+      departed && loaded.value !== null ? <>
+        <p><strong>{loaded.value}</strong></p>
+        <p>Bei ehemaligen Mitarbeitern lässt sich die Personalnummer weder ändern noch entfernen.</p>
+        <button className="secondary" onClick={onCancel}>Schließen</button>
+      </> : <form className="form-grid" noValidate onSubmit={event => {
         event.preventDefault(); if (busy) return;
         if (!(numeric ? isWorkWageType(canonical) : isPersonnelNumber(canonical))) {
-          setError(numeric ? 'Bitte geben Sie 1 bis 6 Ziffern ein.' : 'Bitte verwenden Sie 1 bis 20 Zeichen: Buchstaben A–Z, Ziffern oder Bindestrich.');
+          setError(numeric ? 'Bitte geben Sie 1 bis 6 Ziffern ein.' : help);
           input.current?.focus(); return;
         }
-        if (canonical === loaded.value) { setError('Die Angabe ist unverändert. Bitte ändern Sie sie oder brechen Sie ab.'); return; }
+        if (canonical === loaded.value) {
+          setError(departed ? 'Bitte geben Sie die Personalnummer ein.' : 'Die Angabe ist unverändert. Bitte ändern Sie sie oder brechen Sie ab.');
+          return;
+        }
         if (!request.current || request.current.value !== canonical) request.current = {value:canonical,command:crypto.randomUUID()};
         setBusy(true); setError(null);
         void save(loaded.rowVersion,canonical,request.current.command).then(result => {
@@ -48,7 +55,10 @@ function PayrollValueSheet({ label, help, numeric, load, save, onCancel, onSaved
         <input id={id} ref={input} value={value} disabled={busy} inputMode={numeric ? 'numeric' : 'text'} autoComplete="off"
           spellCheck={false} aria-invalid={error ? true : undefined} aria-describedby={`${id}-help${error ? ` ${id}-error` : ''}`}
           onChange={event => {setValue(event.target.value);setError(null);}} />
-        <p id={`${id}-help`} className="supporting">{help} Leer lassen, um die Angabe zu entfernen.</p>
+        <p id={`${id}-help`} className="supporting">{help} {departed
+          ? 'Sie können die Personalnummer nur einmal nachtragen. Danach lässt sie sich weder ändern noch entfernen.'
+          : numeric ? 'Leer lassen, um die Angabe zu entfernen.'
+          : 'Nur bei aktivem Zugang können Sie die Nummer ändern oder durch Leeren des Feldes entfernen.'}</p>
         {error ? <p id={`${id}-error`} className="field-error" role="alert">{error}</p> : null}
         <button className="primary-action" disabled={busy} aria-busy={busy}>{numeric ? 'Lohnart speichern' : 'Personalnummer speichern'}</button>
         <button type="button" className="secondary" disabled={busy} onClick={onCancel}>Abbrechen</button>
@@ -56,16 +66,17 @@ function PayrollValueSheet({ label, help, numeric, load, save, onCancel, onSaved
   </MobileSheet>;
 }
 
-export function PersonnelNumberChange({ administration, membershipId, onSaved, className = 'secondary' }: {
-  administration: AdminWebCapability; membershipId: string; onSaved?: () => void; className?: string;
+export function PersonnelNumberChange({ administration, membershipId, departed, onSaved, className = 'secondary' }: {
+  administration: AdminWebCapability; membershipId: string; departed?: boolean; onSaved?: () => void; className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const load = useCallback(async (): Promise<PayrollReadResult<Value>> => {
     const result = await administration.readMembershipPayroll!(membershipId);
     return result.status === 'ready' ? {status:'ready',value:result.personnelNumber,rowVersion:result.rowVersion} : result;
   }, [administration,membershipId]);
-  return <><button type="button" className={className} onClick={() => setOpen(true)}>Personalnummer pflegen</button>
-    {open ? <PayrollValueSheet label="Personalnummer" numeric={false} help="1 bis 20 Zeichen: Buchstaben A–Z, Ziffern oder Bindestrich."
+  return <><button type="button" className={className} onClick={() => setOpen(true)}>{departed ? 'Personalnummer' : 'Personalnummer pflegen'}</button>
+    {open ? <PayrollValueSheet label="Personalnummer" numeric={false} departed={departed}
+      help="1 bis 20 Zeichen. Beginnen Sie mit einem Buchstaben (A–Z, a–z) oder einer Ziffer. Danach sind auch Bindestriche erlaubt."
       load={load} save={(version,value,command) => administration.setPersonnelNumber!(membershipId,version,value,command)}
       onCancel={() => setOpen(false)} onSaved={() => {setOpen(false);onSaved?.();}} /> : null}</>;
 }

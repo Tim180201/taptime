@@ -88,7 +88,7 @@ it.each(['loading','unavailable'] as const)('manual cannot submit before the own
 });
 it('customer rows open from their hours cell and detail uses metrics and a person table',async()=>{
  const s=state(),cap=capability(s),navigate=vi.fn();
- const customer={customerId:'one',displayName:'Werkstatt',active:true,workDurationSeconds:3600,running:false,quotaSeconds:null,quotaStage:'none',people:[{membershipId:'person',displayName:'Ada',workDurationSeconds:3600,running:false}]};
+ const customer={rowVersion:1,customerId:'one',displayName:'Werkstatt',active:true,workDurationSeconds:3600,running:false,quotaSeconds:null,quotaStage:'none',people:[{membershipId:'person',displayName:'Ada',workDurationSeconds:3600,running:false}]};
  cap.querySearch=customerSearch(async()=>({status:'ready',value:{version:'customer-hours.v2',asOf:'2026-10-15T12:00:00.000Z',scope:'people',customers:[customer]}})) as AdminWebCapability['querySearch'];
  const view=render(<CustomersView administration={cap} route={defaultRoute('kunden')} navigate={navigate}/>);
  fireEvent.click(await screen.findByText('1:00 h'));

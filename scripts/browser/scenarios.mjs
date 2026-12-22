@@ -1,6 +1,8 @@
 const click = name => async p => p.getByRole('button', { name, exact: true }).first().click();
 const tab = name => async p => p.getByRole('tab', { name, exact: true }).click();
 const accessTab = tab('Zugänge');
+const openCustomer = click('Werkstatt am Park');
+const monthClosePath = '/lohnexport?monat=2026-07';
 export const personPath = '/beschaeftigte/70000000-0000-4000-8000-000000000001?monat=2026-09';
 const scenario = (id, path, wait, steps = [], variant = id) => ({id,path,wait,steps,variant});
 export const adminScenarios = [
@@ -24,6 +26,20 @@ export const adminScenarios = [
   scenario('t110-review-context','/pruefungen','.review-case'),
   ...['warning','exceeded','manager','employee'].map(kind=>scenario(`quota-${kind}`,'/kunden','.customers-view table',[],`quota-${kind}`)),
   scenario('quota-edit','/kunden','.customers-view table',[async p=>p.getByRole('button',{name:/Werkstatt am Park/}).click(),click('Ändern')],'quota-warning'),
+  scenario('t184-quota-stale','/kunden','.customers-view table',[
+    openCustomer, click('Ändern'), async p=>p.getByLabel('Stunden pro Monat (optional)').fill('45'),
+    click('Kontingent speichern'), async p=>{
+      await p.getByRole('alert').filter({hasText:'Das Kontingent wurde inzwischen geändert'}).waitFor();
+      await p.getByRole('region',{name:'Kontingent',exact:true}).getByRole('button',{name:'Ändern'}).waitFor();
+    },
+  ]),
+  scenario('t184-customer-stale','/kunden','.customers-view table',[
+    openCustomer, click('Kunde umbenennen'), async p=>p.getByLabel('Neuer Kundenname').fill('Werkstatt am See'),
+    click('Namen speichern'), async p=>{
+      await p.getByRole('alert').filter({hasText:'Der Kunde wurde inzwischen geändert'}).waitFor();
+      await p.getByRole('button',{name:'Kunde umbenennen'}).waitFor();
+    },
+  ]),
   scenario('quota-notice-view','/uebersicht','.quota-notice',[click('Ansehen')],'quota-warning'),
   ...['admin','manager','employee'].flatMap(role=>[
     scenario(`customers-${role}`,'/kunden','.customers-view table',[],`customers-${role}`),
@@ -85,10 +101,26 @@ export const adminScenarios = [
   scenario('manager-comment','/meine-zeiten?monat=2026-09','.calendar-grid',[click('Kommentar schreiben')]),
   scenario('reviews','/pruefungen','.review-case'),
   scenario('review-location','/pruefungen','.review-case',[async p=>p.getByText(/durfte am .* am Standort von .* keine Zeit erfassen/).waitFor()]),
+  scenario('t184-review-unassigned','/pruefungen','.review-case',[
+    async p=>p.getByText(/Das Arbeitsziel war .* nicht zugeordnet\. Prüfen Sie, ob eine Vertretung vorlag/).waitFor(),
+  ]),
   ...['Ende nachtragen','Zeit ändern','So lassen'].map((name,i)=>scenario('review-form-'+i,'/pruefungen','.review-case',[click(name)])),
   scenario('review-confirm','/pruefungen','[role="alertdialog"]'),
   scenario('setup-locations','/einrichtung','.setup-tabs',[tab('Standorte')]),
   scenario('setup-targets','/einrichtung','.setup-tabs',[tab('Kunden und Projekte')]),
+  ...['off','on'].map(state=>scenario('t184-strict-'+state,'/einrichtung','.setup-tabs',[
+    tab('Kunden und Projekte'), async p=>{
+      const section=p.getByRole('region',{name:'Strenge Zuordnung'});
+      const enable=section.getByRole('button',{name:'Strenge Zuordnung einschalten'});
+      await section.getByText(/^Ausgeschaltet · [1-9]\d* Mitarbeiter haben noch keine Zuordnung/).waitFor();
+      await enable.waitFor();
+      if (state==='on') {
+        await enable.click();
+        await section.getByText(/^Eingeschaltet/).waitFor();
+        await section.getByRole('button',{name:'Strenge Zuordnung ausschalten'}).waitFor();
+      }
+    },
+  ],'t184-strict')),
   scenario('setup-targets-locations','/einrichtung','.setup-tabs',[tab('Kunden und Projekte'),click('+ Projekt'),
     async p=>p.locator('form').filter({has:p.getByRole('button',{name:'Projekt anlegen',exact:true})})
       .getByRole('combobox').selectOption('31000000-0000-4000-8000-000000000002'),
@@ -99,9 +131,55 @@ export const adminScenarios = [
   scenario('tag-confirm' ,'/einrichtung','[role="alertdialog"]'),
   scenario('payroll','/lohnexport','.table-scroll'),
   scenario('payroll-month','/lohnexport?monat=2026-09','.table-scroll'),
+  scenario('t184-month-blocked',monthClosePath,'.month-close',[async p=>{
+    const section=p.getByRole('region',{name:'Monatsabschluss'});
+    await section.getByText(/offene Fälle vor dem Abschluss/).waitFor();
+    await section.getByRole('link',{name:/Prüffall/}).waitFor();
+    await section.getByRole('link',{name:/Laufende Zeit/}).waitFor();
+    if (await section.getByRole('button',{name:'Monat abschließen'}).count()) throw new Error('Open cases must block closing');
+  }]),
+  scenario('t184-month-ready',monthClosePath,'.month-close',[async p=>{
+    await p.getByText(/Überschneidende Zeiten bei/).waitFor();
+    if (!await p.getByRole('button',{name:'Monat abschließen'}).isEnabled()) throw new Error('Overlaps must allow closing');
+  }]),
+  scenario('t184-month-closed',monthClosePath,'.month-close',[async p=>{
+    await p.getByRole('status').filter({hasText:'Abgeschlossen am'}).waitFor();
+    const list=p.getByRole('region',{name:'Korrekturliste'});
+    await list.getByRole('button',{name:'Korrekturen als CSV'}).waitFor();
+    await list.getByRole('table',{name:'Korrekturen'}).getByText(/Ende nach Rücksprache/).waitFor();
+  }]),
+  ...['empty','set'].map(state=>scenario('t184-personnel-'+state,'/archiv','.setup-tabs',[
+    async p=>p.getByRole('row').filter({hasText:'Erika Ehemalig'}).getByRole('link',{name:/Zeiten ansehen/}).click(),
+    async p=>p.getByText('Diese Zeiten können nur noch angesehen werden.',{exact:true}).waitFor(),
+    click('Personalnummer'), async p=>{
+      const dialog=p.getByRole('dialog',{name:'Personalnummer'});
+      const input=dialog.getByRole('textbox',{name:'Personalnummer'});
+      if (state==='empty') {
+        await dialog.getByText(/Personalnummer nur einmal nachtragen/).waitFor();
+        if (await input.inputValue()!=='' || !await input.isEditable()) throw new Error('Missing number must be editable');
+      } else {
+        await dialog.getByText('P-00417',{exact:true}).waitFor();
+        await dialog.getByText(/weder ändern noch entfernen/).waitFor();
+        if (await input.count()) throw new Error('Existing number must be read-only');
+      }
+    },
+  ])),
   // T-122b: corrections are exercised on the person below; payroll has no correction form.
   scenario('person',personPath,'.calendar-grid'),
   scenario('time-add',personPath,'.calendar-grid',[click('Zeit hinzufügen')]),
+  scenario('t184-repeated-hour',personPath,'.calendar-grid',[click('Zeit hinzufügen'),async p=>{
+    const form=p.getByRole('form',{name:'Zeit hinzufügen'});
+    await form.getByLabel('Datum',{exact:true}).fill('2025-10-26');
+    for (const [label,minutes] of [['Von','45'],['Bis','15']]) {
+      await form.getByLabel(label+', Stunden').fill('02');
+      await form.getByLabel(label+', Minuten').fill(minutes);
+    }
+    const start=form.getByRole('combobox',{name:'Beginn bei der Zeitumstellung'});
+    const end=form.getByRole('combobox',{name:'Ende bei der Zeitumstellung'});
+    await start.selectOption({label:'Erste Stunde (Sommerzeit)'});
+    await end.selectOption({label:'Zweite Stunde (Winterzeit)'});
+    await end.scrollIntoViewIfNeeded();
+  }]),
   scenario('time-correct',personPath,'.calendar-grid',[click('Ändern')]),
   scenario('time-stop',personPath,'.calendar-grid',[click('Beenden')]),
   ...['employee-void','manager-void','administrator-void'].flatMap(variant=>[
@@ -121,6 +199,11 @@ export const adminScenarios = [
   scenario('manual-pending','/manuell','fieldset'),
 ];
 export const operatorScenarios = [
+  scenario('t184-render-error','/','main [role="alert"]',[async p=>{
+    const alert=p.getByRole('alert');
+    await alert.getByRole('heading',{name:'Diese Seite konnte nicht angezeigt werden.'}).waitFor();
+    await alert.getByRole('button',{name:'Neu laden'}).waitFor();
+  }]),
   ...['login','checking','blocked','mfa-enroll','mfa-existing'].map(id=>scenario(id,'/','.auth')),
   ...['error','busy'].map(state=>scenario('login-'+state,'/','.auth',[
     async p=>p.getByLabel('E-Mail',{exact:true}).fill('operator@example.invalid'),

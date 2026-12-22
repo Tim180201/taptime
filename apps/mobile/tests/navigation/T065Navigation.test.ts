@@ -19,15 +19,15 @@ vi.mock('../../src/design/ScanRing', () => ({ ScanRing: () => null }));
 vi.mock('react-native', () => {
   const flatten = (value: unknown): Record<string, unknown> => Array.isArray(value)
     ? Object.assign({}, ...value.map(flatten)) : value && typeof value === 'object' ? value as Record<string, unknown> : {};
-  const element = ({ children, accessibilityRole, accessibilityLabel, style, onPress, disabled, accessibilityState, accessibilityHint, numberOfLines, adjustsFontSizeToFit, horizontal }: {
-    children?: ReactNode; accessibilityRole?: string; accessibilityLabel?: string; style?: unknown;
+  const element = ({ children, accessibilityRole, accessibilityLabel, accessibilityLiveRegion, style, onPress, disabled, accessibilityState, accessibilityHint, numberOfLines, adjustsFontSizeToFit, horizontal }: {
+    children?: ReactNode; accessibilityLiveRegion?: string; accessibilityRole?: string; accessibilityLabel?: string; style?: unknown;
     onPress?: () => void; disabled?: boolean; accessibilityState?: { selected?: boolean }; accessibilityHint?: string;
     numberOfLines?: number; adjustsFontSizeToFit?: boolean; horizontal?: boolean;
   }) => {
     const actualStyle = flatten(typeof style === 'function' ? style({ pressed: false }) : style);
     return createElement(onPress ? 'button' : 'div', { role: accessibilityRole,
       'aria-label': accessibilityLabel, 'aria-pressed': accessibilityState?.selected,
-      'aria-description': accessibilityHint, onClick: onPress, disabled,
+      'aria-live':accessibilityLiveRegion, 'aria-description': accessibilityHint, onClick: onPress, disabled,
       style: { display: actualStyle.display as string }, 'data-style': JSON.stringify(actualStyle),
       'data-lines': numberOfLines, 'data-shrink': adjustsFontSizeToFit, 'data-horizontal': horizontal,
     }, children);
@@ -135,7 +135,7 @@ describe('T-065 rendered navigation and manual lifecycle', () => {
       {getInitialURL:async () => null,addEventListener:() => ({remove(){}})}, store,
       new SunLinkReceiver(new URL('https://api.example.test'),{post:vi.fn()},store),{
         cardOwner:() => ({userId:'user',organizationId:'org',role:'administrator'}),
-        linkSession:() => ({organizationId:'org',offline:false,current:() => true,readAgain:vi.fn(),capture:vi.fn()}),
+        linkSession:() => ({organizationId:'org',membershipId:'member',offline:false,current:() => true,readAgain:vi.fn(),capture:vi.fn()}),
         canReadCard:() => true,waitForCaptureGrant:async () => {},scan,getState:h.props.scan.getState,
         subscribe:() => () => {},listenForCards:vi.fn(),stopListening:vi.fn(),
       },{matches:value => value === url,setupActive:() => false,
@@ -173,6 +173,19 @@ describe('T-065 rendered navigation and manual lifecycle', () => {
     expect(setVisible).toHaveBeenLastCalledWith(true);
     expect(container.textContent).toContain('Halte dein Handy an die Karte.');
     expect(container.querySelector('button[aria-label="Karte scannen"]')).toBeNull();
+    await act(async () => publish({readerUnavailable:true}));
+    expect(container.textContent).toContain('Kartenleser startet nicht');
+    expect(container.textContent).not.toContain('Halte dein Handy an die Karte.');
+    const ready=h.props.scan.getState();
+    let scanState:ProductScanState={status:'scanning'};
+    h.props.scan.getState=()=>scanState;
+    await act(async () => publish({readerUnavailable:true}));
+    expect(container.textContent).not.toContain('Kartenleser startet nicht');
+    scanState={status:'saved_locally',queueCount:1,transmissionPaused:true};
+    await act(async () => publish({readerUnavailable:true}));
+    expect(container.textContent).not.toContain('Kartenleser startet nicht');
+    scanState=ready;
+    await act(async () => publish({readerUnavailable:false}));
     await press('Karten');
     expect(setVisible).toHaveBeenLastCalledWith(false);
     await press('Übertragung: alles bestätigt');
@@ -187,7 +200,7 @@ describe('T-065 rendered navigation and manual lifecycle', () => {
     expect(container.textContent).toContain('Karte wird erkannt');
     expect(container.textContent).not.toContain('Tippe auf den Kreis');
     await act(async () => publish({processing:false,notice:'duplicate'}));
-    expect(container.textContent).toContain('Schon erfasst. Es hat sich nichts geändert.');
+    expect(container.textContent).toContain('Diese Erfassung wurde auf dem iPhone gespeichert.');
     expect(container.textContent).toContain('Tippe auf den Kreis und halte dein Handy an die Karte.');
     await act(async () => publish({notice:'second_tap'}));
     expect(container.textContent).toContain('Kein Netz. Halte die Karte noch einmal kurz an dein iPhone.');
@@ -377,4 +390,25 @@ describe('T-065 rendered navigation and manual lifecycle', () => {
       expect(day.querySelector('[data-lines="1"][data-shrink="true"]')).not.toBeNull();
     }
   });
+});
+
+// VORPRUEFUNG T-181 F5
+it('T181 F5 announces a delayed reader warning without moving focus',async()=>{
+  const h=harness('administrator');
+  const listeners=new Set<()=>void>();
+  let state={enabled:true,opening:0,processing:false,notice:null,readerUnavailable:false};
+  h.props.scan={...h.props.scan,cards:{
+    getState:()=>state,subscribe:fn=>{listeners.add(fn);return ()=>listeners.delete(fn);},
+    setVisible:vi.fn(),setSetupVisible:vi.fn(),setEnabled:vi.fn(),
+  }};
+  const {AccessibilityInfo}=await import('react-native');
+  const speak=vi.mocked(AccessibilityInfo.announceForAccessibility);
+  await act(async()=>root.render(createElement(AppNavigator,h.props)));
+  speak.mockClear();
+  await act(async()=>{state={...state,readerUnavailable:true};listeners.forEach(f=>f());});
+  const warning='Kartenleser startet nicht';
+  expect(container.textContent).toContain(warning);
+  const notices=[...container.querySelectorAll('[role="alert"],[aria-live="polite"],[aria-live="assertive"]')]
+    .map(node=>node.textContent);
+  expect([...notices,...speak.mock.calls.map(([text])=>text)].join(' ')).toContain(warning);
 });

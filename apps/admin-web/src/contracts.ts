@@ -226,8 +226,8 @@ export type WebArchiveRequest<K extends WebArchiveKind> = Omit<ArchiveRequests[K
 export interface AdminWebCapability extends ClientSearchCapability, QuotaAlertsCapability, AssignmentCapability {
   queryArchive?<K extends WebArchiveKind>(kind: K, request: WebArchiveRequest<K>): Promise<PageResult<ArchiveResponses[K]>>;
   removeTag?(nfcTagId:string,expectedAssignmentId:string):Promise<import('@taptime/mobile-work-contract').RemoveNfcTagResult>;
-  manageCustomer?(customerId:string,change:import('@taptime/mobile-work-contract').CustomerManagementChange):Promise<import('@taptime/mobile-work-contract').ManageCustomerResult>;
-  setCustomerQuota?(customerId:string,minutes:number|null):Promise<import('@taptime/mobile-work-contract').SetCustomerQuotaResult>;
+  manageCustomer?(customerId:string,change:import('@taptime/mobile-work-contract').CustomerManagementChange,expectedRowVersion:number):Promise<import('@taptime/mobile-work-contract').ManageCustomerResultV2>;
+  setCustomerQuota?(customerId:string,minutes:number|null,expectedMinutes:number|null):Promise<import('@taptime/mobile-work-contract').SetCustomerQuotaResultV2>;
   readCustomerHours?(month: string): Promise<import('@taptime/mobile-work-contract').CustomerHoursResult>;
   readonly loadVoidedTime?: (targetMembershipId:string,fromInclusive:string,toExclusive:string)=>Promise<import('@taptime/mobile-work-contract').VoidedTimeSelection>;
   readonly saveTimeEdit?: (input: TimeEditInput) => Promise<TimeEditResult>;
@@ -279,6 +279,8 @@ export interface AdminWebCapability extends ClientSearchCapability, QuotaAlertsC
   exportTimeRecords(version?: 3 | 4 | 5): Promise<void>;
   loadMoreTimeRecords(): Promise<void>;
   loadMoreReviewItems(): Promise<void>;
+  readonly monthClose?: (month:string, action:'query'|'close', cursor?:import('@taptime/time-review-contract').SelfTimeChangePosition|null, overlapVersion?:string) =>
+    Promise<import('@taptime/time-review-contract').MonthClosePage|null>;
   readonly loadSelfTimeChanges?: (month:string,cursor:import('@taptime/time-review-contract').SelfTimeChangePosition|null) =>
     Promise<import('@taptime/time-review-contract').SelfTimeChangesPage|null>;
   readonly loadReviewDays?: (reviewItemIds: readonly string[]) => Promise<Readonly<Record<string, ReviewDayState>>>;

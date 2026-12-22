@@ -40,6 +40,18 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('iOS explicit tag reader', () => {
+  it('T179 timestamps the connection before getTag crosses midnight in Berlin', async () => {
+    const connected = createTimestamp('2026-12-20T22:59:59.999Z');
+    let now = capturedAt;
+    const reader = new RnNfcScanAdapter({platform:'ios', captureTimestamp: () => now});
+    manager.requestTechnology.mockImplementationOnce(async () => { now = connected; return 'mifare'; });
+    manager.getTag.mockImplementationOnce(async () => {
+      now = createTimestamp('2026-12-20T23:00:00.001Z');
+      return tag;
+    });
+    expect(await reader.scan()).toMatchObject({status:'captured',capturedAt:connected});
+  });
+
   it('reads the SUN file on the same connected ISO 7816 session before closing it', async () => {
     manager.getTag.mockResolvedValue({ ...tag, tech: 'IsoDep' });
     manager.isoDepHandler.transceive.mockImplementation(async (apdu: number[]) => {
@@ -349,7 +361,7 @@ it('T112 does not signal assignment until the actual native SessionClosed, and n
  const coordinator=new AdminSetupCoordinator({capture:()=>snapshot,isCurrent:()=>true,subscribe:()=>()=>{}},new ExclusiveNfcCaptureArbiter(adapter()).scope('administration'),api,()=> 'cmd',{write:vi.fn(async()=>({status:'written' as const})),cancel:vi.fn(async()=>{})},async()=>true,feedback);
  await coordinator.start();await coordinator.provisionBreak('Pause');
  expect(feedback.perform).not.toHaveBeenCalled();expect(api.provisionBreakTag).toHaveBeenCalledOnce();
- expect(manager.setAlertMessageIOS).toHaveBeenLastCalledWith('Karte eingerichtet');
+ expect(manager.setAlertMessageIOS).toHaveBeenLastCalledWith('Karte ohne Echtheitsnachweis.');
  close();expect(feedback.perform).toHaveBeenCalledExactlyOnceWith('tag_assigned');
  await coordinator.refresh();expect(feedback.perform).toHaveBeenCalledOnce();
  await coordinator.stop();
@@ -393,4 +405,45 @@ it('closes the native sheet successfully for an already configured card', async 
   await adapter().scanWithTagAction!(async () => ({status:'succeeded',message:'Karte ist bereits eingerichtet.'}));
   expect(manager.setAlertMessageIOS).toHaveBeenLastCalledWith('Karte ist bereits eingerichtet.');
   expect(manager.invalidateSessionWithErrorIOS).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['2026-03-29T00:59:59.999Z','2026-03-29T01:00:00.001Z'],
+  ['2026-10-25T00:59:59.999Z','2026-10-25T01:00:00.001Z'],
+  ['2026-07-31T21:59:59.999Z','2026-07-31T22:00:00.001Z'],
+  ['2026-12-31T22:59:59.999Z','2026-12-31T23:00:00.001Z'],
+  ['2026-07-18T10:04:00.000Z','2026-07-18T10:00:00.000Z'],
+  ['2026-07-18T09:56:00.000Z','2026-07-18T10:00:00.000Z'],
+])('RV179 iOS retains connection time across %s',async (a,b) => {
+  let now = capturedAt;
+  const reader = new RnNfcScanAdapter({platform:'ios',captureTimestamp:()=>now});
+  manager.requestTechnology.mockImplementationOnce(async () => { now = createTimestamp(a); return 'mifare'; });
+  manager.getTag.mockImplementationOnce(async () => { now = createTimestamp(b); return tag; });
+  expect(await reader.scan()).toMatchObject({status:'captured',capturedAt:a});
+});
+
+it.each([true,false])('only asks about overwriting after the native reader closes (closed: %s)',async closed=>{
+  vi.useFakeTimers();
+  manager.invalidateSessionWithErrorIOS.mockResolvedValue(undefined);
+  const snapshot:AdminSessionSnapshot={generation:1,session:{userId:'user',membershipId:'member',organizationId:'org',role:'administrator',nfcSetupAvailable:true}};
+  const projection={status:'succeeded' as const,organization:{id:'org',name:'Betrieb'},customers:[],nfcTags:[],nextCursor:null};
+  const api={readProjection:vi.fn(async()=>projection),provisionTag:vi.fn(),provisionBreakTag:vi.fn(async()=>({status:'succeeded' as const,validationFingerprint:'ABCD'}))};
+  const writer={write:vi.fn<import('../../src/administration/NfcTagWriter').NfcTagWriter['write']>()
+    .mockResolvedValueOnce({status:'confirmation_required',fingerprint:'private'}).mockResolvedValue({status:'written'}),cancel:vi.fn()};
+  const approve=vi.fn(async()=>true);
+  const coordinator=new AdminSetupCoordinator({capture:()=>snapshot,isCurrent:()=>true,subscribe:()=>()=>{}},
+    new ExclusiveNfcCaptureArbiter(adapter()).scope('administration'),api,()=> 'cmd',writer,async()=>true,undefined,undefined,approve);
+  await coordinator.start();
+  const setup=coordinator.provisionBreak('Pause');
+  await vi.advanceTimersByTimeAsync(500);
+  expect(manager.invalidateSessionWithErrorIOS).toHaveBeenCalledOnce();
+  expect(approve).not.toHaveBeenCalled();
+  if(closed) close();
+  await vi.advanceTimersByTimeAsync(2000);
+  await setup;
+  expect(approve).toHaveBeenCalledTimes(closed?1:0);
+  expect(manager.requestTechnology).toHaveBeenCalledTimes(closed?2:1);
+  expect(api.provisionBreakTag).toHaveBeenCalledTimes(closed?1:0);
+  if(!closed) close();
+  await coordinator.stop();
 });

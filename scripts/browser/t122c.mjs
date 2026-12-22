@@ -121,7 +121,7 @@ export async function verifyT122c(browser, web, artifacts) {
         const trigger = page.getByRole('button', { name: 'Monat: September 2026', exact: true });
         await trigger.waitFor();
         await page.getByRole('cell', { name: /Arbeitszeit 2026-09$/ }).waitFor();
-        assert.match(await page.locator('.page-subtitle').innerText(), /September 2026 · abgeschlossen/);
+        assert.equal(await page.locator('.page-subtitle').innerText(), 'September 2026');
         await trigger.click();
         const dialog = page.getByRole('dialog', { name: 'Monat wählen' });
         assert.equal(await dialog.getByRole('button', { name: 'September 2026', exact: true }).evaluate(el => el === document.activeElement), true);
@@ -141,7 +141,7 @@ export async function verifyT122c(browser, web, artifacts) {
         await page.getByRole('cell', { name: /Arbeitszeit 2026-04$/ }).waitFor();
         await page.waitForFunction(() => window.t122cReads.every(read => read.finished));
         assert.equal(new URL(page.url()).searchParams.get('monat'), '2026-04');
-        assert.match(await page.locator('.page-subtitle').innerText(), /April 2026 · abgeschlossen/);
+        assert.equal(await page.locator('.page-subtitle').innerText(), 'April 2026');
         assert.equal(await page.getByRole('cell', { name: /Arbeitszeit 2026-04$/ }).count(), 1);
         const reads = await page.evaluate(() => window.t122cReads.map(read => read.month));
         for (const month of ['2026-08', '2026-07', '2026-06', '2026-05', '2026-04']) assert.ok(reads.includes(month));

@@ -4,6 +4,75 @@
 
 ### Geändert
 
+- Wenn du die App normal schließt, wartet sie, bis dein Stopp aus der Pause gespeichert ist.
+- Schließt du auf Android den Kartenleser, sagt dir die App, wie viele Karten du noch einmal ans Handy halten musst.
+- „Zeit beenden“ funktioniert auch, wenn sich währenddessen der Name deines Arbeitsziels ändert.
+- Erkennt die App ohne Netz einen Stopp direkt nach Pausenbeginn als doppelte Erfassung, zeigt sie „Schon erfasst.“ an. Die Pause läuft weiter.
+- Der Betrieb kann die geprüften Basis- und Dienstimages auch dann erneut verwenden, wenn der Anbieter dieselbe Versionsnummer neu vergibt.
+- Die wöchentliche Sicherheitsprüfung zeigt zurückgestellte Paketmeldungen mit Grund und Frist getrennt von neuen oder geänderten Meldungen an.
+- Während eines Deployments oder der Aktivierung einer wiederhergestellten Datenbank bleibt der Betreiber-Zugang unverändert. Du erhältst einen Hinweis, es später erneut zu versuchen.
+
+- Als Administrator kannst du im Portal die strenge Zuordnung einschalten und siehst vorher, wie viele Mitarbeiter noch keine Zuordnung haben.
+- Vor dem Einschalten siehst du, auf wie vielen Geräten die App noch eine alte Offline-Freigabe hat. Erst nach Ablauf dieser Freigaben kannst du die strenge Zuordnung einschalten.
+- Bei strenger Zuordnung fordert eine ältere App Mitarbeiter zum Aktualisieren auf, bevor sie eine neue Offline-Freigabe bekommen.
+- Nach dem Einschalten erinnert dich das Portal daran, die App auf allen Geräten mit Netz neu zu öffnen.
+- Bei strenger Zuordnung siehst du nur zugeordnete Kunden und Projekte. Eigene bisherige Zeiten behalten ihre Namen und laufende Zeiten kannst du beenden.
+- Wenn deine Offline-Freigabe abläuft, verschwinden Kunden und Projekte auch aus einer geöffneten Auswahl.
+- „Allgemeine Arbeit“ und deine Wahl „Online“ oder „Vor Ort“ bleiben beim Ablauf der Offline-Freigabe ausgewählt.
+- Eine Karte für einen nicht zugeordneten Kunden bleibt auch ohne Netz erfasst. App und Portal erklären, warum die Verwaltung die Erfassung prüft.
+- Zeigt dir die App „Zur Prüfung erfasst“, bleibt die Erfassung auch nach dem Ausschalten der strengen Zuordnung ein Prüffall.
+- Kann eine ältere Serverfassung den Beleg einer Vertretung nicht lesen, hält die App die Übertragung an. Du kannst denselben Beleg später erneut senden.
+
+- Als Administrator kannst du im Archiv eine fehlende Personalnummer einmal nachtragen. Danach bleibt sie unveränderlich.
+- Neue Personalnummern beginnen mit einem Buchstaben oder einer Ziffer. Vorhandene Nummern bleiben gültig.
+- Wird ein bereits bestätigter Auftrag für eine Personalnummer mit führendem Bindestrich nach dem Update erneut gesendet, erhältst du die ursprüngliche Bestätigung.
+
+- Im Betreiber-Web kannst du die Seite nach einem Anzeigefehler neu laden.
+- Das Portal behält den ersten Menüklick direkt nach dem Laden bei.
+- Hat sich ein Kunde inzwischen geändert, zeigt das Portal den aktuellen Stand und verlangt vor dem Löschen eine neue Bestätigung.
+- Beim Umbenennen im Portal kannst du eine zwischenzeitliche Namensänderung nicht mehr unbemerkt überschreiben.
+- Hat jemand das Stundenkontingent geändert, zeigt das Portal den neuen Wert, bevor du es erneut ändern oder entfernen kannst.
+- Bleibt die Bestätigung aus, kannst du nach dem Neuladen der Kundendetails dasselbe Stundenkontingent erneut speichern, auch wenn es inzwischen zurückgesetzt wurde.
+- Am Kommentarfeld im Portal steht, dass dein Büro den Text sieht und er in der Datei mit den Einzelzeiten erscheint.
+- Bei der Zeitumstellung im Herbst kannst du im Portal zwischen der ersten und der zweiten Stunde wählen.
+- Beim Bestätigen eines Prüffalls erkennst du, welche der beiden Herbststunden gemeint ist.
+- Beim Tippen eines Kommentars im Portal werden unveränderte Uhrzeiten nicht mehr bei jedem Buchstaben neu berechnet.
+
+- Nach einem Anzeigefehler kannst du die App-Ansicht neu laden. Gespeicherte Erfassungen bleiben erhalten.
+- Auch bei großer Schrift kannst du auf kleinen Bildschirmen zu „Neu laden“ scrollen.
+- Bei einem Anzeigefehler gibt die App nur eine allgemeine Fehlermeldung an das Geräteprotokoll weiter.
+- Wenn der Kartenleser auf Android mehrmals nicht startet, zeigt die App einen Hinweis und versucht es in größeren Abständen erneut.
+- Der Hinweis erscheint auch dann, wenn du NFC während des Leserstarts ausschaltest.
+- TalkBack liest dir die Warnung zum Kartenleser vor, ohne den Fokus zu verschieben.
+- Auf Android gibt die App wieder Töne für Beginn, Ende und Fehler aus, wenn der Ton eingeschaltet ist.
+- Gleichnamige Kunden erkennst du beim Einrichten einer Karte an ihrer Kennung. Du findest sie auch in den Kundendetails.
+- Nach dem Einrichten zeigt die App, ob deine Karte einen Echtheitsnachweis hat.
+- Öffnest du dieselbe Kartenmitteilung auf dem iPhone erneut, zeigt die App das bisherige Ergebnis oder weist auf eine unklare Erfassung hin.
+- Auch nach vielen weiteren Mitteilungen löst dieselbe Mitteilung innerhalb von 24 Stunden keine zweite Erfassung aus. Ist der Speicher voll, weist dich die App auf den direkten Scan hin.
+- Bevor die App fremde Kartendaten ersetzt, fragt sie dich und prüft beim erneuten Anhalten, ob es dieselbe Karte ist.
+- Am Kommentarfeld siehst du, dass dein Büro den Text lesen kann und er in der Datei mit den Einzelzeiten steht.
+- Bei der Zeitumstellung im Herbst kannst du in der App die erste oder zweite Stunde für Beginn und Ende wählen.
+- Im Kalender der App siehst du auch bei Pausen, ob eine Uhrzeit zur ersten oder zweiten Stunde gehört.
+
+- Wenn viele Beschäftigte über dasselbe WLAN stempeln, hat jedes angemeldete Konto ein eigenes Anfragelimit.
+- Portal, Betreiber-Web und Website übertragen statische Dateien komprimiert, wenn der Browser das unterstützt.
+- Die Webseiten bieten nur die erreichbaren HTTP-Versionen 1.1 und 2 an.
+- Der Betrieb erhält bei gehäuften Serverfehlern eine Meldung mit der betroffenen Route und der Fehlerzahl.
+- Bei hoher Auslastung bleiben Datenbankverbindungen für die Erreichbarkeitsprüfung, Sicherung und Wartung frei.
+
+- Im Lohnexport können Administratoren vergangene Monate für den ganzen Betrieb abschließen. Stunden je Person und Nutzungszahl bleiben zum Abschlussstand erhalten.
+- Vor dem Abschluss führt das Portal zu laufenden Zeiten, offenen Prüffällen und Wiederaufnahmen.
+- Vor Abschluss und Lohnexport zeigt das Portal, wessen Zeiten sich überschneiden.
+- Beim ersten Monatsabschluss weist das Portal auch auf Überschneidungen in früheren Monaten hin.
+- Ändert sich beim Abschließen die Liste der Personen mit überschneidenden Zeiten, bleibt der Monat offen. Sie können den neuen Hinweis prüfen und erneut abschließen.
+- Abgeschlossene Monate können nur Administratoren mit Begründung korrigieren. Die Korrekturliste zeigt jede Änderung und lässt sich als CSV herunterladen.
+- In der Korrekturliste und der CSV sehen Sie Uhrzeiten mit Sekunden und Zeitversatz. So lassen sich die beiden Stunden bei der Zeitumstellung unterscheiden.
+- Erfassungen, die erst nach dem Abschluss ankommen, bleiben zur Prüfung durch einen Administrator erhalten.
+- Bei der alten Online-Erfassung kommen Zeitangaben, die mehr als fünf Minuten zurückliegen, zur Prüfung.
+
+- Wenn du während einer Pause „Zeit beenden“ drückst, merkt sich die App den Zeitpunkt auch ohne Netz und nach einem Neustart. Sie beendet die Zeit, sobald das Pausenende bestätigt ist.
+- Auf Android erfasst die App verschiedene Karten kurz hintereinander mit ihrer jeweiligen Uhrzeit. Ist die Warteschlange voll, bittet dich die App, die Karte noch einmal dranzuhalten.
+- Auf dem iPhone zählt beim Scannen der erste Kontakt mit der Karte, auch wenn das Auslesen bis nach Mitternacht dauert.
 - Auf der neuen Startseite können Sie die Zeiterfassung mit Karte ausprobieren, den Preis für Ihr Team berechnen und den kostenlosen Start per E-Mail anfragen.
 - Der Betreiber kann die Zieladresse für Einladungen mit einem Konsolenbefehl ändern. Die neue Adresse gilt sofort.
 - Oben in der App siehst du den Namen, den dein Betrieb für dich hinterlegt hat. Ohne hinterlegten Namen oder beim Start ohne Netz bleibt es bei deiner E-Mail-Adresse.

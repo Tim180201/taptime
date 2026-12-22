@@ -9,7 +9,7 @@ import axe from 'axe-core';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { visibleAdminViews } from '../src/navigation';
-import type { ReactElement } from 'react';
+import { useLayoutEffect, type ReactElement } from 'react';
 beforeAll(async()=>{HTMLDialogElement.prototype.showModal=function(){this.open=true;};HTMLDialogElement.prototype.close=function(){this.open=false;};await Promise.all([
   import('../src/views/Overview'),import('../src/views/SetupView'),import('../src/views/EmployeesView'),
   import('../src/views/PersonView'),import('../src/views/TimeRecordsView'),import('../src/views/ReviewsView'),
@@ -63,6 +63,16 @@ const reviewItem = {
   predecessorBlocked: true,
 };
 type ReadyStateForTest = Extract<AdminWebState, { readonly status: 'ready' }>;
+
+it('follows a monthly blocker to the matching review beyond the first page',async()=>{
+  window.history.replaceState(null,'','/pruefungen?monat=2026-07&mitarbeiter='+reviewItem.employeeMembershipId+'&fall=review');
+  const unrelated={...reviewItem,reviewItemId:'other-month',occurredAt:'2026-06-08T08:00:00.000Z'};
+  const capability=new FakeCapability({...readyState,reviewItems:[unrelated],reviewItemsNextCursor:'next'});
+  await render(<App administration={capability}/>);
+  await waitFor(()=>expect(capability.loadMoreReviewItems).toHaveBeenCalledOnce());
+  act(()=>capability.emit({...readyState,reviewItems:[unrelated,reviewItem],reviewItemsNextCursor:null}));
+  expect(document.getElementById('review-'+reviewItem.reviewItemId)).toHaveFocus();
+});
 
 const earlierCaseHint = 'Erst den älteren Fall dieser Person entscheiden. Er steht weiter oben.';
 const decisionLabels = ['Ende nachtragen', 'Zeit ändern', 'So lassen'];
@@ -631,7 +641,8 @@ describe('professional Admin Web shell', () => {
     expect(screen.getByRole('button',{name:'Monat: August 2026'})).toBeVisible();
     expect(within(screen.getByRole('group',{name:'Status'})).getByRole('button',{name:'Abgeschlossen'})).toHaveAttribute('aria-pressed','true');
     expect(within(screen.getByRole('group',{name:'Erfasst mit'})).getByRole('button',{name:'Manuell erfasst'})).toHaveAttribute('aria-pressed','true');
-    expect(screen.getByText(/August 2026 · abgeschlossen/)).toBeInTheDocument();
+    expect(screen.getByText(/^August 2026/,{selector:'.page-subtitle'})).toBeInTheDocument();
+    expect(screen.queryByText(/August 2026 · abgeschlossen/)).toBeNull();
     await waitFor(() => expect(capability.setTimeWindow).toHaveBeenCalledWith(
       '2026-07-31T22:00:00.000Z',
       '2026-08-31T22:00:00.000Z',
@@ -1419,4 +1430,52 @@ it('T116 card removal confirms the named card and preserves its expected assignm
  await render(<App administration={capability}/>);await userEvent.click(screen.getByRole('tab',{name:'Karten'}));await userEvent.click(screen.getByRole('button',{name:'Karte Eingang entfernen'}));
  expect(screen.getByText('Karte „Eingang“ entfernen?')).toBeInTheDocument();expect(capability.removeTag).not.toHaveBeenCalled();await userEvent.click(screen.getByRole('button',{name:'Abbrechen'}));expect(capability.removeTag).not.toHaveBeenCalled();
  await userEvent.click(screen.getByRole('button',{name:'Karte Eingang entfernen'}));await userEvent.click(screen.getByRole('button',{name:'Entfernen bestätigen'}));expect(capability.removeTag).toHaveBeenCalledWith(tag.id,tag.activeAssignmentId);expect(await screen.findByText('Karte entfernt. Sie kann neu eingerichtet werden.')).toBeInTheDocument();
+});
+
+it('keeps the first menu click between the initial commit and route synchronization', async () => {
+  window.history.replaceState(null, '', '/uebersicht');
+  function ImmediateClick() {
+    useLayoutEffect(() => {
+      screen.getByRole('link', { name: 'Lohnexport' }).click();
+      expect(window.location.pathname).toBe('/lohnexport');
+    }, []);
+    return null;
+  }
+  await render(<><App administration={new FakeCapability(readyState)}/><ImmediateClick/></>);
+  expect(window.location.pathname).toBe('/lohnexport');
+  expect(screen.getByRole('link', { name: 'Lohnexport' })).toHaveAttribute('aria-current','page');
+});
+
+it('uses the selected repeated hour when preparing a review decision',async()=>{
+  window.history.replaceState(null,'','/pruefungen');
+  const capability=new FakeCapability(readyState);
+  capability.prepareAdjudication.mockImplementation((_id,resolution,_record,startedAt,stoppedAt,reason)=>{
+    capability.emit({...readyState,adjudicationIntent:{commandId:'decision',reviewItem,resolution,timeRecord:null,startedAt,stoppedAt,reason}});
+  });
+  await render(<App administration={capability}/>);
+  await userEvent.click(screen.getByRole('button',{name:'Ende nachtragen'}));
+  fireEvent.change(screen.getByLabelText('Datum'),{target:{value:'2025-10-26'}});
+  fillClock('Von','02:15'); fillClock('Bis','02:15');
+  fireEvent.change(screen.getByLabelText('Beginn bei der Zeitumstellung'),{target:{value:'2025-10-26T00:15:00.000Z'}});
+  fireEvent.change(screen.getByLabelText('Ende bei der Zeitumstellung'),{target:{value:'2025-10-26T01:15:00.000Z'}});
+  fireEvent.change(screen.getByLabelText('Begründung'),{target:{value:'Beleg geprüft'}});
+  await userEvent.click(screen.getByRole('button',{name:'Änderung prüfen'}));
+  expect(capability.prepareAdjudication).toHaveBeenCalledWith(reviewItem.reviewItemId,'create_recovered_time_record',
+    null,'2025-10-26T00:15:00.000Z','2025-10-26T01:15:00.000Z','Beleg geprüft');
+  const dialog=await screen.findByRole('alertdialog',{name:'Entscheidung ausdrücklich bestätigen'});
+  expect(dialog).toHaveTextContent(/02:15.*Erste Stunde.*02:15.*Zweite Stunde/);
+});
+
+it('T182: back after the first click restores the previous menu and address',async()=>{
+  window.history.replaceState(null,'','/uebersicht');
+  await render(<App administration={new FakeCapability(readyState)}/>);
+  fireEvent.click(screen.getByRole('link',{name:'Lohnexport'}));
+  expect(window.location.pathname).toBe('/lohnexport');
+  await act(async()=>{
+    const back=new Promise<void>(resolve=>window.addEventListener('popstate',()=>resolve(),{once:true}));
+    window.history.back();
+    await back;
+  });
+  expect(window.location.pathname).toBe('/uebersicht');
+  expect(screen.getByRole('link',{name:'Übersicht'})).toHaveAttribute('aria-current','page');
 });

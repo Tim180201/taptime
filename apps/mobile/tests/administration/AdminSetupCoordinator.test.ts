@@ -57,7 +57,7 @@ describe('AdminSetupCoordinator', () => {
     context.writer.write.mockImplementationOnce(() => new Promise((resolve) => { finishWrite = resolve; }));
     await context.coordinator.start();
     const pending = run(context.coordinator);
-    await vi.waitFor(() => expect(context.writer.write).toHaveBeenCalledWith('nfc:uid:v1:B55E8B6AEB30', TAG_URI));
+    await vi.waitFor(() => expect(context.writer.write).toHaveBeenCalledWith('nfc:uid:v1:B55E8B6AEB30', TAG_URI, undefined, undefined));
     expect(context.api.provisionTag).not.toHaveBeenCalled();
     expect(context.api.provisionBreakTag).not.toHaveBeenCalled();
     finishWrite({ status: 'written' });
@@ -65,8 +65,8 @@ describe('AdminSetupCoordinator', () => {
     expect(context.api[method]).toHaveBeenCalledWith(expect.objectContaining({ canonicalPayload: 'nfc:uid:v1:B55E8B6AEB30' }));
     await run(context.coordinator);
     expect(context.writer.write.mock.calls).toEqual([
-      ['nfc:uid:v1:B55E8B6AEB30', TAG_URI],
-      ['nfc:uid:v1:B55E8B6AEB30', TAG_URI],
+      ['nfc:uid:v1:B55E8B6AEB30', TAG_URI, undefined, undefined],
+      ['nfc:uid:v1:B55E8B6AEB30', TAG_URI, undefined, undefined],
     ]);
   });
 

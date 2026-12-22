@@ -15,8 +15,8 @@ function fixture() {
   const store = { read: async (key: string) => values.get(key) ?? null,
     write: async (key: string, value: string) => { values.set(key, value); } };
   const post = vi.fn(async (_url: URL, _body: string): Promise<AuthenticatedHttpResult> => resolved);
-  const session = { organizationId: uuid(4), offline: false, current: () => true,
-    readAgain: vi.fn(async () => {}), capture: vi.fn(async () => {}) };
+  const session = { organizationId: uuid(4), membershipId: uuid(5), offline: false, current: () => true,
+    readAgain: vi.fn(async () => 'saved' as const), capture: vi.fn(async () => 'saved' as const) };
   const notice = vi.fn();
   const start = () => new SunLinkReceiver(new URL('https://api.example.test'), { post }, store);
   const receiver = start();
@@ -97,21 +97,21 @@ it('purges expired fingerprints on all pages while keeping a recent duplicate on
   const open = (key: number) => h.start().open(link.replace('k=1', 'k=' + key), h.session, h.notice);
   const write = vi.spyOn(h.store, 'write');
   for (let key = 1; key <= 81; key++) await open(key);
-  expect(write).toHaveBeenCalledTimes(81);
+  expect(write).toHaveBeenCalledTimes(2 * 81);
   vi.advanceTimersByTime(23 * 60 * 60 * 1000);
   await open(82);
   vi.advanceTimersByTime(60 * 60 * 1000 + 1);
   write.mockClear();
   await open(83);
   expect([...h.values.values()].flatMap(value => JSON.parse(value))).toHaveLength(2);
-  expect(write).toHaveBeenCalledTimes(h.values.size);
+  expect(write).toHaveBeenCalledTimes(h.values.size + 1);
   await open(82);
   expect(h.notice).toHaveBeenCalledExactlyOnceWith('duplicate');
   expect(h.post).toHaveBeenCalledTimes(83);
-  expect(write).toHaveBeenCalledTimes(h.values.size);
+  expect(write).toHaveBeenCalledTimes(h.values.size + 1);
 });
 
-it('evicts the oldest fingerprint after 100 distinct openings and bounds each secure value', async () => {
+it('keeps all live claims at capacity and bounds each secure value until expiry', async () => {
   vi.useFakeTimers();
   const h = fixture();
   for (let i=1;i<=101;i++) {
@@ -120,9 +120,22 @@ it('evicts the oldest fingerprint after 100 distinct openings and bounds each se
   }
   expect(h.values.size).toBe(5);
   for (const value of h.values.values()) expect(value.length).toBeLessThan(2048);
+  expect(h.notice).toHaveBeenCalledExactlyOnceWith('full');
+  expect(h.session.capture).toHaveBeenCalledTimes(100);
+  h.notice.mockClear();
   await h.start().open(link.replace('k=1','k=2'),h.session,h.notice);
   expect(h.notice).toHaveBeenCalledExactlyOnceWith('duplicate');
   await h.open();
+  expect(h.notice.mock.calls).toEqual([['duplicate'],['duplicate']]);
+  expect(h.post).toHaveBeenCalledTimes(101);
+  expect(h.session.capture).toHaveBeenCalledTimes(100);
+  const next = link.replace('k=1','k=102');
+  await h.start().open(next,{...h.session,offline:true},h.notice);
+  expect(h.notice).toHaveBeenLastCalledWith('full');
+  expect(h.session.readAgain).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(24 * 60 * 60 * 1000);
+  await h.start().open(next,h.session,h.notice);
+  expect(h.session.capture).toHaveBeenCalledTimes(101);
   expect(h.post).toHaveBeenCalledTimes(102);
 });
 
@@ -181,3 +194,94 @@ it.each([[404,'unassigned'],[401,'sign_in'],[400,'unavailable'],[200,'unavailabl
     expect(h.session.capture).not.toHaveBeenCalled();
     expect(h.session.readAgain).not.toHaveBeenCalled();
   });
+
+it.each(['unassigned','unavailable','sign_in'] as const)('remembers %s instead of claiming a booking after restart',async result=>{
+  const h=fixture();
+  h.post.mockResolvedValueOnce(result==='sign_in'?{status:'authority_rejected'}:{...resolved,statusCode:result==='unassigned'?404:400});
+  await h.open();
+  await h.start().open(link,h.session,h.notice);
+  expect(h.notice.mock.calls).toEqual([[result],[result]]);
+  expect(h.post).toHaveBeenCalledOnce();
+  expect(h.session.capture).not.toHaveBeenCalled();
+});
+
+it('does not confirm or repeat an uncertain local capture after restart',async()=>{
+  const h=fixture();
+  h.session.capture.mockRejectedValueOnce(Error('lost reply'));
+  await h.open();
+  await h.start().open(link,h.session,h.notice);
+  expect(h.notice).toHaveBeenLastCalledWith('unknown');
+  expect(h.session.capture).toHaveBeenCalledOnce();
+});
+
+it('retains the claim if the app stops between append and receipt, including legacy entries',async()=>{
+  const h=fixture();
+  const write=h.store.write;
+  h.store.write=vi.fn(write).mockImplementationOnce(write).mockRejectedValueOnce(Error('interrupted'));
+  await h.open();
+  expect(h.session.capture).toHaveBeenCalledOnce();
+  expect(h.notice).not.toHaveBeenCalled();
+  await h.start().open(link,h.session,h.notice);
+  expect(h.notice).toHaveBeenCalledExactlyOnceWith('unknown');
+  expect(h.session.capture).toHaveBeenCalledOnce();
+});
+
+it('does not capture if the initial claim cannot be stored',async()=>{
+  const h=fixture();
+  h.store.write=vi.fn().mockRejectedValue(Error('storage'));
+  await h.open();
+  expect(h.notice).toHaveBeenCalledExactlyOnceWith('unknown');
+  expect(h.session.capture).not.toHaveBeenCalled();
+});
+
+it.each(['unassigned','not_saved','unknown'] as const)('remembers the local result %s for physical fallback too',async result=>{
+  const h=fixture();
+  const session={...h.session,offline:true,readAgain:vi.fn(async()=>result)};
+  await h.start().open(link,session,h.notice);
+  await h.start().open(link,session,h.notice);
+  expect(h.notice.mock.calls).toEqual([['second_tap'],[result]]);
+  expect(session.readAgain).toHaveBeenCalledOnce();
+});
+
+it.each(['membershipId','organizationId'] as const)('does not replay another account’s result or capture again on a different %s',async field=>{
+  const h=fixture();
+  await h.open();
+  await h.start().open(link,{...h.session,[field]:uuid(19)},h.notice);
+  expect(h.notice).toHaveBeenLastCalledWith('unknown');
+  await h.start().open(link,h.session,h.notice);
+  expect(h.notice).toHaveBeenLastCalledWith('duplicate');
+  expect(h.session.capture).toHaveBeenCalledOnce();
+  for(const value of h.values.values()) for(const raw of [uuid(4),uuid(5),'duplicate']) expect(value).not.toContain(raw);
+});
+
+it('serializes an old runtime finishing while a new receiver starts',async()=>{
+  const h=fixture();
+  await Promise.all([h.open(),h.start().open(link,h.session,h.notice)]);
+  expect(h.session.capture).toHaveBeenCalledOnce();
+  expect(h.notice).toHaveBeenCalledExactlyOnceWith('duplicate');
+});
+
+it.each(['receipt','error'])('keeps a late %s private if the account changes during storage access',async mode=>{
+  const h=fixture();
+  await h.open();
+  const read=h.store.read;
+  h.store.read=async key=>{
+    h.session.current=()=>false;
+    if(mode==='error') throw Error('storage');
+    return read(key);
+  };
+  await h.start().open(link,h.session,h.notice);
+  expect(h.notice).not.toHaveBeenCalled();
+  expect(h.session.capture).toHaveBeenCalledOnce();
+});
+
+it('T181 restores a cancelled offline read after reconnecting and receiving the same link twice',async()=>{
+  const h=fixture();
+  const readAgain=vi.fn(async()=> 'not_saved' as const);
+  await h.start().open(link,{...h.session,offline:true,readAgain},h.notice);
+  await Promise.all([h.open(),h.start().open(link,h.session,h.notice)]);
+  expect(h.notice.mock.calls).toEqual([['second_tap'],['not_saved'],['not_saved']]);
+  expect(readAgain).toHaveBeenCalledOnce();
+  expect(h.post).not.toHaveBeenCalled();
+  expect(h.session.capture).not.toHaveBeenCalled();
+});

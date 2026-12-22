@@ -375,3 +375,9 @@ it('T-091 accepts the location review reason without losing the durable acknowle
   request.result=synchronized({status:'escalation_required',reason:'work_location_unavailable'},null);
   expect(await client.ingest(submission())).toMatchObject({status:'synchronized',decision:{reason:'work_location_unavailable'}});
 });
+
+it('T150 accepts the new canonical assignment escalation without losing the acknowledgement', async () => {
+  const {request,client}=setup();
+  request.result=synchronized({status:'escalation_required',reason:'target_not_assigned'},null);
+  expect(await client.ingest(submission())).toMatchObject({status:'synchronized',decision:{reason:'target_not_assigned'}});
+});

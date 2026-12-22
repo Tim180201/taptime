@@ -4,6 +4,39 @@ Hierher gehören die nicht blockierenden Befunde aus Reviews und Tests (AGENTS 5
 Klammern, Einzelheiten in Git. Erledigte Zeilen werden entfernt, nicht durchgestrichen. Keine Seitengrenze, aber nichts
 als diese Liste. Einordnung in die Analyse-Pakete mit B16. Stand bis 31.10.: aus `ADO/STATUS.md` hierher verschoben.
 
+- **T-150, Review (P2):** Schalten zwei Administratoren die strenge Zuordnung gleichzeitig, kann eine Änderung mit einem
+  Datenbankkonflikt enden; das Portal sagt dann, dass sie nicht bestätigt ist, und bietet „Erneut versuchen“ an. Ändert sich eine Zuordnung
+  genau zwischen Lesen und Übertragen einer Karte über die alte Online-Route, bleibt der Beleg zuerst auf dem Handy.
+- **T-150, Durchsicht (P3):** Installierte Apps zeigen bei einem solchen Prüffall einen allgemeinen Grund und als Ziel
+  „Karte zur Prüfung“. Abgelaufene Ziele blendet erst der nächste App-Build aus einer offenen Auswahl aus.
+- **T-183, Review (P2):** Wird ein Zugang in einem zweiten Fenster entzogen, bleibt die offene Liste im ersten bis zum
+  Neuladen veraltet. Falsches Speichern verhindert die Datenbank.
+- **T-182, Development (P3):** Ohne Vergleich mit dem gesehenen Stand bleiben Zeitlöschungen, Zeitkommentare,
+  Standortzuweisungen und die Zuordnung von Kunden und Projekten zu Beschäftigten. Installierte Apps benutzen beim Löschen
+  und Umbenennen von Kunden weiter die alten Routen ohne Vergleich.
+- **T-181, Development (P3):** Gleichnamige Kunden unterscheidet die App nur an der Kennung, die Schnittstelle liefert keinen
+  Standort. In den Kundendetails steht für Administratoren und Standortleitungen die volle Kennung.
+- **T-181, Development (P3):** Die Auffangseite selbst protokolliert nichts. Was React Native bei einem Anzeigefehler ins
+  Geräteprotokoll schreibt, ist nicht geprüft. Der Schutz vor doppelten Kartenmitteilungen merkt sich höchstens 100
+  Mitteilungen in 24 Stunden.
+- **T-180, Durchsicht (P2):** `npm audit` meldet noch 24 Funde (vorher 30), davon einer kritisch und zehn hoch. Sie
+  stecken in der App (Expo, react-native-svg) und in Bau- und Testwerkzeugen, keiner im Code des Servers. Sie gehören in
+  ein eigenes Paket mit App-Build. Bis dahin ist der wöchentliche Audit rot und zeigt neue Funde nur in der Liste, nicht am Ergebnis.
+- **T-180, Development (P3):** Die Grenzen (300 Anfragen je Konto und Minute, 3.000 je Adresse, 300 ungeprüfte je Adresse)
+  sind gewählt, nicht gemessen. Viele gleichzeitig ungeprüfte Anfragen aus einem WLAN können gültige Nutzer kurz bremsen.
+  Eine zweite API-Instanz braucht vorher eine neue Aufteilung der Verbindungen.
+- **T-180, Durchsicht (P3):** Zwei Tests laufen nur unter Linux oder in der CI grün, am Mac waren sie schon vorher rot:
+  `taptime-landing-image.test.mjs` (`install -D`) und `PasswordResetCaddy.test.ts` (Docker).
+- **T-152, Durchsicht (P3):** „Monat abschließen“ wirkt sofort und lässt sich nicht zurücknehmen; der Hinweis steht nur
+  darüber. Ob eine Rückfrage nötig ist, entscheidet der PO nach der Probe. Ein Kommentar an einer Zeit im abgeschlossenen
+  Monat steht mit seinem Text als Grund in der Korrekturliste. Das Löschen eines ganzen Betriebs (T-016) scheitert schon
+  heute an unveränderlichen Arbeitszielen.
+- **T-179, Development (P2, Verbesserungsliste 17):** Ohne Netz übernimmt der Beleg eine um bis zu fünf Minuten falsche
+  Handyuhr. Aus dem heutigen Belegformat lässt sich die richtige Zeit nicht eindeutig ableiten, auch nicht mit SUN. Der
+  kleinste sichere Weg ist ein neues Belegformat mit der Laufzeituhr beim Kontakt; alte Belege bleiben unverändert.
+- **T-179, Durchsicht (P3):** Wird das Pausenende abgelehnt oder ein Prüffall, entfällt der wartende Stopp (D-117); die
+  Zeit läuft weiter, bis jemand sie beendet. Dieselbe Karte ein zweites Mal, während ihre erste Erfassung noch
+  gespeichert wird, zählt weiter als Prellen. Die Warteschlange (acht Karten) liegt bis zum Speichern im Arbeitsspeicher.
 - **T-173, TL-Review (P3):** Ein Betrieb, dessen erste Mitgliedschaft nicht im selben Vorgang wie der Betrieb entstand
   (etwa über den Bootstrap), zeigt „noch nicht angemeldet“ und den Knopf; der Versand meldet dann „klären“. Sichere
   Richtung. In `infrastructure/DEPLOY.md` ist eine Zeile im SUN-Abschnitt länger als 120 Zeichen.

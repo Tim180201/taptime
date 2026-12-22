@@ -108,7 +108,7 @@ export class MobileWorkReadCoordinator implements MobileWorkReader {
           }
           const hoursRequest = request as SearchRequests['customer_hours'] | SearchRequests['customer_detail'];
           const value = (await client.query<{ result: CustomerHoursPageResponse | CustomerHoursDetailResponse | { status: 'not_found' } }>(
-            `SELECT taptime_server.${kind === 'customer_hours' ? 'read_customer_hours_v3' : command.includeWorkMode ? 'read_customer_hours_detail_v2' : 'read_customer_hours_detail_v1'}($1,$2,$3,$4,$5,$6) AS result`,
+            `SELECT taptime_server.${kind === 'customer_hours' ? 'read_customer_hours_v3' : command.includeCustomerVersion ? 'read_customer_hours_detail_v3' : command.includeWorkMode ? 'read_customer_hours_detail_v2' : 'read_customer_hours_detail_v1'}($1,$2,$3,$4,$5,$6) AS result`,
             [hoursRequest.fromInclusive, hoursRequest.toExclusive, 'customerId' in hoursRequest ? hoursRequest.customerId : hoursRequest.search,
               after?.name ?? null, after?.id ?? null, request.limit + 1])).rows[0]!.result;
           if ('status' in value) return { status: 'succeeded', response: value };

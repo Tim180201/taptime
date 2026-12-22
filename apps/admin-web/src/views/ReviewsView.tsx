@@ -8,7 +8,7 @@ import type {AdminRoute} from '../navigation';
 import {SelfTimeChanges} from './SelfTimeChanges';
 import {MonthSwitch} from '../MonthSwitch';
 import {monthRange, selectedMonth} from '../navigation';
-import {TimeFields,resolveTimeFields,advanceTimeField} from '../TimeFields';
+import {TimeFields,useTimeFields,advanceTimeField,formatReviewTime} from '../TimeFields';
 import { RequiredForm } from '../RequiredForm';
 import { isTimeReviewRole, isKnownTimeReviewReason } from '@taptime/time-review-contract';
 import {
@@ -29,12 +29,36 @@ import { Confirmation,DataTable,Pill,SectionBoundary } from '../ui';
 import { resolutionLabel,returnFocus,reviewReasonLabel,useIntentFocusReturn } from '../viewHelpers';
 import {PageHeader} from '../PageHeader';
 type ReadyState = Extract<ReturnType<AdminWebCapability['getState']>, { status: 'ready' }>;
-export default function ReviewsView({state,administration,navigate}: {readonly state:ReadyState;readonly administration:AdminWebCapability;readonly navigate?:(route:AdminRoute)=>void}) {
+export default function ReviewsView({state,administration,navigate,route}: {readonly route?:AdminRoute;readonly state:ReadyState;readonly administration:AdminWebCapability;readonly navigate?:(route:AdminRoute)=>void}) {
   const openCount=state.reviewItems.filter(item=>item.recovery?.state!=='completeness_unconfirmed').length;
   const archive=useArchiveStatus(administration,state.reviewItems.map(item=>item.employeeMembershipId),state.reviewItems.flatMap(item=>item.targetId && (item.targetType==='customer'||item.targetType==='project')?[{targetType:item.targetType,targetId:item.targetId}]:[]));
   const retry=useRef<HTMLButtonElement>(null);
   const [selectedCase,setSelectedCase]=useState<string|null>(state.adjudicationIntent?.reviewItem.reviewItemId??null);
   const days=useReviewDays(state,administration);
+
+  // Keep the full list and its predecessor rules. Find the first matching
+  // open case even when the month link points beyond the first page.
+  const target=route?.reviewTarget;
+  const focused=useRef<string|null>(null);
+  const requested=useRef<string|null>(null);
+  useEffect(()=>{
+    if (!target || !route?.month) {focused.current=null;requested.current=null;return;}
+    if (state.sections.reviewItems.status!=='ready' || state.timeReviewBusy || state.adjudicationIntent) return;
+    const match=state.reviewItems.find(item=>item.employeeMembershipId===target.membershipId
+      && (item.source==='restore_recovery')===(target.kind==='recovery')
+      && item.recovery?.state!=='completeness_unconfirmed'
+      && toZonedMinuteInput(item.occurredAt).slice(0,7)===route.month);
+    if (match) {
+      if (focused.current!==match.reviewItemId) {
+        focused.current=match.reviewItemId;
+        document.getElementById('review-'+match.reviewItemId)?.focus();
+      }
+    } else if (state.reviewItemsNextCursor && requested.current!==state.reviewItemsNextCursor) {
+      requested.current=state.reviewItemsNextCursor;
+      void administration.loadMoreReviewItems();
+    }
+  },[administration,target,route?.month,state.reviewItems,state.reviewItemsNextCursor,
+    state.sections.reviewItems.status,state.timeReviewBusy,state.adjudicationIntent]);
 
   const focusFallback=useRef<HTMLElement>(null);
   const lastIntent=useRef(state.adjudicationIntent?.reviewItem.reviewItemId ?? null);
@@ -78,7 +102,7 @@ function ReviewDecisionRow({archive,item,state,administration,day,selected,setOp
   const records=selection?.records ?? [];
   const loadRecords=(nextMonth=month,append=false)=>void administration.loadReviewCorrectionRecords?.(item.reviewItemId,nextMonth,append);
   const changeResolution=(next:typeof resolution)=>{
-    setWorkMode('');setResolution(next);setRecordId('');setDate('');setStartedAt('');setStoppedAt('');setOriginalStart(null);setOriginalStop(null);
+    times.reset();setWorkMode('');setResolution(next);setRecordId('');setDate('');setStartedAt('');setStoppedAt('');setOriginalStart(null);setOriginalStop(null);
     if(next==='create_recovered_time_record' && recovery) {setDate(toZonedMinuteInput(item.occurredAt).slice(0,10));setStartedAt(toZonedMinuteInput(item.occurredAt).slice(11));}
     if(next==='adjust_existing_time_record') loadRecords();
   };
@@ -89,6 +113,7 @@ function ReviewDecisionRow({archive,item,state,administration,day,selected,setOp
   const [reason,setReason]=useState('');
   const [originalStart,setOriginalStart]=useState<string|null>(null);
   const [originalStop,setOriginalStop]=useState<string|null>(null);
+  const times=useTimeFields({date,start:startedAt,end:stoppedAt,originalStart,originalEnd:originalStop});
   const [timeError,setTimeError]=useState<string|null>(null);
   const prepareButton=useRef<HTMLButtonElement>(null);
   const rowTrigger=useRef<HTMLButtonElement>(null);
@@ -96,7 +121,6 @@ function ReviewDecisionRow({archive,item,state,administration,day,selected,setOp
   useIntentFocusReturn(state.adjudicationIntent?.reviewItem.reviewItemId === item.reviewItemId,prepareButton,rowTrigger);
   useEffect(()=>{ if(open) reasonInput.current?.focus(); },[open]);
   const format=formatZonedDateTime;
-  const formatExact=formatZonedDateTime;
   const choose=(event:ReactMouseEvent<HTMLButtonElement>,next:typeof resolution)=>{
     rowTrigger.current=event.currentTarget;changeResolution(next);setOpen(true);
   };
@@ -145,7 +169,7 @@ function ReviewDecisionRow({archive,item,state,administration,day,selected,setOp
         let canonicalStop: string | null = null;
         if (resolution !== 'no_time_record_change' && resolution !== 'completeness_unconfirmed') {
           if (day?.status !== 'ready') return;
-          ({startedAt:canonicalStart,stoppedAt:canonicalStop}=resolveTimeFields({date,start:startedAt,end:stoppedAt,originalStart:resolution==='adjust_existing_time_record'?originalStart:null,originalEnd:resolution==='adjust_existing_time_record'?originalStop:null}));
+          ({startedAt:canonicalStart,stoppedAt:canonicalStop}=times);
           if (canonicalStart === null || canonicalStop === null) {
             setTimeError('Die Uhrzeit ist wegen der Zeitumstellung ungültig oder nicht eindeutig. Ihre Eingaben bleiben erhalten; prüfen Sie Beginn und Ende.');
             return;
@@ -166,7 +190,7 @@ function ReviewDecisionRow({archive,item,state,administration,day,selected,setOp
         {resolution === 'adjust_existing_time_record' ? <>
           <div><p>Monat der Arbeitszeit</p><MonthSwitch label="Monat der Arbeitszeit" value={month} {...monthRange()}
             disabled={state.timeReviewBusy || state.adjudicationIntent !== null}
-            onChange={month=>{setMonth(month);setRecordId('');setDate('');setStartedAt('');setStoppedAt('');loadRecords(month);}}/></div>
+            onChange={month=>{times.reset();setOriginalStart(null);setOriginalStop(null);setMonth(month);setRecordId('');setDate('');setStartedAt('');setStoppedAt('');loadRecords(month);}}/></div>
           <p className="supporting">Arbeitszeiten von {item.employeeDisplayName}</p>
           {selection?.status==='loading' ? <p role="status">Arbeitszeiten werden geladen …</p> : null}
           {selection?.status==='unavailable' ? <div role="alert"><p>{selection.message}</p><button type="button" className="secondary" onClick={()=>loadRecords(month,selection.records.length>0)}>Erneut laden</button></div> : null}
@@ -177,6 +201,7 @@ function ReviewDecisionRow({archive,item,state,administration,day,selected,setOp
             onChange={(event) => {
               const id = event.target.value;
               const selected = records.find((record) => record.timeRecordId === id);
+              times.reset();
               setRecordId(id);
               setOriginalStart(selected?.startedAt??null);
               setOriginalStop(selected?.stoppedAt??null);
@@ -198,7 +223,7 @@ function ReviewDecisionRow({archive,item,state,administration,day,selected,setOp
         {resolution === 'no_time_record_change' || resolution === 'completeness_unconfirmed' ? null : <>
           {timeError === null ? null : <p id={`review-time-error-${item.reviewItemId}`}
             className="field-error" role="alert">{timeError}</p>}
-          <TimeFields date={date} start={startedAt} end={stoppedAt} originalStart={resolution==='adjust_existing_time_record'?originalStart:null} originalEnd={resolution==='adjust_existing_time_record'?originalStop:null}
+          <TimeFields {...times}
             onDate={setDate} onStart={setStartedAt} onEnd={setStoppedAt} checkInterval
             disabled={state.timeReviewBusy || state.adjudicationIntent !== null}/>
         </>}
@@ -229,10 +254,10 @@ function ReviewDecisionRow({archive,item,state,administration,day,selected,setOp
           <dt>Prüffall</dt><dd>{item.employeeDisplayName} · {format(state.adjudicationIntent.reviewItem.occurredAt)}</dd>
           <dt>Entscheidung</dt><dd>{resolutionLabel(state.adjudicationIntent.resolution)}</dd>
           {state.adjudicationIntent.timeRecord === null ? null : <>
-            <dt>Vorher</dt><dd>{formatExact(state.adjudicationIntent.timeRecord.startedAt)} – {formatExact(state.adjudicationIntent.timeRecord.stoppedAt!)}</dd>
+            <dt>Vorher</dt><dd>{formatReviewTime(state.adjudicationIntent.timeRecord.startedAt)} – {formatReviewTime(state.adjudicationIntent.timeRecord.stoppedAt!)}</dd>
           </>}
           {state.adjudicationIntent.startedAt === null ? null : <>
-            <dt>Nachher</dt><dd>{formatExact(state.adjudicationIntent.startedAt)} – {formatExact(state.adjudicationIntent.stoppedAt!)}</dd>
+            <dt>Nachher</dt><dd>{formatReviewTime(state.adjudicationIntent.startedAt)} – {formatReviewTime(state.adjudicationIntent.stoppedAt!)}</dd>
           </>}
           <dt>Begründung</dt><dd className="verbatim-reason">{state.adjudicationIntent.reason}</dd>
         </dl>

@@ -56,13 +56,16 @@ export type SetCustomerQuotaResult = {readonly status: 'succeeded'|'command_id_c
 export function isSetCustomerQuotaRequest(v:unknown): v is SetCustomerQuotaRequest {
   return isObject(v) && keys(v,['expectedMembershipId','commandId','customerId','minutes'])
     && isCanonicalUuid(v.expectedMembershipId) && isCanonicalUuid(v.commandId) && isCanonicalUuid(v.customerId)
-    && (v.minutes===null || Number.isInteger(v.minutes) && Number(v.minutes)>=30 && Number(v.minutes)<=44640 && Number(v.minutes)%30===0);
+    && validQuotaMinutes(v.minutes);
+}
+function validQuotaMinutes(minutes:unknown) {
+  return minutes===null || Number.isInteger(minutes) && Number(minutes)>=30 && Number(minutes)<=44640 && Number(minutes)%30===0;
 }
 export function parseQuotaHours(input:string): number|null|undefined {
   if(input.trim()==='') return null;
   if(!/^\d+(?:[.,]\d+)?$/.test(input.trim())) return undefined;
   const minutes=Number(input.trim().replace(',','.'))*60;
-  return Number.isInteger(minutes) && minutes>=30 && minutes<=44640 && minutes%30===0 ? minutes : undefined;
+  return validQuotaMinutes(minutes) ? minutes : undefined;
 }
 export const quotaStageLabel=(stage:QuotaStage|undefined):string => stage==='exceeded'?'Kontingent überschritten':stage==='warning'?'Kontingent fast erreicht':'';
 export const quotaNoticeKey=(membership:string,month:string,customer:string,stage:QuotaStage)=>
@@ -80,4 +83,13 @@ export async function unseenQuotaNotices(value:CustomerHoursResponse,membership:
     if(await storage.read(key)!=='1')notices.push({key,customerId:customer.customerId,displayName:customer.displayName,stage});
   }
   return notices;
+}
+
+export type SetCustomerQuotaRequestV2 = SetCustomerQuotaRequest & {readonly expectedMinutes:number|null};
+export type SetCustomerQuotaResultV2 = SetCustomerQuotaResult | {readonly status:'stale'};
+
+export function isSetCustomerQuotaRequestV2(value:unknown):value is SetCustomerQuotaRequestV2 {
+  if(!isObject(value)) return false;
+  const {expectedMinutes,...base}=value;
+  return isSetCustomerQuotaRequest(base) && validQuotaMinutes(expectedMinutes);
 }

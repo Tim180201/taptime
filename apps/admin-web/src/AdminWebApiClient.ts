@@ -1,18 +1,23 @@
 import { BRANDING_MAX_BYTES, parseBrandingResponse, type BrandingResponse } from '@taptime/core';
 import { WORK_MODE_ACCEPT } from '@taptime/mobile-work-contract';
 import type {WorkMode} from '@taptime/core';
-import { isPersonnelNumber, isWorkWageType, type MembershipPayroll, type PayrollSettings } from '@taptime/administration-contract/payroll';
+import { isStoredPersonnelNumber, isWorkWageType, type MembershipPayroll, type PayrollSettings } from '@taptime/administration-contract/payroll';
 import type {SafeWorkTarget} from '@taptime/mobile-work-contract';
-import {isSelfTimeChangesPage,type SelfTimeChangesRequest,type SelfTimeChangesPage} from '@taptime/time-review-contract';
+import {MONTH_CLOSE_RESPONSE_BYTES,isMonthClosePage,type MonthClosePage,type MonthCloseRequest,isSelfTimeChangesPage,type SelfTimeChangesRequest,type SelfTimeChangesPage} from '@taptime/time-review-contract';
 import { parseReviewDaysRequest, parseReviewDaysResponse, REVIEW_DAYS_MAXIMUM_BYTES, type ReviewDaysRequest, type ReviewDaysResponse } from '@taptime/time-review-contract';
 import { TIME_ENTRY_EXPORT_MAXIMUM_BYTES } from '@taptime/time-entry-export-contract';
 import { parseArchiveRequest, isArchiveResponse, MANAGED_PEOPLE_ACCEPT_V7, type ArchiveKind, type ArchiveRequests, type ArchiveResponses } from '@taptime/mobile-work-contract';
 import {parseQuotaAlertsResponse,parseTargetAssignmentsResponse} from '../../mobile/src/search/search';
+import {
+  ASSIGNMENT_REVIEW_ACCEPT, isStrictAssignmentRequest, isStrictAssignmentState,
+  type StrictAssignmentRequest, type StrictAssignmentState,
+} from '@taptime/mobile-work-contract';
 import {parseQuotaAlertsQuery,parseTargetAssignmentQuery,isTargetAssignmentChangeRequest,type QuotaAlertsQueryRequest,type QuotaAlertsQueryResponse,type TargetAssignmentQueryRequest,type TargetAssignmentQueryResponse,type TargetAssignmentChangeRequest,type TargetAssignmentChangeResult} from '@taptime/mobile-work-contract';
 import { parseMembershipSearchResponse, parseSearchRequest, MANAGED_PEOPLE_ACCEPT_V6, type SearchKind, type SearchRequests, type SearchResponses } from '@taptime/mobile-work-contract';
 import { parseSearchResponse, searchPaths } from '../../mobile/src/search/search';
 import {isRemoveNfcTagRequest,isRemoveNfcTagResult,type RemoveNfcTagRequest,type RemoveNfcTagResult} from '@taptime/mobile-work-contract';
-import {isManageCustomerRequest,isManageCustomerResult,type ManageCustomerRequest,type ManageCustomerResult} from '@taptime/mobile-work-contract';
+import {isCustomerVersion, isManageCustomerRequestV2, isManageCustomerResult, isSetCustomerQuotaRequestV2,
+  type ManageCustomerRequestV2, type ManageCustomerResultV2, type SetCustomerQuotaRequestV2, type SetCustomerQuotaResultV2} from '@taptime/mobile-work-contract';
 import { RECOVERY_REVIEW_MAXIMUM_RESPONSE_BYTES, RECOVERY_LIFECYCLE_ACCEPT, parseRestoreReviewReceipt, type RestoreReviewRequest, parseReviewItemQueryResponseV5 } from '@taptime/time-review-contract';
 import {isVoidTimeRequest,isVoidTimeResult,isVoidedTimeQuery,isVoidedTimeResponse,type VoidTimeResult,type VoidedTimeResponse,type VoidedTimeQuery} from '@taptime/mobile-work-contract';
 import { isCustomerHoursRequest, isCustomerHoursResponse, type CustomerHoursRequest, type CustomerHoursResponse } from '@taptime/mobile-work-contract';
@@ -108,16 +113,18 @@ export type ApiResult<Value> =
 
 export interface AdminWebApiPort {
   branding?(token: string): Promise<ApiResult<BrandingResponse>>;
+  monthClose?(token:string,request:MonthCloseRequest,close:boolean):Promise<ApiResult<MonthClosePage>>;
   querySelfTimeChanges?(token:string,request:SelfTimeChangesRequest):Promise<ApiResult<SelfTimeChangesPage>>;
   queryReviewDays?(token: string, request: ReviewDaysRequest): Promise<ApiResult<ReviewDaysResponse>>;
   queryArchive?<K extends ArchiveKind>(token: string, kind: K, request: ArchiveRequests[K]): Promise<ApiResult<ArchiveResponses[K]>>;
   quotaAlerts?(token:string,request:QuotaAlertsQueryRequest):Promise<ApiResult<QuotaAlertsQueryResponse>>;
+  strictAssignments?(token:string,request:StrictAssignmentRequest):Promise<ApiResult<StrictAssignmentState>>;
   targetAssignments?(token:string,request:TargetAssignmentQueryRequest):Promise<ApiResult<TargetAssignmentQueryResponse>>;
   changeTargetAssignment?(token:string,request:TargetAssignmentChangeRequest):Promise<ApiResult<TargetAssignmentChangeResult>>;
   querySearch?<K extends SearchKind>(token:string,kind:K,request:SearchRequests[K]):Promise<ApiResult<SearchResponses[K]>>;
   removeTag?(token:string,request:RemoveNfcTagRequest):Promise<ApiResult<RemoveNfcTagResult>>;
-  manageCustomer?(token:string,request:ManageCustomerRequest):Promise<ApiResult<ManageCustomerResult>>;
-  setCustomerQuota?(token:string,request:import('@taptime/mobile-work-contract').SetCustomerQuotaRequest):Promise<ApiResult<true>>;
+  manageCustomer?(token:string,request:ManageCustomerRequestV2):Promise<ApiResult<ManageCustomerResultV2>>;
+  setCustomerQuota?(token:string,request:SetCustomerQuotaRequestV2):Promise<ApiResult<SetCustomerQuotaResultV2>>;
   customerHours?(token: string, request: CustomerHoursRequest): Promise<ApiResult<CustomerHoursResponse>>;
   onOrganizationPaused?(listener: (token: string) => Promise<void>): () => void;
   stopTime?(token: string, request: unknown): Promise<ApiResult<AdministrationStopResult>>;
@@ -296,25 +303,35 @@ export class AdminWebApiClient implements AdminWebApiPort {
     return this.request('/v1/administration/nfc-tags/remove',token,'POST',request,value=>isRemoveNfcTagResult(value)?value:null,
       false,false,maximumJsonBodyBytes,false,false,false,false,[200,400,409,503]);
   }
-  async manageCustomer(token:string,request:ManageCustomerRequest):Promise<ApiResult<ManageCustomerResult>> {
-    if(!isManageCustomerRequest(request))return {status:'invalid_response'};
-    return this.request('/v1/administration/customers/manage',token,'POST',request,value=>isManageCustomerResult(value)?value:null,
+  async manageCustomer(token:string,request:ManageCustomerRequestV2):Promise<ApiResult<ManageCustomerResultV2>> {
+    if(!isManageCustomerRequestV2(request))return {status:'invalid_response'};
+    return this.request<ManageCustomerResultV2>('/v2/administration/customers/manage',token,'POST',request,value=>
+      isRecord(value) && exact(value,['status']) && value.status==='stale' ? {status:'stale'} : isManageCustomerResult(value)?value:null,
       false,false,maximumJsonBodyBytes,false,false,false,false,[200,400,409]);
   }
-  async setCustomerQuota(token:string,request:import('@taptime/mobile-work-contract').SetCustomerQuotaRequest):Promise<ApiResult<true>> {
-    return this.request('/v1/administration/customers/quota',token,'POST',request,value=>
-      isRecord(value) && exact(value,['status']) && value.status==='succeeded'?true:null);
+  async setCustomerQuota(token:string,request:SetCustomerQuotaRequestV2):Promise<ApiResult<SetCustomerQuotaResultV2>> {
+    if(!isSetCustomerQuotaRequestV2(request))return {status:'invalid_response'};
+    return this.request<SetCustomerQuotaResultV2>('/v2/administration/customers/quota',token,'POST',request,value=>
+      isRecord(value) && exact(value,['status']) && (value.status==='succeeded'||value.status==='stale'||value.status==='command_id_conflict')
+        ? {status:value.status} : null, false,false,maximumJsonBodyBytes,false,false,false,false,[200,409]);
   }
   async querySearch<K extends SearchKind>(token:string,kind:K,request:SearchRequests[K]):Promise<ApiResult<SearchResponses[K]>> {
     const parsed=parseSearchRequest(kind,request);
     if(!parsed)return {status:'invalid_response'};
-    return this.request(kind==='memberships'?'/v4/administration/employee-memberships-projection':searchPaths[kind],token,'POST',parsed,value=>
+    return this.request(kind==='memberships'?'/v4/administration/employee-memberships-projection':kind==='customer_detail'?'/v3/customers/hours/detail':searchPaths[kind],token,'POST',parsed,value=>
       kind==='memberships'?parseMembershipSearchResponse(value) as SearchResponses[K]|null:parseWebSearchResponse(kind,value,parsed),false,false,maximumJsonBodyBytes,false,false,kind==='memberships'||kind==='managed_people');
   }
 
   async quotaAlerts(token:string,request:QuotaAlertsQueryRequest):Promise<ApiResult<QuotaAlertsQueryResponse>> {
     if(!parseQuotaAlertsQuery(request))return {status:'invalid_response'};
     return this.request('/v2/customers/quota-alerts/query',token,'POST',request,parseQuotaAlertsResponse);
+  }
+  async strictAssignments(token:string,request:StrictAssignmentRequest):Promise<ApiResult<StrictAssignmentState>> {
+    const change = request.enabled !== undefined;
+    if (!isStrictAssignmentRequest(request, change)) return {status:'invalid_response'};
+    const path = change ? '/v1/administration/strict-assignments/change' : '/v1/administration/strict-assignments/query';
+    return this.request(path, token, 'POST', request, value => isStrictAssignmentState(value) ? value : null,
+      false,false,maximumJsonBodyBytes,false,false,false,false, request.enabled ? [200,409] : [200]);
   }
   async targetAssignments(token:string,request:TargetAssignmentQueryRequest):Promise<ApiResult<TargetAssignmentQueryResponse>> {
     const parsed=parseTargetAssignmentQuery(request);if(!parsed)return {status:'invalid_response'};
@@ -383,6 +400,32 @@ export class AdminWebApiClient implements AdminWebApiPort {
       }
       return value;
     }, false, false, kind === 'person_time' ? maximumTimeReviewBodyBytes : kind === 'status' ? 32 * 1024 : maximumJsonBodyBytes);
+  }
+  async monthClose(token:string,request:MonthCloseRequest,close:boolean):Promise<ApiResult<MonthClosePage>> {
+    const fetchPage=(body:MonthCloseRequest,write:boolean)=>this.request(
+      write ? '/v1/administration/month-close' : '/v1/administration/month-close/query',token,'POST',body,value=>{
+        if (!isRecord(value) || value.status!=='ready') return null;
+        const {status,...page}=value;
+        return isMonthClosePage(page) && page.month===request.month ? page : null;
+      },false,false,MONTH_CLOSE_RESPONSE_BYTES);
+    const first=await fetchPage(request,close);
+    if (first.status!=='succeeded' || !first.value.nextNoticeOffset) return first;
+    const {expectedMembershipId,month,cursor}=request;
+    const {nextNoticeOffset,...page}=first.value;
+    const blockers=[...page.blockers],overlaps=[...page.overlaps];
+    let offset:number|undefined=nextNoticeOffset;
+    while (offset!==undefined) {
+      if (offset!==blockers.length+overlaps.length) return {status:'invalid_response'};
+      // Even if this began with a close, follow-up pages are always reads.
+      const next=await fetchPage({expectedMembershipId,month,cursor,noticeOffset:offset},false);
+      if (next.status!=='succeeded') return next;
+      if (next.value.overlapVersion!==page.overlapVersion || next.value.closedThrough!==page.closedThrough || next.value.eligible!==page.eligible
+        || !next.value.blockers.length && !next.value.overlaps.length) return {status:'invalid_response'};
+      blockers.push(...next.value.blockers);
+      overlaps.push(...next.value.overlaps);
+      offset=next.value.nextNoticeOffset;
+    }
+    return {status:'succeeded',value:{...page,blockers,overlaps}};
   }
   async querySelfTimeChanges(token:string,request:SelfTimeChangesRequest):Promise<ApiResult<SelfTimeChangesPage>> {
     return this.request('/v1/administration/self-time-changes/query',token,'POST',request,value=>{
@@ -516,7 +559,7 @@ export class AdminWebApiClient implements AdminWebApiPort {
   async readMembershipPayroll(token: string, membershipId: string, targetMembershipId: string): Promise<ApiResult<MembershipPayroll>> {
     return this.request('/v1/administration/memberships/payroll',token,'POST',{expectedMembershipId:membershipId,targetMembershipId}, value =>
       isRecord(value) && exact(value,['status','personnelNumber','rowVersion']) && value.status === 'succeeded'
-        && isPersonnelNumber(value.personnelNumber) && Number.isSafeInteger(value.rowVersion) && (value.rowVersion as number) > 0
+        && isStoredPersonnelNumber(value.personnelNumber) && Number.isSafeInteger(value.rowVersion) && (value.rowVersion as number) > 0
         ? {personnelNumber:value.personnelNumber,rowVersion:value.rowVersion as number} : null);
   }
   async readPayrollSettings(token: string, membershipId: string, fromInclusive: string, toExclusive: string): Promise<ApiResult<PayrollSettings>> {
@@ -841,9 +884,10 @@ export class AdminWebApiClient implements AdminWebApiPort {
       // The browser revalidates this private response for the same Authorization header.
       // A 304 supplies the previously validated representation to fetch.
       const cache = path === '/v1/branding' ? 'no-cache' : 'no-store';
-      const accept = path === '/v2/administration/managed-active-summary' ? MANAGED_PEOPLE_ACCEPT_V7
+      const accept = path === '/v5/administration/review-items/query' ? ASSIGNMENT_REVIEW_ACCEPT
+        : path === '/v2/administration/managed-active-summary' ? MANAGED_PEOPLE_ACCEPT_V7
         : ['/v1/mobile/own-time/query','/v2/administration/time-records/query','/v2/administration/managed-person-time',
-          '/v2/administration/review-days/query','/v1/customers/hours/person-days','/v2/customers/hours/detail'].includes(path) ? WORK_MODE_ACCEPT
+          '/v2/administration/review-days/query','/v1/customers/hours/person-days','/v3/customers/hours/detail'].includes(path) ? WORK_MODE_ACCEPT
         : path === '/v2/session' ? WEB_SESSION_V3
         : path === '/v1/administration/managed-active-summary'
           ? (body && 'search' in body ? MANAGED_PEOPLE_ACCEPT_V6 : body && 'fromInclusive' in body ? MANAGED_PEOPLE_ACCEPT_V5 : MANAGED_PEOPLE_ACCEPT_V4)
@@ -1505,6 +1549,12 @@ function validCalendarPage(value: unknown, limit: number, capture = false): valu
 }
 
 function parseWebSearchResponse<K extends SearchKind>(kind: K, value: unknown, request: SearchRequests[K]): SearchResponses[K] | null {
+  if (kind==='customer_detail' && isRecord(value) && value.scope==='people') {
+    if (value.version!=='customer-hours.detail.v3' || !isRecord(value.customer)) return null;
+    const {rowVersion,...customer}=value.customer;
+    return isCustomerVersion(rowVersion) && parseSearchResponse(kind,{...value,version:'customer-hours.detail.v1',customer},request)
+      ? value as unknown as SearchResponses[K] : null;
+  }
   const personDays = kind === 'customer_person_days' && isRecord(value) && value.version === 'customer-hours.person-days.v2';
   const selfDays = kind === 'customer_detail' && isRecord(value) && value.scope === 'self' && value.version === 'customer-hours.detail.v2';
   if (!isRecord(value) || (!personDays && !selfDays)) {

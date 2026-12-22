@@ -7,7 +7,7 @@ readonly REPOSITORY_ROOT
 # shellcheck source=../backup/taptime-restore-verify
 source "$REPOSITORY_ROOT/infrastructure/backup/taptime-restore-verify"
 
-readonly IMAGE="${TAPTIME_PITR_TEST_IMAGE:-postgres:17.10-bookworm}"
+readonly IMAGE="${TAPTIME_PITR_TEST_IMAGE:-postgres:17.12-bookworm}"
 readonly RECOVERY_TIMEOUT_SECONDS="${TAPTIME_PITR_TEST_TIMEOUT_SECONDS:-120}"
 readonly RECOVERY_POLL_SECONDS="${TAPTIME_PITR_TEST_POLL_SECONDS:-1}"
 [[ "$RECOVERY_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ \

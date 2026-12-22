@@ -1,10 +1,9 @@
 import NfcManager, { NfcError, NfcEvents, NfcTech, type TagEvent } from 'react-native-nfc-manager';
 import { SECOND_TAP_MESSAGE } from './SunLink';
 import { readCardProof } from './SunCardRead';
-import { iosChannel } from './CardChannel';
-import type { CardChannel } from '../administration/SunCardSetup';
+import { iosChannel, type SetupCardChannel } from './CardChannel';
 import { Alert } from 'react-native';
-import type { NfcScanCaptureResult } from '@taptime/core';
+import type { NfcScanCaptureResult, Timestamp } from '@taptime/core';
 import { recordNfcDiagnostic, type NfcDiagnosticPhase } from './IosNfcDiagnostics';
 
 export interface ConnectedTagSession {
@@ -14,8 +13,8 @@ export interface ConnectedTagSession {
   afterClosed(action: () => void): void;
   diagnose(phase: NfcDiagnosticPhase): void;
 }
-export type TagActionResult = { status: 'succeeded'; message?: string } | { status: 'failed'; message: string; waitForCard?: boolean } | { status: 'cancelled' };
-export type CapturedTagAction = (capture: Extract<NfcScanCaptureResult, { status: 'captured' }>, session?: ConnectedTagSession, card?: CardChannel) => Promise<TagActionResult | void>;
+export type TagActionResult = { status: 'succeeded'; message?: string } | { status: 'failed'; message: string; waitForCard?: boolean; waitForClose?: boolean } | { status: 'cancelled' };
+export type CapturedTagAction = (capture: Extract<NfcScanCaptureResult, { status: 'captured' }>, session?: ConnectedTagSession, card?: SetupCardChannel) => Promise<TagActionResult | void>;
 
 export function isIosTagReaderSupported(): Promise<boolean> {
   // 3.17.2 implements the technology argument in JS/native but omits it from index.d.ts.
@@ -29,7 +28,8 @@ export class IosNfcSession {
 
   constructor(
     private readonly start: () => Promise<void>,
-    private readonly normalize: (tag: TagEvent) => NfcScanCaptureResult,
+    private readonly normalize: (tag: TagEvent, at: Timestamp) => NfcScanCaptureResult,
+    private readonly captureTimestamp: () => Timestamp,
     private readonly timeoutMilliseconds: number,
   ) {}
 
@@ -125,12 +125,13 @@ export class IosNfcSession {
         await NfcManager.requestTechnology([NfcTech.IsoDep, NfcTech.MifareIOS], {
           alertMessage: secondTap ? SECOND_TAP_MESSAGE : 'Halte dein iPhone an die Karte.',
         });
+        const connectedAt = this.captureTimestamp();
         diagnose('connected');
         if (outcome !== null) return;
         const tag = await NfcManager.getTag();
         diagnose('read');
         if (outcome !== null) return;
-        const capture = tag === null ? { status: 'unreadable' as const } : this.normalize(tag);
+        const capture = tag === null ? { status: 'unreadable' as const } : this.normalize(tag, connectedAt);
         const proof = capture.status === 'captured' && tag?.id?.length === 14
           ? await readCardProof(await iosChannel(tag).catch(() => undefined)) : undefined;
         if (outcome === null) finish(capture.status === 'captured' && proof ? { ...capture, sunProof: proof } : capture);
@@ -159,14 +160,14 @@ export class IosNfcSession {
     let resolve!: (value: NfcScanCaptureResult) => void;
     const result = new Promise<NfcScanCaptureResult>(done => { resolve = done; });
     let requested = false, closed = false, closing = false, workDone = false, delivered = false;
-    let acknowledged = false, cleanupExpired = false, sent = false, retries = 0;
+    let waitForClose = false, acknowledged = false, cleanupExpired = false, sent = false, retries = 0;
     let outcome: NfcScanCaptureResult | null = null;
     let interrupted: NfcScanCaptureResult | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
     const closedActions: (() => void)[] = [];
     const release = () => {
-      if (workDone && outcome !== null && (!requested || closed || acknowledged || cleanupExpired)) {
+      if (workDone && outcome !== null && (!requested || closed || (acknowledged && !waitForClose) || cleanupExpired)) {
         if (!delivered) { delivered = true; resolve(outcome); }
       }
       // A late native reset must never be allowed to tear down a newer session.
@@ -179,6 +180,8 @@ export class IosNfcSession {
       if (cleanupTimer !== undefined) return;
       cleanupTimer = setTimeout(() => {
         cleanupExpired = true; diagnose('deadline_expired');
+        // An overwrite dialog must not race the native sheet or start a second reader before reset.
+        if (waitForClose && !closed) outcome = { status: 'unavailable' };
         // Bound abandoned native I/O, never replace a dispatched server response.
         if ((!sent || workDone) && !delivered) { delivered = true; resolve(outcome ?? interrupted ?? { status: 'unavailable' }); }
         release();
@@ -187,6 +190,7 @@ export class IosNfcSession {
     const closeWindow = (completion: TagActionResult) => {
       if (closing || closed || !requested) { release(); return; }
       closing = true;
+      waitForClose = completion.status === 'failed' && completion.waitForClose === true;
       clearTimeout(timer);
       boundCleanup();
       void (async () => {
@@ -230,7 +234,7 @@ export class IosNfcSession {
             if (!control.isOpen()) return false;
             const tag = await NfcManager.getTag();
             if (!control.isOpen()) return false;
-            const capture = tag === null ? null : this.normalize(tag);
+            const capture = tag === null ? null : this.normalize(tag, this.captureTimestamp());
             if (capture?.status !== 'captured' || capture.payload !== payload) continue;
             await NfcManager.setAlertMessageIOS('Karte wird eingerichtet … nicht wegnehmen.');
             return control.isOpen();
@@ -265,7 +269,7 @@ export class IosNfcSession {
         if (!control.isOpen()) return;
         const tag = await NfcManager.getTag(); diagnose('read');
         if (!control.isOpen()) return;
-        const capture = tag === null ? { status: 'unreadable' as const } : this.normalize(tag);
+        const capture = tag === null ? { status: 'unreadable' as const } : this.normalize(tag, this.captureTimestamp());
         if (capture.status !== 'captured') {
           outcome = capture; closeWindow({ status: 'failed', message: 'Karte nicht lesbar. Bitte versuche es erneut.' }); return;
         }
@@ -288,7 +292,7 @@ export class IosNfcSession {
           await NfcManager.restartTechnologyRequestIOS();
           if (!control.isOpen()) return;
           const next = await NfcManager.getTag();
-          const rediscovered = next && this.normalize(next);
+          const rediscovered = next && this.normalize(next, this.captureTimestamp());
           if (next && rediscovered?.status === 'captured' && rediscovered.payload === capture.payload && control.isOpen()) {
             await NfcManager.setAlertMessageIOS('Karte wird eingerichtet … nicht wegnehmen.');
             const fresh = await iosChannel(next);

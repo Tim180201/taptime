@@ -10,7 +10,7 @@ import type { AdminWebCapability } from '../src/contracts';
 beforeAll(()=>{HTMLDialogElement.prototype.showModal=function(){this.open=true;};HTMLDialogElement.prototype.close=function(){this.open=false;};});
 afterEach(cleanup);
 it('T101 customer rename has a field hint and no management call',()=>{
- const manageCustomer=vi.fn();render(<CustomerManagement customer={{customerId:'one',displayName:'Alex'}} administration={{manageCustomer} as unknown as AdminWebCapability} onSaved={()=>{}}/>);
+ const manageCustomer=vi.fn();render(<CustomerManagement customer={{customerId:'one',displayName:'Alex',rowVersion:1}} administration={{manageCustomer} as unknown as AdminWebCapability} onSaved={()=>{}}/>);
  fireEvent.click(screen.getByText('Kunde umbenennen'));const field=screen.getByLabelText('Neuer Kundenname');fireEvent.change(field,{target:{value:' '}});fireEvent.click(screen.getByText('Namen speichern'));
  expect(manageCustomer).not.toHaveBeenCalled();expect(field).toHaveFocus();expect(field).toHaveAttribute('aria-invalid','true');expect(document.getElementById(field.getAttribute('aria-describedby')!)).toHaveAttribute('role','alert');fireEvent.change(field,{target:{value:'Alex B'}});expect(field).not.toHaveAttribute('aria-invalid');
 });

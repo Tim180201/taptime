@@ -19,3 +19,14 @@ export async function confirmCardSetup(organizationId: string): Promise<boolean>
   if (confirmed) await store.setItemAsync(key, '1', options).catch(() => undefined);
   return confirmed;
 }
+
+export function confirmCardOverwrite(): Promise<boolean> {
+  return new Promise(resolve => {
+    Alert.alert('Karteninhalt ersetzen?',
+      'Die bisherigen Daten gehen verloren. Wenn du sie ersetzen möchtest, halte danach dieselbe Karte noch einmal ans Handy.',
+      [
+        { text: 'Abbrechen', style: 'cancel', onPress: () => resolve(false) },
+        { text: 'Inhalt ersetzen', style: 'destructive', onPress: () => resolve(true) },
+      ], { cancelable: true, onDismiss: () => resolve(false) });
+  });
+}

@@ -153,3 +153,25 @@ it('T138: a running entry and its day use the same transaction time as the perso
   expect(result.days.find((d:any)=>d.date==='2026-07-21').running).toBe(true);
   expect(result.days.reduce((sum:number,d:any)=>sum+d.workDurationSeconds,0)).toBe(result.person.workDurationSeconds);
 }));
+
+it('includes the customer version only in authorized portal management details',async()=>{
+  const coordinator=new MobileWorkReadCoordinator(pool,pool,verifier,Buffer.alloc(32,138).toString('base64url'));
+  const request={customerId:ids.customerA,expectedMembershipId:admin.member,cursor:null,limit:10,
+    fromInclusive:'2026-09-30T22:00:00.000Z',toExclusive:'2026-10-31T23:00:00.000Z'};
+  const command={accessToken:tokens.adminA,request,includeWorkMode:true};
+  const portal={...command,includeCustomerVersion:true};
+  const version=Number((await pool.query('SELECT row_version FROM taptime_server.customers WHERE id=$1',[ids.customerA])).rows[0].row_version);
+  expect(await coordinator.querySearch('customer_detail',portal)).toMatchObject({status:'succeeded',response:{
+    scope:'people',version:'customer-hours.detail.v3',customer:{customerId:ids.customerA,rowVersion:version}}});
+  const app=await coordinator.querySearch('customer_detail',command);
+  expect(app).toMatchObject({status:'succeeded',response:{version:'customer-hours.detail.v1'}});
+  expect(app).not.toHaveProperty('response.customer.rowVersion');
+  const self={...portal,accessToken:tokens.employeeA,request:{...request,expectedMembershipId:employee.member}};
+  for(const enabled of [false,true]){
+    await pool.query('UPDATE taptime_server.organizations SET work_mode_enabled=$1,row_version=row_version+1 WHERE id=$2',[enabled,admin.org]);
+    const own=await coordinator.querySearch('customer_detail',self);
+    expect(own).toMatchObject({status:'succeeded',response:{scope:'self',version:enabled?'customer-hours.detail.v2':'customer-hours.detail.v1'}});
+    expect(own).not.toHaveProperty('response.customer.rowVersion');
+  }
+  expect(await coordinator.querySearch('customer_detail',{...portal,request:{...request,customerId:ids.customerB}})).toEqual({status:'not_found'});
+});

@@ -13,7 +13,7 @@ import type {
   MobileWorkSessionReader,
   MobileWorkState,
 } from './contracts';
-import type { ManualOfflineCapturePort } from '../offline/OfflineCaptureCoordinator';
+import type { ManualOfflineCapturePort, SavePausedStop } from '../offline/OfflineCaptureCoordinator';
 
 export interface CaptureConnectivityPort {
   get(): Promise<boolean>;
@@ -55,7 +55,7 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
   private ownTimeCursors = new Set<string>();
   private boundSessionGeneration: number | null = null;
   private pendingManualEventIds: string[] = [];
-  private readonly pendingCapture = new Map<string, {before:MobileOwnTimeQueryResponse; followup?:SafeWorkTarget}>();
+  private readonly pendingCapture = new Map<string, {before:MobileOwnTimeQueryResponse}>();
   private manualAcknowledgementFlight: Promise<void> | null = null;
   private manualAcknowledgementRequested = false;
   private pendingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -414,18 +414,20 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
   async triggerBreak(): Promise<void> { await this.guardCapture(() => this.capture('break')); }
 
   async stopActiveTime(): Promise<void> {
-    return this.guardCapture(() => this.captureActiveStop());
-  }
-
-  private async captureActiveStop(): Promise<void> {
     const current = this.state;
-    if (current.status !== 'ready' || !current.ownTime.activeRecord?.targetId) return;
+    const snapshot = this.session.capture();
+    if (!snapshot || current.status !== 'ready' || !current.ownTime.activeRecord?.targetId) return;
     const active = current.ownTime.activeRecord;
     const target:SafeWorkTarget = {targetType:active.targetType,targetId:active.targetId!,displayName:active.targetDisplayName};
-    await this.capture(active.breakStartedAt ? 'break' : target, active.breakStartedAt ? target : undefined);
+    const save = active.breakStartedAt ? this.offlineCapture?.preparePausedStop?.(target) : undefined;
+    return this.guardCapture(async () => {
+      const latest = this.state.status === 'ready' && this.state.ownTime.activeRecord;
+      if (!this.session.isCurrent(snapshot) || !latest || !sameStopRecord(active, latest)) return;
+      await this.capture(active.breakStartedAt ? 'break' : target, active.breakStartedAt ? target : undefined, undefined, save);
+    });
   }
 
-  private async capture(target: SafeWorkTarget | 'break', followup?: SafeWorkTarget, workMode?: WorkMode): Promise<void> {
+  private async capture(target: SafeWorkTarget | 'break', followup?: SafeWorkTarget, workMode?: WorkMode, save?: SavePausedStop): Promise<void> {
     const snapshot = this.session.capture(), current = this.state;
     if (!snapshot || current.status !== 'ready' || current.submitting || current.capturePending) return;
     const generation = ++this.generation, before = current.ownTime;
@@ -438,7 +440,7 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
     if(generation!==this.generation || !this.session.isCurrent(snapshot))return;
     try {
       if (this.offlineCapture) {
-        await this.enqueueCapture(target, before, followup, workMode);
+        await this.enqueueCapture(target, before, followup, workMode, save);
         return;
       }
       let result = target === 'break' ? await this.api.triggerBreak?.(snapshot.session.membershipId)
@@ -456,12 +458,14 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
     }
   }
 
-  private async enqueueCapture(target: SafeWorkTarget | 'break', before:MobileOwnTimeQueryResponse, followup?:SafeWorkTarget, workMode?: WorkMode):Promise<void> {
+  private async enqueueCapture(target: SafeWorkTarget | 'break', before:MobileOwnTimeQueryResponse, followup?:SafeWorkTarget, workMode?: WorkMode, save?: SavePausedStop):Promise<void> {
     const snapshot=this.session.capture(), generation=this.generation;
-    const result=target==='break' ? await this.offlineCapture!.captureBreak?.(...(followup ? [true] as const : [])) : await this.offlineCapture!.captureManual(target,...(workMode ? [workMode] as const : []));
+    const result = followup ? await save?.() : target === 'break'
+      ? await this.offlineCapture!.captureBreak?.()
+      : await this.offlineCapture!.captureManual(target,...(workMode ? [workMode] as const : []));
     if (!snapshot || generation!==this.generation || !this.session.isCurrent(snapshot) || this.state.status!=='ready') return;
     if (result?.status==='saved') {
-      this.pendingCapture.set(result.workEventId,{before,followup});
+      this.pendingCapture.set(result.workEventId,{before});
       this.pendingManualEventIds.push(result.workEventId);
     }
     this.setState({...this.state,submitting:result?.status==='saved' && this.offlineCapture?.readManualAcknowledgement!==undefined,
@@ -505,17 +509,6 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
       this.setState({...this.state,workModeEnabled:snapshot.session.workModeEnabled,ownTime:freezeOwnTime(ownTime),targets:result.targets,targetsSearch,targetsBusy:false,targetsFailed:false,
         submitting:false,capturePending,loadingMore:false,outcome:capturePending?'pending':outcome,feedback:capturePending?null:captureFeedback(outcome,before,ownTime)});
     } else this.setState({status:'unavailable',message:'Bestätigte Zeiten konnten nicht neu geladen werden. Bitte erneut laden.'});
-  }
-
-  private async enqueueFollowup(continuedFrom:string,target:SafeWorkTarget,before:MobileOwnTimeQueryResponse,generation:number):Promise<void> {
-    const snapshot=this.session.capture();
-    const result=await this.offlineCapture!.captureManual(target,undefined,continuedFrom).catch(()=>({status:'unavailable' as const}));
-    if(!snapshot || generation!==this.generation || !this.session.isCurrent(snapshot) || this.state.status!=='ready')return;
-    if(result.status==='saved') {
-      this.pendingCapture.set(result.workEventId,{before});this.pendingManualEventIds.push(result.workEventId);
-      this.setState({...this.state,submitting:true,capturePending:true,outcome:'pending'});
-      this.armPendingScreen();
-    } else await this.reloadAfterCapture('rejected',before,generation);
   }
 
   private setState(state: MobileWorkState): void {
@@ -585,16 +578,12 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
         || acknowledgement.status === 'protected'
       ) {
         if(acknowledgement?.status==='review_pending' || acknowledgement?.status==='protected') {
-          const context=this.pendingCapture.get(workEventId);
-          if(context)this.pendingCapture.set(workEventId,{before:context.before});
           if(this.state.status==='ready')this.setState({...this.state,submitting:false,outcome:'pending'});
           if(this.offlineCapture?.hasUnconfirmedCapture && !await this.hasUnconfirmedCapture())await this.refresh();
         }
         return;
       }
       if(acknowledgement.status==='rejected') {
-        const context=this.pendingCapture.get(workEventId);
-        if(context)this.pendingCapture.set(workEventId,{before:context.before});
         this.releasePendingScreen();
         return;
       }
@@ -613,10 +602,6 @@ export class MobileWorkCoordinator implements MobileWorkCapability {
       const generation = ++this.generation;
       this.ownTimeCursors.clear();
       this.setState({...current,submitting:true,loadingMore:false});
-      if (context?.followup && outcome==='break_stopped') {
-        await this.enqueueFollowup(workEventId,context.followup,context.before,generation);
-        continue;
-      }
       await this.reloadAfterCapture(outcome,context?.before??current.ownTime,generation);
     }
     if(this.state.status==='ready' && this.state.capturePending && !await this.hasUnconfirmedCapture())await this.refresh();
@@ -658,11 +643,12 @@ function sameOwnTimeFrame(
       current.activeRecord === null
         ? next.activeRecord === null
         : next.activeRecord !== null
-          && sameOwnTimeRecord(current.activeRecord, next.activeRecord)
+          && current.activeRecord.targetDisplayName === next.activeRecord.targetDisplayName
+          && sameStopRecord(current.activeRecord, next.activeRecord)
     );
 }
 
-function sameOwnTimeRecord(
+function sameStopRecord(
   left: NonNullable<Extract<MobileWorkState, { status: 'ready' }>['ownTime']['activeRecord']>,
   right: NonNullable<Extract<MobileWorkState, { status: 'ready' }>['ownTime']['activeRecord']>,
 ): boolean {
@@ -670,7 +656,6 @@ function sameOwnTimeRecord(
     && left.timeRecordId === right.timeRecordId
     && left.source === right.source
     && left.targetType === right.targetType
-    && left.targetDisplayName === right.targetDisplayName
     && left.status === right.status
     && left.startedAt === right.startedAt
     && left.stoppedAt === right.stoppedAt

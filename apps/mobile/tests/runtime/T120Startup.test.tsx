@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { createRoot } from 'react-dom/client';
 import { createElement as h, useLayoutEffect } from 'react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -16,10 +17,10 @@ vi.mock('../../src/demo/DemoMobileApp', () => ({ DemoMobileApp: () => h('div', {
 vi.mock('../../src/validation/PhysicalValidationMobileApp', () => ({ PhysicalValidationMobileApp: () => h('div', {}, 'Validierung bereit') }));
 vi.mock('react-native', () => {
   const flatten = (value: any): any => Array.isArray(value) ? Object.assign({}, ...value.map(flatten)) : value ?? {};
-  const element = ({ children, accessibilityLabel, accessibilityRole, testID, style, onLayout, ...props }: any) => {
+  const element = ({ children, accessibilityLabel, accessibilityRole, testID, style, onLayout, onPress, ...props }: any) => {
     useLayoutEffect(() => { onLayout?.({ nativeEvent: { layout: { width: 390, height: 844 } } }); }, [onLayout]);
     return h('div', { 'aria-label': accessibilityLabel, role: accessibilityRole === 'header' ? 'heading' : accessibilityRole,
-      'data-testid': testID, 'data-style': JSON.stringify(flatten(style)) }, children);
+      onClick:onPress, 'data-testid': testID, 'data-style': JSON.stringify(flatten(style)) }, children);
   };
   return { useColorScheme: () => 'dark', View: element, Text: element, ScrollView: element, Image: element, Pressable: element, TextInput: element,
     Platform: { OS: 'android' }, StyleSheet: { create: (s: any) => s, flatten },
@@ -97,4 +98,83 @@ it.each(['R1', 'R2', 'S1', 'S2', 'S3', 'S4', 'S5', 'S7'] as const)('T120 reveals
   expect(screen.getByText(`Code ${code}`)).toBeTruthy();
   expect(probe.hide).toHaveBeenCalled();
   expect(screen.queryByLabelText(`${APP_NAME} wird gestartet`)).toBeNull();
+});
+
+it('recovers the view without logging details or stopping the running capture service', async () => {
+  const control = runtime({status:'unauthenticated',reason:'not_signed_in'});
+  const runtimeInstance = probe.creation.runtime;
+  const stop = vi.spyOn(runtimeInstance, 'stop');
+  const log = vi.spyOn(console,'error').mockImplementation(() => {});
+  const container = document.body.appendChild(document.createElement('div'));
+  // The host renderer has its own diagnostic hook, independent of the app.
+  const root = createRoot(container, {onCaughtError: vi.fn()});
+  try {
+    await act(async () => root.render(h(ProductMobileApp)));
+    await act(async () => control.finish());
+    const broken = {get status() {throw Error('private@example.test');}} as unknown as MobileSessionState;
+    await act(async () => control.publish(broken));
+    expect(document.body.textContent).not.toContain('private@example.test');
+    expect(log).not.toHaveBeenCalled();
+    await act(async () => control.publish({status:'unauthenticated',reason:'not_signed_in'}));
+    await act(async () => screen.getByText('Neu laden').click());
+    expect(screen.getByTestId('email-input')).toBeTruthy();
+    expect(stop).not.toHaveBeenCalled();
+  } finally { await act(async () => root.unmount()); container.remove(); log.mockRestore(); }
+});
+
+it('recovers even when the runtime factory itself throws during the first render',async()=>{
+  vi.stubGlobal('__DEV__',false);
+  vi.stubEnv('EXPO_PUBLIC_TAPTIME_RUNTIME_VARIANT','');
+  vi.stubEnv('EXPO_PUBLIC_TAPTIME_DEMO_MODE','false');
+  const {default: App}=await import('../../App');
+  const container=document.body.appendChild(document.createElement('div'));
+  const root=createRoot(container,{onCaughtError:vi.fn()});
+  try {
+    probe.creation={get status(){throw Error('private@example.test');}};
+    await act(async()=>root.render(h(App)));
+    expect(probe.hide).toHaveBeenCalled();
+    expect(container.textContent).not.toContain('private@example.test');
+    const control=runtime({status:'unauthenticated',reason:'not_signed_in'});
+    await act(async()=>screen.getByText('Neu laden').click());
+    await act(async()=>control.finish());
+    expect(screen.getByTestId('email-input')).toBeTruthy();
+  } finally { await act(async()=>root.unmount()); container.remove(); }
+});
+
+// VORPRUEFUNG T-181 F3
+it('T181 F3 keeps display error details out of the RN console pipeline', async () => {
+  // Use the installed Flow handlers up to RN's native reporting boundary.
+  const {createRequire} = await import('node:module');
+  const require = createRequire(import.meta.url);
+  const {transformFileSync} = require('@babel/core');
+  const path = require('node:path');
+  const rn = path.dirname(require.resolve('react-native/package.json'));
+  function load(file:string, dependencies:Record<string,unknown>) {
+    const {code} = transformFileSync(path.join(rn,file),{
+      configFile:false, babelrc:false, plugins:[
+        require.resolve('babel-plugin-syntax-hermes-parser'),
+        require.resolve('@babel/plugin-transform-flow-strip-types'),
+        require.resolve('@babel/plugin-transform-modules-commonjs'),
+      ],
+    });
+    const output:Record<string,any> = {};
+    new Function('exports','require',code)(output,(name:string) => dependencies[name] ?? require(name));
+    return output;
+  }
+  const manager = load('Libraries/Core/ExceptionsManager.js',{});
+  const handlers = load('src/private/renderer/errorhandling/ErrorHandlers.js',{
+    '../../../../Libraries/Core/ExceptionsManager':manager,
+  });
+  const messages:string[] = [];
+  vi.stubGlobal('RN$handleException',(error:Error,_fatal:boolean,logToConsole:boolean)=>{
+    if (logToConsole) messages.push(error.message);
+    return true;
+  });
+  const control = runtime({status:'unauthenticated',reason:'not_signed_in'});
+  const view = render(h(ProductMobileApp),{onCaughtError:handlers.onCaughtError});
+  await act(async()=>control.finish());
+  await act(async()=>control.publish({get status(){throw Error('testperson@example.test');}} as unknown as MobileSessionState));
+  expect(view.getByRole('alert').textContent).not.toContain('testperson');
+  expect(view.getByRole('button',{name:'Neu laden'})).toBeTruthy();
+  expect(messages.join(' ')).not.toContain('testperson@example.test');
 });

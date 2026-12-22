@@ -16,15 +16,19 @@ export interface ResolvedCard {
 }
 
 export const SECOND_TAP_MESSAGE = 'Kein Netz. Halte die Karte noch einmal kurz an dein iPhone.';
-export type LinkNotice = 'sign_in' | 'duplicate' | 'second_tap' | 'unassigned' | 'unavailable';
+export type LinkCaptureResult = 'saved' | 'unassigned' | 'not_saved' | 'unknown';
+const receipts = ['duplicate', 'sign_in', 'unavailable', 'unassigned', 'not_saved', 'unknown'] as const;
+type Receipt = typeof receipts[number];
+export type LinkNotice = Receipt | 'second_tap' | 'full';
 type Lookup = ResolvedCard | 'second_tap' | 'unassigned' | 'sign_in' | 'unavailable';
 
 export interface LinkSession {
   readonly organizationId: string;
+  readonly membershipId: string;
   readonly offline: boolean;
   current(): boolean;
-  capture(card: ResolvedCard, proof: SunProof, occurredAt: string): Promise<void>;
-  readAgain(): Promise<void>;
+  capture(card: ResolvedCard, proof: SunProof, occurredAt: string): Promise<LinkCaptureResult>;
+  readAgain(): Promise<LinkCaptureResult>;
 }
 
 function decodeContext(body: string): ResolvedCard | null {
@@ -39,29 +43,48 @@ function decodeContext(body: string): ResolvedCard | null {
   return { assignmentId, nfcTagId, customerId: subject.target.targetId };
 }
 
-// Store only one-way fingerprints. Each page stays below the SecureStore size warning.
-// Replace the oldest entry in place so interruption cannot remove a newer receipt.
-async function claim(store: CardStore, link: string, now: number): Promise<boolean> {
+// A two-field entry is either an old claim or an interrupted operation. Both block
+// redelivery without asserting success. No URL, proof, person or event data is stored.
+type Entry = [string, number, string?];
+async function claim(store: CardStore, link: string, now: number, session: LinkSession): Promise<Receipt | 'full' | ((result: Receipt) => Promise<void>)> {
   const digest = mobileSha256Hex(new TextEncoder().encode(link));
+  // Suppress a replay on the entire device, but show an outcome only to its
+  // owner. A per-link fingerprint avoids a stable identifier and fits the
+  // existing SecureStore pages (20 entries below 2 KiB).
+  const fingerprint = (result: Receipt) => mobileSha256Hex(new TextEncoder().encode(
+    JSON.stringify([digest, session.organizationId, session.membershipId, result]),
+  )).slice(0, 16);
   const pages = await Promise.all(Array.from({ length: 5 }, async (_, i) => {
     const key = 'nfc.card-links.v1.' + i;
-    const entries: [string, number][] = JSON.parse(await store.read(key) ?? '[]');
+    const entries: Entry[] = JSON.parse(await store.read(key) ?? '[]');
     const current = entries.filter(([, at]) => at > now - 86_400_000);
     return { key, entries: current, expired: current.length !== entries.length };
   }));
-  if (pages.some(page => page.entries.some(([hash]) => hash === digest))) return false;
-  const page = pages.find(p => p.entries.length < 20)
-    ?? pages.reduce((a, b) => a.entries[0][1] <= b.entries[0][1] ? a : b);
+  for (const page of pages) {
+    const existing = page.entries.find(([hash]) => hash === digest);
+    if (existing) return receipts.find(result => fingerprint(result) === existing[2]) ?? 'unknown';
+  }
+  // Even an interrupted claim may already have appended an event. Keep every
+  // live claim until expiry, including claims belonging to another account.
+  const page = pages.find(p => p.entries.length < 20);
+  if (!page) return 'full';
   // Finish cleanup before claiming the link. A failed cleanup must not consume a tap.
   for (const other of pages) {
     if (other !== page && other.expired) await store.write(other.key, JSON.stringify(other.entries));
   }
-  await store.write(page.key, JSON.stringify([...page.entries.slice(-19), [digest, now]]));
-  return true;
+  const entry: Entry = [digest, now];
+  const entries = [...page.entries, entry];
+  // Persist the claim before any possible append. If the second write fails, leave it in place.
+  await store.write(page.key, JSON.stringify(entries));
+  return async result => {
+    entry[2] = fingerprint(result);
+    await store.write(page.key, JSON.stringify(entries));
+  };
 }
 
 export class SunLinkReceiver {
-  private serial = Promise.resolve();
+  // Overlapping runtime lifetimes share the same SecureStore.
+  private static serial = Promise.resolve();
 
   constructor(
     private readonly api: URL,
@@ -74,22 +97,29 @@ export class SunLinkReceiver {
     const proof = proofFromLink(link);
     if (!proof) return Promise.resolve();
     const at = this.now();
-    const task = this.serial.then(async () => {
+    const task = SunLinkReceiver.serial.then(async () => {
       if (!session) { notice('sign_in'); return; }
       if (!session.current()) return;
-      const fresh = await claim(this.store, link, at);
+      const receipt = await claim(this.store, link, at, session);
       if (!session.current()) return;
-      if (!fresh) { notice('duplicate'); return; }
+      if (typeof receipt === 'string' && receipt !== 'full') { notice(receipt); return; }
       const result = session.offline ? 'second_tap' : await this.lookup(session.organizationId, proof);
       if (!session.current()) return;
-      if (typeof result === 'string') {
+      if (typeof result === 'string' && result !== 'second_tap') {
         notice(result);
-        if (result === 'second_tap') await session.readAgain();
+        if (receipt !== 'full') await receipt(result).catch(() => undefined);
         return;
       }
-      await session.capture(result, proof, new Date(at).toISOString());
-    }).catch(() => { if (session?.current()) notice('unavailable'); });
-    this.serial = task;
+      // Lookup alone is harmless. Neither capture path may run without a durable claim.
+      if (receipt === 'full') { notice('full'); return; }
+      if (result === 'second_tap') notice(result);
+      const captured = result === 'second_tap'
+        ? await session.readAgain()
+        : await session.capture(result, proof, new Date(at).toISOString());
+      // The first delivery already has live feedback. Never replace it with a storage error.
+      await receipt(captured === 'saved' ? 'duplicate' : captured).catch(() => undefined);
+    }).catch(() => { if (session?.current()) notice('unknown'); });
+    SunLinkReceiver.serial = task;
     return task;
   }
 

@@ -202,7 +202,11 @@ beforeAll(async () => {
   apiOrigin = serverOrigin(runtime.server);
 }, 30_000);
 
+// Keep event spacing deterministic while sending fresh online captures.
+let captureAnchor: number;
+const freshAt = (offsetMs=0) => new Date(captureAnchor+offsetMs).toISOString();
 beforeEach(async () => {
+  captureAnchor=Date.now()-60_000;
   rateLimitTime += 60_000;
   diagnostics.length = 0;
   await resetAndSeedC2(installerPool, jwks.issuerA);
@@ -448,7 +452,7 @@ describe('C2 package, runtime composition, and least privilege', () => {
           assignmentId: NfcAssignmentId(ids.assignmentA),
           nfcTagId: NfcTagId(ids.tagA),
           target: customerAssignmentTarget(CustomerId(ids.customerA)),
-          occurredAt: createTimestamp('2026-07-13T08:00:00.000Z'),
+          occurredAt: createTimestamp(freshAt(0)),
         },
         receipt: { id: uuid('6', 901), attemptNumber: 1 },
       };
@@ -989,6 +993,49 @@ describe('B5-backed scan-context route', () => {
 });
 
 describe('B6-backed server-canonical lifecycle route', () => {
+  it.each(['/v1/lifecycle-events','/v2/lifecycle-events'])('keeps old evidence on %s and acknowledges the exact retry',async path=>{
+    const body=lifecycleBody({event:701,receipt:701,occurredAt:freshAt(-5*60_000)});
+    const actor=await token(ids.subjectA);
+    for(const idempotentRetry of [false,true]) {
+      const result=await postProduct(path,actor,body);
+      expect(result.status).toBe(202);
+      expect(JSON.parse(result.text)).toEqual({status:'deferred',evidenceStored:true,idempotentRetry,
+        workEventId:body.workEvent.id,receiptId:body.receipt.id});
+    }
+    const proof=await installerPool.query(`SELECT a.payload->>'reason' AS reason,d.work_event_id FROM taptime_server.audit_events a
+      LEFT JOIN taptime_server.canonical_decisions d USING(organization_id,work_event_id)
+      WHERE a.event_type='LifecycleDeferred' AND a.work_event_id=$1`,[body.workEvent.id]);
+    expect(proof.rows).toEqual([{reason:'automatic_window_elapsed',work_event_id:null}]);
+  });
+
+  it('keeps an old queued v1 receipt after closing and names the reason in the current review reader',async()=>{
+    const c=await installerPool.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query(`SELECT set_config('app.organization_id',$1,true),set_config('app.user_id',user_id::text,true),
+        set_config('app.membership_id',id::text,true),set_config('app.membership_role',role,true)
+        FROM taptime_server.memberships WHERE id=$2`,[ids.organizationA,ids.membershipA2]);
+      await c.query('SET LOCAL ROLE taptime_time_review_writer');
+      expect((await c.query("SELECT taptime_server.close_month_v1('2026-09-01') AS result")).rows[0].result.closed).toBeTruthy();
+      await c.query('COMMIT');
+      const body=lifecycleBody({event:702,receipt:702,occurredAt:'2026-09-15T12:00:00.000Z'});
+      for(const idempotentRetry of [false,true]) {
+        const response=await postProduct('/v1/lifecycle-events',await token(ids.subjectA),body);
+        expect(response.status).toBe(202);
+        expect(JSON.parse(response.text)).toEqual({status:'deferred',evidenceStored:true,idempotentRetry,
+          workEventId:body.workEvent.id,receiptId:body.receipt.id});
+      }
+      await c.query('BEGIN');
+      const user=(await c.query(`SELECT set_config('app.organization_id',$1,true),set_config('app.user_id',user_id::text,true),
+        set_config('app.membership_id',id::text,true),set_config('app.membership_role',role,true),user_id
+        FROM taptime_server.memberships WHERE id=$2`,[ids.organizationA,ids.membershipA2])).rows[0].user_id;
+      await c.query('SET LOCAL ROLE taptime_time_review_reader');
+      const page=await c.query('SELECT review_reason FROM taptime_server.read_time_review_items_v5($1,$2,$3,NULL,NULL,100) WHERE review_item_id=$4',
+        [ids.organizationA,user,ids.membershipA2,body.workEvent.id]);
+      expect(page.rows).toEqual([{review_reason:'month_closed'}]);
+    } finally {await c.query('ROLLBACK');c.release();}
+  });
+
   it('maps a genuine Core Start to exact synchronized HTTP output', async () => {
     const body = lifecycleBody({ event: 1, receipt: 1 });
     const response = await postLifecycle(body);
@@ -1011,7 +1058,7 @@ describe('B6-backed server-canonical lifecycle route', () => {
       const stop = lifecycleBody({
         event: 11,
         receipt: 11,
-        occurredAt: '2026-07-13T08:00:05.000Z',
+        occurredAt: freshAt(5000),
       });
       expect(JSON.parse((await postLifecycle(stop)).text)).toMatchObject({
         status: 'synchronized',
@@ -1026,7 +1073,7 @@ describe('B6-backed server-canonical lifecycle route', () => {
       const duplicate = lifecycleBody({
         event: 13,
         receipt: 13,
-        occurredAt: '2026-07-13T08:00:04.999Z',
+        occurredAt: freshAt(4999),
       });
       expect(JSON.parse((await postLifecycle(duplicate)).text)).toMatchObject({
         status: 'synchronized',
@@ -1048,7 +1095,7 @@ describe('B6-backed server-canonical lifecycle route', () => {
         assignmentId: ids.otherAssignmentA,
         nfcTagId: ids.otherTagA,
         targetId: ids.otherCustomerA,
-        occurredAt: '2026-07-13T08:00:10.000Z',
+        occurredAt: freshAt(10000),
       });
       expect(JSON.parse((await postLifecycle(otherTarget)).text)).toMatchObject({
         status: 'synchronized',
@@ -1063,12 +1110,12 @@ describe('B6-backed server-canonical lifecycle route', () => {
       await postLifecycle(lifecycleBody({
         event: 16,
         receipt: 16,
-        occurredAt: '2026-07-13T08:00:05.000Z',
+        occurredAt: freshAt(5000),
       }));
       const escalation = lifecycleBody({
         event: 17,
         receipt: 17,
-        occurredAt: '2026-07-13T08:00:04.999Z',
+        occurredAt: freshAt(4999),
       });
       expect(JSON.parse((await postLifecycle(escalation)).text)).toMatchObject({
         status: 'synchronized',
@@ -1224,7 +1271,7 @@ describe('B6-backed server-canonical lifecycle route', () => {
     const body = lifecycleBody({ event: 40, receipt: 40 });
     expect((await postLifecycle(body)).status).toBe(200);
     const changed = structuredClone(body);
-    changed.workEvent.occurredAt = '2026-07-13T08:00:10.000Z';
+    changed.workEvent.occurredAt = freshAt(10000);
     changed.receipt.id = uuid('6', 41);
     const response = await postLifecycle(changed);
     expect(response.status).toBe(409);
@@ -1625,7 +1672,7 @@ function lifecycleBody(options: {
       assignmentId: options.assignmentId ?? ids.assignmentA,
       nfcTagId: options.nfcTagId ?? ids.tagA,
       target: { targetType: 'customer', targetId: options.targetId ?? ids.customerA },
-      occurredAt: options.occurredAt ?? '2026-07-13T08:00:00.000Z',
+      occurredAt: options.occurredAt ?? freshAt(0),
     },
     receipt: { id: uuid('6', options.receipt), attemptNumber: 1 },
   };
@@ -1981,13 +2028,31 @@ describe('SUN administration through authenticated HTTP', () => {
     expect(diagnostics).toEqual([]);
   });
 
+  it('charges only a verified identity and keeps the account limit across token renewal', async () => {
+    const take = RequestRateLimiter.prototype.take;
+    let primed = false;
+    vi.spyOn(RequestRateLimiter.prototype, 'take').mockImplementation(function(this: RequestRateLimiter, scope, key) {
+      if (!primed && scope === 'account') {
+        expect(key).toBe(JSON.stringify([jwks.issuerA, ids.subjectA]));
+        primed = true;
+        for (let i = 1; i < REQUEST_RATE_LIMIT_POLICIES.account; i++) take.call(this, scope, key);
+      }
+      return take.call(this, scope, key);
+    });
+    expect((await getSession('invalid.token.signature')).status).toBe(401);
+    expect(primed).toBe(false);
+    expect((await getSession(await token(ids.subjectA))).status).toBe(200);
+    expect((await getSession(await token(ids.subjectA))).status).toBe(429);
+    expect((await getSession(await token(ids.subjectA2))).status).toBe(200);
+  });
+
   it('shares the v2 address budget with v3 even for a malformed lookup', async () => {
     const take = RequestRateLimiter.prototype.take;
     let primed = false;
     vi.spyOn(RequestRateLimiter.prototype,'take').mockImplementation(function(this: RequestRateLimiter,scope,key) {
-      if (!primed && scope === 'general_api') {
+      if (!primed && scope === 'shared_address') {
         primed = true;
-        for (let i=1; i<REQUEST_RATE_LIMIT_POLICIES.general_api; i++) take.call(this,scope,key);
+        for (let i=1; i<REQUEST_RATE_LIMIT_POLICIES.shared_address; i++) take.call(this,scope,key);
       }
       return take.call(this,scope,key);
     });
@@ -2094,8 +2159,8 @@ describe('SUN administration through authenticated HTTP', () => {
       return {decision: JSON.parse(result.text).decision.status, reason: stored.rows[0]?.reason};
     };
     // B still has an ordinary UID registration after its failed setup of A's card.
-    expect(await captureInB(805, '2026-07-13T08:00:00Z', sample)).toEqual({decision:'escalation_required',reason:'sun_proof_invalid'});
-    expect((await captureInB(806, '2026-07-13T08:15:00Z', undefined)).decision).toBe('time_entry_started');
+    expect(await captureInB(805, freshAt(0), sample)).toEqual({decision:'escalation_required',reason:'sun_proof_invalid'});
+    expect((await captureInB(806, freshAt(15000), undefined)).decision).toBe('time_entry_started');
     const twin = new SetupTestCard(ids.organizationB);
     expect(await provision(twin, adminB, b)).toEqual({http:200, body:{status:'succeeded'}});
     for (const slot of [0,1,3,4]) expect(card.keys[slot]!.equals(twin.keys[slot]!)).toBe(false);
@@ -2115,7 +2180,7 @@ describe('SUN administration through authenticated HTTP', () => {
       const stored = await installerPool.query('SELECT reason FROM taptime_server.canonical_decisions WHERE work_event_id=$1',[uuid('5',id)]);
       expect(stored.rows[0]?.reason).toBe(reason);
     }
-    expect(await captureInB(804, '2026-07-13T08:30:00Z', card.lastProof)).toEqual({decision:'escalation_required',reason:'sun_proof_invalid'});
+    expect(await captureInB(804, freshAt(30000), card.lastProof)).toEqual({decision:'escalation_required',reason:'sun_proof_invalid'});
     expect(diagnostics).toEqual([]);
   });
 
@@ -2178,4 +2243,35 @@ describe('SUN administration through authenticated HTTP', () => {
     expect(Number(denied.headers['retry-after'])).toBeGreaterThan(0);
     expect((await postProduct(path+'start',await token(ids.subjectB),b)).status).toBe(200);
   });
+});
+
+it.each(['/v1/lifecycle-events','/v2/lifecycle-events'])('Vorprüfung alte Accept-Fassung auf %s, Monatsende und Wiederholung',async path=>{
+  const c=await installerPool.connect();
+  try {
+    await c.query('BEGIN');
+    await c.query(`SELECT set_config('app.organization_id',organization_id::text,true),set_config('app.user_id',user_id::text,true),
+      set_config('app.membership_id',id::text,true),set_config('app.membership_role',role,true)
+      FROM taptime_server.memberships WHERE id=$1`,[ids.membershipA2]);
+    await c.query('SET LOCAL ROLE taptime_time_review_writer');
+    expect((await c.query("SELECT taptime_server.close_month_v1('2026-09-01') AS result")).rows[0].result.closed).toBeTruthy();
+    await c.query('COMMIT');
+  } finally {await c.query('ROLLBACK');c.release();}
+  const session=await token(ids.subjectA);
+  for(const [number,at,reason] of [[711,'2026-09-30T21:59:59.999Z','month_closed'],
+    [712,'2026-09-30T22:00:00.000Z','automatic_window_elapsed']] as const){
+    const command=lifecycleBody({event:number,receipt:number,occurredAt:at});
+    const body=JSON.stringify(command);
+    for(const idempotentRetry of [false,true]) {
+      const result=await rawRequest(apiOrigin,{method:'POST',path,body,headers:{
+        authorization:'Bearer '+session,accept:'application/vnd.taptime.time-details.v2+json',
+        'content-type':'application/json','content-length':String(Buffer.byteLength(body))}});
+      expect(result.status).toBe(202);
+      expect(JSON.parse(result.text)).toEqual({status:'deferred',evidenceStored:true,idempotentRetry,
+        workEventId:command.workEvent.id,receiptId:command.receipt.id});
+    }
+    const proof=await installerPool.query(`SELECT a.payload->>'reason' AS reason,d.work_event_id FROM taptime_server.audit_events a
+      LEFT JOIN taptime_server.canonical_decisions d USING(organization_id,work_event_id)
+      WHERE a.event_type='LifecycleDeferred' AND a.work_event_id=$1`,[command.workEvent.id]);
+    expect(proof.rows).toEqual([{reason,work_event_id:null}]);
+  }
 });

@@ -1,4 +1,5 @@
-import {SELF_TIME_PAGE_SIZE, isSelfTimeChangesRequest, isSelfTimeChangesPage, type SelfTimeChangesRequest} from '@taptime/time-review-contract';
+import {monthError,monthPage} from './monthClose.js';
+import {isMonthClosePage, isMonthCloseRequest, type MonthCloseRequest, SELF_TIME_PAGE_SIZE, isSelfTimeChangesRequest, isSelfTimeChangesPage, type SelfTimeChangesRequest} from '@taptime/time-review-contract';
 import { parseRestoreReviewRequestV2 } from '@taptime/time-review-contract';
 import { RECOVERY_REVIEW_MAXIMUM_RESPONSE_BYTES } from '@taptime/time-review-contract';
 import { parseReviewItemQueryResponseV5, parseRestoreReviewRequest, parseRestoreReviewReceipt, type RestoreReviewRequest, type RestoreReviewReceipt, type TimeReviewWriteResult } from '@taptime/time-review-contract';
@@ -200,6 +201,24 @@ export class TimeReviewCoordinator implements TimeReviewPort {
       });
   }
 
+  async monthClose(command: AuthenticatedTimeReviewCommand<MonthCloseRequest>, close: boolean,
+    controls: TimeReviewCoordinatorControls = {}): ReturnType<NonNullable<TimeReviewPort['monthClose']>> {
+    const {request} = command;
+    if (!isMonthCloseRequest(request, close)) return {status:'invalid_request'};
+    return this.withTimeManager(close ? this.writePool : this.readPool, command.accessToken, request.expectedMembershipId,
+      close ? TIME_REVIEW_WRITER_ROLE : TIME_REVIEW_READER_ROLE, controls, async (client,actor) => {
+        if (actor.membership_role!=='administrator') return {status:'authority_rejected' as const};
+        const period=request.month+'-01';
+        const {rows}=close
+          ? await client.query('SELECT taptime_server.close_month_v1($1,$2) AS page',[period,request.overlapVersion??''])
+          : await client.query('SELECT taptime_server.read_month_close_v1($1,$2,$3) AS page',
+            [period,request.cursor?.at??null,request.cursor?.id??null]);
+        const page=monthPage(rows[0].page,request.noticeOffset);
+        if (!isMonthClosePage(page) || page.month!==request.month) throw new Error('Invalid month close');
+        return {status:'ready' as const,value:page};
+      });
+  }
+
   async querySelfTimeChanges(command:AuthenticatedTimeReviewCommand<SelfTimeChangesRequest>, controls:TimeReviewCoordinatorControls={}) {
     const request=command.request;
     if (!isSelfTimeChangesRequest(request)) return {status:'invalid_request' as const};
@@ -250,7 +269,7 @@ export class TimeReviewCoordinator implements TimeReviewPort {
           }
         }
         throw new Error('Invalid recovery review result');
-      });
+      },false,monthError);
   }
 
   async queryTimeRecords(
@@ -408,7 +427,7 @@ export class TimeReviewCoordinator implements TimeReviewPort {
         );
         return mapCorrectionResult(requireSingleRow(result.rows));
       },
-      true,
+      true, monthError,
     );
   }
 
@@ -659,10 +678,11 @@ export class TimeReviewCoordinator implements TimeReviewPort {
         );
         return mapAdjudicationResult(requireSingleRow(result.rows), validation.request.commandId);
       },
+      false, monthError,
     );
   }
 
-  private async withTimeManager<T>(
+  private async withTimeManager<T, E = never>(
     pool: Pool,
     accessToken: string,
     expectedMembershipId: string,
@@ -670,7 +690,8 @@ export class TimeReviewCoordinator implements TimeReviewPort {
     controls: TimeReviewCoordinatorControls,
     operation: (client: PoolClient, actor: ActorRow) => Promise<T>,
     allowEmployeeCorrection = false,
-  ): Promise<T | { readonly status: 'authority_rejected' | 'unavailable' }> {
+    mapFailure?: (error:unknown)=>E|null,
+  ): Promise<T | E | { readonly status: 'authority_rejected' | 'unavailable' }> {
     if (typeof accessToken !== 'string' || accessToken.length === 0) {
       return { status: 'authority_rejected' };
     }
@@ -734,6 +755,8 @@ export class TimeReviewCoordinator implements TimeReviewPort {
     } catch (error) {
       if (transactionOpen) await rollback(client);
       if (isOrganizationPausedError(error)) throw error;
+      const failure=mapFailure?.(error);
+      if (failure) return failure;
       if (error instanceof Error && 'code' in error && error.code === '42501'
         && error.message === 'Time target capability rejected') return { status: 'authority_rejected' };
       return { status: 'unavailable' };

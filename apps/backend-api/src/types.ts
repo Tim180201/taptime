@@ -1,3 +1,4 @@
+import type { VerifiedProviderIdentity } from '@taptime/backend-identity';
 import type { ManagedPersonTimeCommand, ManagedActiveSummaryCommand, ManagedPersonTimeResult, ManagedActiveSummaryResult } from '@taptime/backend-administration';
 import type {
   AssignmentTarget,
@@ -159,6 +160,8 @@ export interface ManualLifecycleIngestor {
 }
 
 export interface AdministrationCoordinator {
+  strictAssignments?(accessToken: string, request: import('@taptime/mobile-work-contract').StrictAssignmentRequest):
+    Promise<import('@taptime/mobile-work-contract').StrictAssignmentResult>;
   changeTargetAssignment?(command: import('@taptime/mobile-work-contract').TargetAssignmentChangeRequest & { readonly accessToken: string }): Promise<import('@taptime/mobile-work-contract').TargetAssignmentChangeResult>;
   queryTargetAssignments?(command: { readonly accessToken: string; readonly request: import('@taptime/mobile-work-contract').TargetAssignmentQueryRequest }): Promise<import('@taptime/mobile-work-contract').TargetAssignmentQueryResult>;
   querySearch?: import('@taptime/mobile-work-contract').SearchReader<'setup_customers' | 'setup_tags'>['querySearch'];
@@ -168,8 +171,8 @@ export interface AdministrationCoordinator {
   sunSetupRound?: import('@taptime/backend-administration').AdminWriteSessionCoordinator['sunSetupRound'];
   inspectTag?(command:import('@taptime/mobile-work-contract').InspectTagRequest & {readonly accessToken:string}):Promise<import('@taptime/mobile-work-contract').InspectTagResult>;
   reuseTag?(command:ProvisionNfcTagCommand|ProvisionBreakNfcTagCommand):Promise<{readonly status:string;readonly validationFingerprint?:string}>;
-  manageCustomer?(command: import('@taptime/mobile-work-contract').ManageCustomerRequest & {readonly accessToken:string}):Promise<import('@taptime/mobile-work-contract').ManageCustomerResult>;
-  setCustomerQuota?(command: import('@taptime/mobile-work-contract').SetCustomerQuotaRequest & {readonly accessToken:string}): Promise<import('@taptime/mobile-work-contract').SetCustomerQuotaResult>;
+  manageCustomer?: import('@taptime/backend-administration').AdminWriteSessionCoordinator['manageCustomer'];
+  setCustomerQuota?: import('@taptime/backend-administration').AdminWriteSessionCoordinator['setCustomerQuota'];
   createCustomer(
     command: CreateCustomerCommand,
     controls?: AdminCoordinatorControls,
@@ -277,7 +280,10 @@ export interface NfcTagReassignmentPort {
 
 export interface BackendApiDependencies {
   readonly lockScreen?: Pick<import('./LockScreenCoordinator.js').LockScreenCoordinator, 'issue' | 'perform'>;
-  readonly checkTenantAccess?: (accessToken: string) => Promise<void>;
+  readonly authentication?: {
+    verifyAccessToken(accessToken: string): Promise<VerifiedProviderIdentity | null>;
+    checkTenantAccess(identity: VerifiedProviderIdentity): Promise<void>;
+  };
   readonly operator?: Pick<import('./OperatorCoordinator.js').OperatorCoordinator,'execute'>;
   readonly administrationStop?: Pick<import('@taptime/backend-time-review').AdministrationStopCoordinator, 'execute'>;
   readonly timeVoid?: Pick<import('@taptime/backend-time-review').TimeVoidCoordinator, 'void'|'query'>;
@@ -308,6 +314,8 @@ export interface BackendApiDependencies {
 export type BackendApiRoute =
   | 'branding'
   | 'lock_screen_capability' | 'lock_screen_action'
+  | 'admin_strict_assignments_query'
+  | 'admin_strict_assignments_change'
   | 'admin_target_assignment_change'
   | 'admin_target_assignment_query'
   | 'customer_quota_alerts'
@@ -354,7 +362,7 @@ export type BackendApiRoute =
   | 'admin_time_backfill_targets_v2'
   | 'admin_time_record_query'
   | 'admin_time_record_query_v2'
-  | 'admin_time_record_correction' | 'admin_time_record_correction_v2' | 'admin_time_record_correction_v3' | 'admin_self_time_changes'
+  | 'admin_time_record_correction' | 'admin_time_record_correction_v2' | 'admin_time_record_correction_v3' | 'admin_self_time_changes' | 'admin_month_close_query' | 'admin_month_close'
   | 'admin_review_item_query'
   | 'admin_review_item_query_v2'
   | 'admin_review_item_query_v3'
@@ -378,12 +386,12 @@ export type BackendApiRoute =
   | 'manual_lifecycle' | 'manual_lifecycle_v2'
   | 'manual_break_lifecycle'
   | 'customer_hours'
-  | 'customer_hours_detail'
+  | 'customer_hours_detail' | 'customer_hours_detail_v3'
   | 'customer_person_days'
   | 'customer_hours_page'
   | 'admin_sun_start' | 'admin_sun_step'
-  | 'admin_customer_manage' | 'admin_tag_inspect' | 'admin_tag_inspect_v2' | 'admin_tag_inspect_v3' | 'admin_tag_remove' | 'admin_tag_reuse'
-  | 'admin_customer_quota'
+  | 'admin_customer_manage' | 'admin_customer_manage_v2' | 'admin_tag_inspect' | 'admin_tag_inspect_v2' | 'admin_tag_inspect_v3' | 'admin_tag_remove' | 'admin_tag_reuse'
+  | 'admin_customer_quota' | 'admin_customer_quota_v2'
   | 'mobile_own_time'
   | 'mobile_work_targets'
   | 'mobile_work_targets_v2'

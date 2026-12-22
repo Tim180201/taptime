@@ -557,3 +557,22 @@ it('T147a forwards target corrections and self history only through their closed
   await expectError(await post(origin,'/v1/administration/self-time-changes/query',{...query,role:'administrator'}),400,'invalid_request');
   expect(querySelfTimeChanges).toHaveBeenCalledOnce();
 });
+
+it('T152 separates preview and closure, rejects forged fields, malformed months and paged writes',async()=>{
+  const page={month:'2026-03',closedThrough:null,closed:null,eligible:true,overlaps:[],blockers:[],changes:[],nextCursor:null};
+  const monthClose=vi.fn(async()=>({status:'ready' as const,value:page}));
+  const origin=await start({timeReview:{...unavailableOfflineDependencies().timeReview,monthClose}});
+  const request={expectedMembershipId:ids.membership,month:page.month,cursor:null};
+  const path='/v1/administration/month-close';
+  for(const close of [false,true]) {
+    const endpoint=close?path:path+'/query';
+    expect(await (await post(origin,endpoint,request)).json()).toEqual({status:'ready',...page});
+    expect(monthClose).toHaveBeenLastCalledWith(expect.objectContaining({request}),close,expect.anything());
+    for(const input of [{role:'administrator'},{organizationId:ids.customer},{month:'2026-13'},{month:'2026-03-01'}])
+      await expectError(await post(origin,endpoint,{...request,...input}),400,'invalid_request');
+  }
+  await expectError(await post(origin,path,{...request,cursor:{at:'2026-07-01T10:00:00.000000Z',id:ids.record}}),400,'invalid_request');
+  expect(monthClose).toHaveBeenCalledTimes(2);
+  monthClose.mockResolvedValueOnce({status:'authority_rejected'} as never);
+  await expectError(await post(origin,path,request),403,'forbidden');
+});

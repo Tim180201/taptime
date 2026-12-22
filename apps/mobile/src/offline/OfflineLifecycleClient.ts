@@ -56,6 +56,7 @@ const conflictReasons = new Set([
 ] as const);
 const escalationReasons = new Set<BusinessEngineEscalationReason>([
   ...CAPTURE_PROOF_REVIEW_REASONS,
+  'target_not_assigned',
   'work_location_unavailable',
   'administration_stopped',
   'active_time_entry_organization_mismatch',

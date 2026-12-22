@@ -120,7 +120,7 @@ export class TapMomentPresenter {
   }
 
   /** Start the only deadline at the durable append, including any time spent reading the projection. */
-  appended(id: string, name: string, stopAfterBreak = false, continuedFrom?: string) {
+  appended(id: string, name: string, stopAfterBreak = false, continuedFrom?: string, prediction: Outcome | null = null) {
     if (continuedFrom) {
       // Ending a paused shift can require two events. Keep the first deadline and never
       // reopen a moment that already expired while waiting for the break acknowledgement.
@@ -133,14 +133,14 @@ export class TapMomentPresenter {
       clearTimeout(this.displayTimer);
       this.decisionTimer = setTimeout(() => this.finish(), DECISION_WAIT_MS);
     }
-    this.pending = {id, prediction:null, target:name, interval:'', stopAfterBreak};
+    this.pending = {id, prediction, target:name, interval:'', stopAfterBreak};
     this.publish({recognized:true,moment:null});
   }
 
-  projected(id: string, display: OwnTimeDisplay, offline: boolean) {
+  projected(id: string, display: OwnTimeDisplay, offline: boolean, prediction = display.decisions.get(id)) {
     const current = this.pending;
     if (current?.id !== id) return;
-    current.prediction = display.decisions.get(id) ?? null;
+    current.prediction = prediction ?? current.prediction;
     current.target ||= display.activeRecord?.targetDisplayName ?? '';
     if (current.prediction === 'time_entry_stopped') {
       const stopped = display.records.at(-1);

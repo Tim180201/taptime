@@ -4,3 +4,27 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      workspaces:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directories: ["/infrastructure/**"]
+    schedule:
+      interval: weekly
+    groups:
+      base-images:
+        patterns: ["*"]
+  - package-ecosystem: docker-compose
+    directory: /infrastructure
+    schedule:
+      interval: weekly
+    groups:
+      services:
+        patterns: ["*"]

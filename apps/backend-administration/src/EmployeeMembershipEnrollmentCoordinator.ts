@@ -6,7 +6,7 @@ import { isOrganizationPausedError } from '@taptime/backend-identity';
 import { readManagedPerson, readManagedSummary, validPersonCommand, validSummaryCommand, type ManagedPersonTimeCommand, type ManagedActiveSummaryCommand, type ManagedPersonTimeResult, type ManagedActiveSummaryResult } from './ManagedPeopleReader.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
-  isPersonnelNumber, isWorkWageType,
+  isPersonnelNumber, isStoredPersonnelNumber, isWorkWageType,
   type MembershipPayroll, type PayrollSettings, type PayrollMutationResult, type PayrollMutationStatus,
   normalizeCustomerNameV1,
   normalizeOrganizationNameV1,
@@ -809,7 +809,7 @@ export class EmployeeMembershipEnrollmentCoordinator {
     return this.withMembershipManagementAuthority(command.accessToken, command.expectedMembershipId, randomUUID(), controls, async client => {
       const row = (await client.query('SELECT * FROM taptime_server.read_membership_payroll_v1($1)', [command.targetMembershipId])).rows[0];
       if (!row) return { status: 'forbidden' } as const;
-      if (!isPersonnelNumber(row.personnel_number) || !validRowVersion(Number(row.row_version))) throw new Error('Invalid personnel number projection');
+      if (!isStoredPersonnelNumber(row.personnel_number) || !validRowVersion(Number(row.row_version))) throw new Error('Invalid personnel number projection');
       return { status: 'succeeded', personnelNumber: row.personnel_number, rowVersion: Number(row.row_version) } as const;
     }, true);
   }
@@ -832,7 +832,7 @@ export class EmployeeMembershipEnrollmentCoordinator {
   async setPersonnelNumber(command: RevokeMembershipCommand & { personnelNumber: string | null },
     controls: EmployeeEnrollmentCoordinatorControls = {},
   ): Promise<PayrollMutationResult> {
-    if (!isCanonicalUuid(command.targetMembershipId) || !isPersonnelNumber(command.personnelNumber)) return { status: 'invalid_request' };
+    if (!isCanonicalUuid(command.targetMembershipId) || !isStoredPersonnelNumber(command.personnelNumber)) return { status: 'invalid_request' };
     return this.setPayrollValue(command, command.targetMembershipId, command.personnelNumber, controls);
   }
 
@@ -852,6 +852,8 @@ export class EmployeeMembershipEnrollmentCoordinator {
       const row = (await client.query('SELECT * FROM taptime_server.set_payroll_value_v1($1,$2,$3,$4)',
         [command.commandId, target, command.expectedRowVersion, value])).rows[0];
       if (row?.result_status === 'succeeded' && validRowVersion(Number(row.row_version)) && typeof row.idempotent_retry === 'boolean') {
+        // Roll back even against a pre-084 writer if it tries to assign a legacy number.
+        if (target !== null && !row.idempotent_retry && !isPersonnelNumber(value)) throw new Error('Invalid new personnel number');
         return { status: 'succeeded', rowVersion: Number(row.row_version), idempotentRetry: row.idempotent_retry } as const;
       }
       const failures: Exclude<PayrollMutationStatus, 'succeeded'>[] = ['invalid_request','forbidden','target_unavailable','already_departed','stale_row_version','command_id_conflict','personnel_number_conflict'];

@@ -1,3 +1,4 @@
+import type { StrictAssignmentState } from '@taptime/mobile-work-contract';
 import {PageHeader} from '../PageHeader';
 import {MobileSheet} from '../MobileSheet';
 import {DataTable,EmptyState,Person,Pill} from '../ui';
@@ -19,6 +20,42 @@ import { FeedbackBand,returnFocus,useIntentFocusReturn } from '../viewHelpers';
 type ReadyState = Extract<ReturnType<AdminWebCapability['getState']>, { status: 'ready' }>;
 type ActivationGap = NonNullable<ReadyState['locationSetup']>['activationGaps'][number];
 const authorityKey=(state:ReadyState)=>JSON.stringify([state.membershipId,state.role,state.projection.organization.id,state.managementScope,state.selectedLocation?.id]);
+export function StrictAssignments({load}: {load:(enabled?:boolean)=>Promise<StrictAssignmentState|null>}) {
+  const [value,setValue] = useState<StrictAssignmentState|null>();
+  const [busy,setBusy] = useState(false);
+  useEffect(() => {
+    let current = true;
+    void load().then(result => { if (current) setValue(result); });
+    return () => { current = false; };
+  },[load]);
+  async function update(enabled?:boolean) {
+    setBusy(true);
+    try { setValue(await load(enabled)); } finally { setBusy(false); }
+  }
+  return <section aria-label="Strenge Zuordnung" aria-busy={busy}>
+    <h3>Strenge Zuordnung</h3>
+    <p>Mitarbeiter können dann nur zugeordnete Kunden und Projekte auswählen. Andere Kundenkarten führen zur Prüfung. Allgemeine Arbeit bleibt möglich.</p>
+    <div aria-live="polite">
+      {value === undefined ? <p>Einstellung wird geladen …</p> : value === null ? <>
+        <p>Die Einstellung konnte nicht bestätigt werden.</p>
+        <button type="button" disabled={busy} onClick={() => void update()}>Erneut versuchen</button>
+      </> : <div className="section-tools">
+        <p>{value.enabled ? 'Eingeschaltet' : 'Ausgeschaltet'} · {value.unassignedCount === 1
+          ? '1 Mitarbeiter hat noch keine Zuordnung.' : `${value.unassignedCount} Mitarbeiter haben noch keine Zuordnung.`}</p>
+        {value.enabled ? <p>Nach dem Einschalten die App auf allen Geräten mit Netz neu öffnen.
+          Bis die Offline-Freigabe erneuert ist, kann die App für eine Vertretung noch „Zeit läuft“ anzeigen.</p> : null}
+        {!value.enabled && value.updateRequiredCount > 0 ? <>
+          <p>Bitte die App auf {value.updateRequiredCount === 1 ? '1 Gerät' : `${value.updateRequiredCount} Geräten`} aktualisieren
+            und mit Netz öffnen. Erst wenn die alten Offline-Freigaben abgelaufen sind, kannst du die strenge Zuordnung einschalten.</p>
+          <button type="button" className="secondary" disabled={busy} onClick={() => void update()}>Erneut prüfen</button>
+        </> : <button type="button" className="secondary" disabled={busy} onClick={() => void update(!value.enabled)}>
+          Strenge Zuordnung {value.enabled ? 'ausschalten' : 'einschalten'}
+        </button>}
+      </div>}
+    </div>
+  </section>;
+}
+
 export default function SetupView({
   state,
   administration,
@@ -151,6 +188,8 @@ export default function SetupView({
         <div className="section-tools"><p>{explanation}</p><SearchField value={tab==='tags'?tags.input:filter} onChange={value=>{if(tab==='tags')tags.setSearch(value);else{setFilter(value);if(tab==='arbeitsziele'){customers.setSearch(value);projects.setSearch(value);}}}}/></div>
         {state.managementScope.kind==='organization'&&(tab==='standorte'||tab==='mitarbeiter')?<LocationSetupPanel cards={[...tags.state.items,...state.projection.nfcTags]} tab={tab} filter={filter} createOpen={createOpen} closeCreate={()=>setCreateOpen(false)} state={state} administration={administration} onGap={gap=>{void navigateGap(gap);}}/>:null}
         {tab==='arbeitsziele'?<>
+          {state.role==='administrator' && !state.projectBusy && !state.locationSetupBusy && administration.strictAssignments
+            ? <StrictAssignments key={authorityKey(state)} load={administration.strictAssignments}/> : null}
           <SearchStatus state={{...customers.state,items:setupRows,search:customers.state.search,nextCursor:customers.state.nextCursor??projects.state.nextCursor,failed:customers.state.failed||projects.state.failed,busy:customers.state.busy||projects.state.busy,status:customers.state.status==='ready'&&projects.state.status==='ready'?'ready':customers.state.failed||projects.state.failed?'unavailable':'loading'}} onRetry={()=>{if(customers.state.failed)void customers.pager.retry();if(projects.state.failed)void projects.pager.retry();}} onClear={()=>{setFilter('');customers.setSearch('');projects.setSearch('');}}/>
           <DataTable label="Kunden und Projekte" headers={['Name','Art','Standort','Aktion']}>
             {setupRows.map(item=>{const binding=state.locationSetup?.workTargets.find(t=>t.targetId===item.id&&t.targetType===item.type);return <tr key={`${item.type}:${item.id}`} id={`setup-${item.type}-${item.id}`} tabIndex={-1}>

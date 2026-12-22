@@ -8,6 +8,7 @@ import { BrandMark } from '../../../shared/BrandMark';
 import { RequiredForm } from './RequiredForm';
 import { hasVisibleText } from '@taptime/core';
 import {
+  Component,
   useEffect,
   useRef,
   useState,
@@ -85,7 +86,25 @@ function ErrorBand({ message }: { message: string | undefined }) {
     </p>
   ) : null;
 }
+class OperatorErrorBoundary extends Component<{children: ReactNode}, {failed: boolean}> {
+  state = {failed: false};
+  static getDerivedStateFromError() { return {failed: true}; }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <main className="login">
+      <section className="card" role="alert">
+        <h1>Diese Seite konnte nicht angezeigt werden.</h1>
+        <button type="button" onClick={() => window.location.reload()}>Neu laden</button>
+      </section>
+    </main>;
+  }
+}
+
 export function App({ runtime }: { runtime: OperatorRuntime }) {
+  return <OperatorErrorBoundary><OperatorApp runtime={runtime}/></OperatorErrorBoundary>;
+}
+
+function OperatorApp({ runtime }: { runtime: OperatorRuntime }) {
   const state = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot);
   const [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),

@@ -1,6 +1,10 @@
-/** Optional payroll identifiers remain strings: leading zeroes are significant. */
-export function isPersonnelNumber(value: unknown): value is string | null {
+/** Stored numbers may predate the first-character rule. Keep leading zeroes. */
+export function isStoredPersonnelNumber(value: unknown): value is string | null {
   return value === null || typeof value === 'string' && /^[0-9A-Za-z-]{1,20}$/.test(value);
+}
+
+export function isPersonnelNumber(value: unknown): value is string | null {
+  return isStoredPersonnelNumber(value) && !value?.startsWith('-');
 }
 
 export function isWorkWageType(value: unknown): value is string | null {

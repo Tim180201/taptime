@@ -4,9 +4,10 @@ import { createTimestamp } from '@taptime/core';
 import type { TagEvent } from 'react-native-nfc-manager';
 import type { RnNfcScanAdapterOptions } from '../../src/nfc/RnNfcScanAdapter';
 
-const { nfcManagerMock } = vi.hoisted(() => ({
+const { nfcManagerMock, alert } = vi.hoisted(() => ({
+  alert: vi.fn(),
   nfcManagerMock: {
-    start: vi.fn(),
+    start: vi.fn(), connect: vi.fn(), getTag:vi.fn(), cancelTechnologyRequest:vi.fn(),
     isSupported: vi.fn(),
     isEnabled: vi.fn(),
     registerTagEvent: vi.fn(),
@@ -15,14 +16,15 @@ const { nfcManagerMock } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('react-native', () => ({ Platform: { OS: 'android' } }));
+vi.mock('react-native', () => ({ Platform: { OS: 'android' }, Alert: {alert} }));
 vi.mock('react-native-nfc-manager', () => ({
   default: nfcManagerMock,
   NfcEvents: { DiscoverTag: 'NfcManagerDiscoverTag' },
+  NfcTech: {IsoDep:'IsoDep'},
   NfcAdapter: {FLAG_READER_NFC_A:1, FLAG_READER_NO_PLATFORM_SOUNDS:256},
 }));
 
-const { RnNfcScanAdapter } = await import('../../src/nfc/RnNfcScanAdapter');
+const { RnNfcScanAdapter, MAX_PENDING_DISCOVERIES } = await import('../../src/nfc/RnNfcScanAdapter');
 const capturedAt = createTimestamp('2026-07-14T08:30:00.000Z');
 
 function createAdapter(options: RnNfcScanAdapterOptions = {}) {
@@ -32,7 +34,7 @@ function createAdapter(options: RnNfcScanAdapterOptions = {}) {
   });
 }
 
-type DiscoverListener = (tag: { id?: string; ndefMessage?: TagEvent['ndefMessage'] }) => void;
+type DiscoverListener = (tag: { id?: string; techTypes?:string[]; ndefMessage?: TagEvent['ndefMessage'] }) => void;
 
 function deferred<Value>() {
   let resolve!: (value: Value) => void;
@@ -70,6 +72,152 @@ describe('RnNfcScanAdapter (Block D)', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  // VORPRUEFUNG T-179 F2
+  it('F2 reports an already read second card lost on closing the reader', async () => {
+    const adapter = createAdapter();
+    const first = deferred<void>();
+    const deliver = vi.fn(async () => first.promise);
+    const listening = adapter.listen(deliver);
+    await vi.waitFor(() => expect(nfcManagerMock.registerTagEvent).toHaveBeenCalledOnce());
+    discoverListener()({id:'04AAAAAA'});
+    discoverListener()({id:'04BBBBBB'});
+    await new Promise(resolve => setImmediate(resolve));
+    expect(deliver).toHaveBeenCalledOnce();
+    const cancelled = adapter.cancelCapture();
+    first.resolve();
+    await Promise.all([cancelled,listening]);
+    await new Promise(resolve => setImmediate(resolve));
+    if (deliver.mock.calls.length < 2) {
+      expect(alert).toHaveBeenCalledWith('Karte nicht erfasst',expect.stringContaining('noch einmal'));
+    }
+  });
+
+  it.each([
+    ['2026-03-29T00:59:59.999Z','2026-03-29T01:00:00.001Z'],
+    ['2026-10-25T00:59:59.999Z','2026-10-25T01:00:00.001Z'],
+    ['2026-07-31T21:59:59.999Z','2026-07-31T22:00:00.001Z'],
+    ['2026-12-31T22:59:59.999Z','2026-12-31T23:00:00.001Z'],
+    ['2026-07-18T10:04:00.000Z','2026-07-18T10:00:00.000Z'],
+    ['2026-07-18T09:56:00.000Z','2026-07-18T10:00:00.000Z'],
+  ])('RV179 Android orders two cards across %s', async (a,b) => {
+    let now = createTimestamp(a);
+    const adapter = createAdapter({captureTimestamp:()=>now});
+    const deliver = vi.fn(async () => {});
+    const listening = adapter.listen(deliver);
+    await vi.waitFor(() => expect(nfcManagerMock.registerTagEvent).toHaveBeenCalledOnce());
+    discoverListener()({id:'04AAAAAA'});
+    now = createTimestamp(b);
+    discoverListener()({id:'04BBBBBB'});
+    await new Promise(resolve => setImmediate(resolve));
+    await adapter.stop();
+    await listening;
+    expect(deliver.mock.calls).toMatchObject([[{capturedAt:a}],[{capturedAt:b}]]);
+  });
+  it('T179 delivers simultaneous discoveries in order with their own time, proof and debounce', async () => {
+    let now = capturedAt;
+    const adapter = createAdapter({captureTimestamp: () => now});
+    const first = deferred<void>();
+    const deliver = vi.fn(async () => first.promise);
+    const listening = adapter.listen(deliver);
+    await vi.waitFor(() => expect(nfcManagerMock.registerTagEvent).toHaveBeenCalledOnce());
+    const discover = discoverListener();
+    discover({id:'04A1B2C3'});
+    discover({id:'04a1b2c3'});
+    const next = now = createTimestamp('2026-07-14T08:30:01.000Z');
+    discover({id:'04A1B2C3D4E5F6',ndefMessage:records});
+    discover({id:'04A1B2C3D4E5F6',ndefMessage:records});
+    now = createTimestamp('2026-07-14T08:30:25.000Z');
+    await new Promise(resolve => setImmediate(resolve));
+    expect(deliver).toHaveBeenCalledOnce();
+    first.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(deliver.mock.calls).toEqual([
+      [{status:'captured',payload:'nfc:uid:v1:04A1B2C3',capturedAt}],
+      [{status:'captured',payload:'nfc:uid:v1:04A1B2C3D4E5F6',capturedAt:next,sunProof:proof}],
+    ]);
+    await adapter.stop();
+    await listening;
+  });
+
+  it('T179 warns on overflow only, drains after a failed delivery and accepts a fresh tap', async () => {
+    const adapter = createAdapter();
+    const first = deferred<void>();
+    const deliver = vi.fn(async () => {}).mockReturnValueOnce(first.promise);
+    const listening = adapter.listen(deliver);
+    await vi.waitFor(() => expect(nfcManagerMock.registerTagEvent).toHaveBeenCalledOnce());
+    const discover = discoverListener();
+    for (let i = 0; i < MAX_PENDING_DISCOVERIES; i++) discover({id:'04'+String(i).padStart(6,'0')});
+    discover({id:'04000000'});
+    expect(alert).not.toHaveBeenCalled();
+    discover({id:'04FFFFFF'});
+    expect(alert).toHaveBeenCalledExactlyOnceWith('Karte nicht erfasst',expect.stringContaining('noch einmal'));
+    first.reject(new Error('synthetic'));
+    await new Promise(resolve => setImmediate(resolve));
+    expect(deliver).toHaveBeenCalledTimes(MAX_PENDING_DISCOVERIES);
+    discover({id:'04000000'});
+    await new Promise(resolve => setImmediate(resolve));
+    expect(deliver).toHaveBeenCalledTimes(MAX_PENDING_DISCOVERIES + 1);
+    await adapter.stop();
+    await listening;
+  });
+
+  it('T179 never connects a queued IsoDep read after the listener closes', async () => {
+    const adapter = createAdapter();
+    const first = deferred<void>();
+    nfcManagerMock.connect.mockReturnValueOnce(first.promise);
+    nfcManagerMock.getTag.mockResolvedValueOnce(null);
+    nfcManagerMock.cancelTechnologyRequest.mockResolvedValue(undefined);
+    const listening = adapter.listen(vi.fn());
+    await vi.waitFor(() => expect(nfcManagerMock.registerTagEvent).toHaveBeenCalledOnce());
+    const techTypes = ['android.nfc.tech.IsoDep'];
+    discoverListener()({id:'04A1B2C3D4E5F6',techTypes});
+    discoverListener()({id:'04A1B2C3D4E5F7',techTypes});
+    await new Promise(resolve => setImmediate(resolve));
+    expect(nfcManagerMock.connect).toHaveBeenCalledOnce();
+    const stopping = adapter.cancelCapture();
+    first.resolve();
+    await Promise.all([stopping,listening]);
+    expect(nfcManagerMock.connect).toHaveBeenCalledOnce();
+  });
+
+  it.each([[], ['04BBBBBB'], ['04BBBBBB','04CCCCCC']].map(ids=>({ids})))(
+    'T179 warns once only for cards still waiting at close ($ids)', async ({ids}) => {
+      const adapter = createAdapter();
+      const first = deferred<void>();
+      const deliver = vi.fn(async () => first.promise);
+      const listening = adapter.listen(deliver);
+      try {
+        await vi.waitFor(() => expect(nfcManagerMock.registerTagEvent).toHaveBeenCalledOnce());
+        const discover = discoverListener();
+        for (const id of ['04AAAAAA','04AAAAAA',...ids]) discover({id});
+        await new Promise(resolve => setImmediate(resolve));
+        expect(deliver).toHaveBeenCalledOnce();
+        await adapter.cancelCapture();
+        await adapter.stop();
+        if (!ids.length) expect(alert).not.toHaveBeenCalled();
+        else expect(alert).toHaveBeenCalledExactlyOnceWith('Karte nicht erfasst',
+          expect.stringContaining(ids.length === 1 ? 'die letzte Karte' : 'die letzten 2 Karten'));
+      } finally {first.resolve(); await adapter.stop(); await listening;}
+      expect(deliver).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('T179 does not deliver queued cards to a later listener after cancellation', async () => {
+    const adapter = createAdapter();
+    const first = deferred<void>();
+    const deliver = vi.fn(async () => first.promise);
+    const listening = adapter.listen(deliver);
+    await vi.waitFor(() => expect(nfcManagerMock.registerTagEvent).toHaveBeenCalledOnce());
+    discoverListener()({id:'04AAAAAA'});
+    discoverListener()({id:'04BBBBBB'});
+    await new Promise(resolve => setImmediate(resolve));
+    await adapter.cancelCapture();
+    first.resolve();
+    await listening;
+    await new Promise(resolve => setImmediate(resolve));
+    expect(deliver).toHaveBeenCalledOnce();
   });
 
   it('listens across separate discoveries without a timer or repeated registration', async () => {
@@ -396,4 +544,68 @@ it('waits for the next Android discovery without polling, re-registering or repl
   expect(action).toHaveBeenCalledTimes(2);
   expect(nfcManagerMock.registerTagEvent).toHaveBeenCalledOnce();
   expect(nfcManagerMock.unregisterTagEvent).toHaveBeenCalledOnce();
+});
+
+it('propagates Android registration failure to continuous reading',async()=>{
+  nfcManagerMock.start.mockResolvedValue(undefined);
+  nfcManagerMock.registerTagEvent.mockRejectedValueOnce(Error('reader'));
+  await expect(createAdapter().listen(vi.fn())).rejects.toThrow();
+});
+
+it.each([true,false])('only announces a settled registration while active (cancelled=%s)', async cancelled=>{
+  nfcManagerMock.isEnabled.mockClear().mockResolvedValue(true);
+  const adapter=createAdapter();
+  const started=vi.fn();
+  const pending=deferred<void>();
+  nfcManagerMock.registerTagEvent.mockImplementationOnce(()=>pending.promise);
+  nfcManagerMock.registerTagEvent.mockClear();
+  const reading=adapter.listen(vi.fn(),started);
+  await vi.waitFor(()=>expect(nfcManagerMock.registerTagEvent).toHaveBeenCalledOnce());
+  expect(started).not.toHaveBeenCalled();
+  if(cancelled) await adapter.cancelCapture();
+  pending.resolve();
+  await pending.promise;
+  if(!cancelled) {
+    await vi.waitFor(()=>expect(started).toHaveBeenCalledOnce());
+    await adapter.cancelCapture();
+  }
+  await reading;
+  expect(started).toHaveBeenCalledTimes(cancelled?0:1);
+  expect(nfcManagerMock.isEnabled).toHaveBeenCalledTimes(cancelled?0:1);
+});
+
+it('ignores a late NFC status after cancellation and unregisters only once', async () => {
+  const enabled = deferred<boolean>();
+  nfcManagerMock.isEnabled.mockClear().mockReturnValueOnce(enabled.promise);
+  nfcManagerMock.registerTagEvent.mockResolvedValue(undefined);
+  nfcManagerMock.unregisterTagEvent.mockClear().mockResolvedValue(undefined);
+  const adapter = createAdapter();
+  const started = vi.fn();
+  const reading = adapter.listen(vi.fn(), started);
+  await vi.waitFor(() => expect(nfcManagerMock.isEnabled).toHaveBeenCalledOnce());
+  await adapter.stop();
+  enabled.resolve(true);
+  await reading;
+  expect(started).not.toHaveBeenCalled();
+  expect(nfcManagerMock.unregisterTagEvent).toHaveBeenCalledOnce();
+});
+
+// VORPRUEFUNG T-181 F2
+it('T181 F2 does not report a started reader if NFC went off after the initial check', async () => {
+  vi.clearAllMocks();
+  nfcManagerMock.start.mockResolvedValue(undefined);
+  nfcManagerMock.isSupported.mockResolvedValue(true);
+  nfcManagerMock.isEnabled.mockResolvedValue(true);
+  nfcManagerMock.registerTagEvent.mockResolvedValue(undefined);
+  nfcManagerMock.unregisterTagEvent.mockResolvedValue(undefined);
+  const adapter = createAdapter({platform:'android'});
+  expect(await adapter.checkCapability()).toBe('ready');
+  // Android manager 3.17.2 acknowledges registerTagEvent without checking isEnabled().
+  nfcManagerMock.isEnabled.mockResolvedValue(false);
+  const started = vi.fn();
+  const result = adapter.listen(vi.fn(),started).then(()=>'closed',()=> 'unavailable');
+  await new Promise(resolve => setImmediate(resolve));
+  await adapter.stop();
+  expect(started).not.toHaveBeenCalled();
+  expect(await result).toBe('unavailable');
 });

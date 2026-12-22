@@ -245,7 +245,8 @@ export class DefaultProductMobileRuntime implements ProductMobileRuntime {
       readOfflineManualTargets: () => offlineManualCapture.readOfflineManualTargets(),
       hasUnconfirmedCapture: () => offlineManualCapture.hasUnconfirmedCapture?.() ?? Promise.resolve(true),
       captureManual: (target: SafeWorkTarget, workMode?: WorkMode, continuedFrom?: string) => offlineManualCapture.captureManual(target, workMode, continuedFrom),
-      captureBreak: (stopAfterBreak?: boolean) => offlineManualCapture.captureBreak?.(stopAfterBreak)
+      preparePausedStop: offlineManualCapture.preparePausedStop?.bind(offlineManualCapture),
+      captureBreak: () => offlineManualCapture.captureBreak?.()
         ?? Promise.resolve({ status: 'unavailable' as const }),
       readManualAcknowledgement: (workEventId: string) => (
         offlineManualCapture.readManualAcknowledgement?.(workEventId) ?? null

@@ -8,7 +8,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from '../src/App';
 import { WelcomePage } from '../src/WelcomePage';
 import { createApplicationPage } from '../src/ApplicationRoot';
-import type { AdminWebCapability, AdminWebState } from '../src/contracts';
+import type { AdminWebCapability, AdminWebState, SafeTimeRecord } from '../src/contracts';
 const organization = { id: '30000000-0000-4000-8000-000000000001', name: 'Taptura' };
 const customer = {
   id: '40000000-0000-4000-8000-000000000001',
@@ -133,7 +133,10 @@ class FakeCapability implements AdminWebCapability {
       ?await customerSearch(()=>this.readCustomerHours())(kind,request)
       :await stateSearch(()=>this.state)(kind,request);
     if(result.status!=='ready'||!result.value)return result;
-    if(kind==='customer_detail')return result;
+    if(kind==='customer_detail'){
+      const detail=result.value as import('@taptime/mobile-work-contract').CustomerHoursDetailResponse;
+      return detail.scope==='people' ? {status:'ready',value:{...detail,version:'customer-hours.detail.v3',customer:{...detail.customer,rowVersion:1}}} as typeof result : result;
+    }
     const key=kind==='customer_hours'?'customers':kind==='setup_customers'?'customers':kind==='setup_tags'?'nfcTags':kind==='memberships'?'employeeMemberships':kind==='projects'?'projects':'targets';
     const value=result.value as any,search='search' in request&&typeof request.search==='string'?request.search:null;
     const rows=value[key] as any[];
@@ -177,7 +180,7 @@ class FakeCapability implements AdminWebCapability {
   }
   readCustomerHours = async (): Promise<import('@taptime/mobile-work-contract').CustomerHoursResult> => {
     if (variant==='customers-error') return {status:'unavailable'};
-    const quotaVariant=variant.startsWith('quota-');
+    const quotaVariant=variant.startsWith('quota-') || variant==='t184-quota-stale';
     const base={customerId:customer.id,displayName:'Werkstatt am Park',active:true,workDurationSeconds:quotaVariant?(variant==='quota-exceeded'?144000:129600):115200,running:true};
     const empty={...base,customerId:'40000000-0000-4000-8000-000000000002',displayName:'Kunde ohne Stunden',workDurationSeconds:0,running:false};
     const former={...base,customerId:'40000000-0000-4000-8000-000000000003',displayName:'Ehemaliger Kunde',active:false,workDurationSeconds:3600,running:false};
@@ -306,6 +309,10 @@ if(variant.startsWith('t055c')) {
   ready={...ready,reviewItemsNextCursor:variant==='t055c-closed-page'?'next-page':null,reviewItems:variant.startsWith('t055c-closed')?[{...item,recovery:{...item.recovery,state:'completeness_unconfirmed',closedAt:'2026-07-21T14:00:00.000Z',closureReason:'Mit der Person geklärt; ein weiteres Gerät ist nicht erreichbar.'}}]:[item]};
 }
 if (variant==='review-location') ready={...ready,reviewItems:[{...reviewItem,reviewReason:'work_location_unavailable',predecessorBlocked:false}]};
+if (variant==='t184-review-unassigned') ready={...ready,reviewItems:[{
+  ...reviewItem,employeeDisplayName:entry.employeeDisplayName,triggerType:'nfc',targetType:'customer',
+  targetId:customer.id,targetDisplayName:customer.displayName,reviewReason:'target_not_assigned',predecessorBlocked:false,
+}]};
 if (variant === 'ordered-reviews') ready = { ...ready, reviewItems: [
   reviewItem, { ...reviewItem, reviewItemId: '90000000-0000-4000-8000-000000000002', deviceSequence: 8 },
 ] };
@@ -320,6 +327,22 @@ if (variant === 'setup-targets-locations') ready = { ...ready, locationsEnabled:
 if (variant === 'reviews-human') ready={...ready,reviewItems:[{...reviewItem,employeeDisplayName:'Alex Berger',reviewReason:'future_reason',predecessorBlocked:false}]};
 if (variant === 'payroll') ready = { ...ready, timeWindow: {fromInclusive:'2026-08-25T12:00:00.000Z',toExclusive:'2026-09-25T12:00:00.000Z'} };
 if (variant === 'payroll-month') ready = { ...ready, timeWindow: {fromInclusive:'2026-08-31T22:00:00.000Z',toExclusive:'2026-09-30T22:00:00.000Z'} };
+const monthBlocked = variant==='t184-month-blocked';
+const monthReady = variant==='t184-month-ready';
+const monthActor = 'Martin Beispiel';
+if (variant.startsWith('t184-month-')) {
+  const first = {...record,employeeMembershipId:person.id,employeeDisplayName:entry.employeeDisplayName,
+    overlapsAnotherRecord:monthReady};
+  const second = {...first,timeRecordId:'80000000-0000-4000-8000-000000000002',targetDisplayName:'Projekt Nord'};
+  const timeRecords: SafeTimeRecord[] = [first];
+  if (monthBlocked) timeRecords.push({...second,employeeMembershipId:own,employeeDisplayName:monthActor,
+    status:'started',stoppedAt:null});
+  if (monthReady) timeRecords.push({...second,startedAt:'2026-07-20T15:30:00.000Z',stoppedAt:'2026-07-20T17:00:00.000Z'});
+  ready = {...ready,
+    timeRecords,
+    reviewItems:monthBlocked ? [{...reviewItem,employeeDisplayName:first.employeeDisplayName}] : [],
+  };
+}
 if (variant === 'five-areas') ready = { ...ready, availableSections: readyState.availableSections };
 if (['time-stop','manager-time-stop','manager-own-stop'].includes(variant)) ready = { ...ready, calendar: { ...ready.calendar!, status: 'ready', value: { ...ready.calendar!.value!, records: [], activeRecord: { ...entry, status: 'started', stoppedAt: null } } } };
 if (variant === 'empty') ready = { ...ready, employeeProjection: { ...ready.employeeProjection, employeeMemberships: [] }, managedPeople: { ...ready.managedPeople!, status: 'ready', value: { ...ready.managedPeople!.value!, people: [], totalCount: 0, runningCount: 0 } } };
@@ -374,6 +397,29 @@ if (variant.startsWith('t149a-')) {
 }
 const stateful = new FakeCapability(authStates[variant] ?? ready);
 const capability: AdminWebCapability = Object.assign(stateful, { loadBackfillTargets: async () => ({ status: 'ready' as const, targets: [{targetType:'customer' as const,targetId:customer.id,displayName:'Werkstatt am Beispielweg'}] }), saveTimeEdit: async () => ({ status: 'unavailable' as const }) });
+if (variant.startsWith('t184-month-')) {
+  const closed = variant==='t184-month-closed';
+  const after = {target:record.targetDisplayName,startedAt:record.startedAt,stoppedAt:record.stoppedAt,workMode:null};
+  Object.assign(capability, {
+    monthClose: async month => ({
+      month, eligible:monthReady, closedThrough:closed ? month : null, nextCursor:null,
+      blockers:monthBlocked ? [
+        {kind:'review',membershipId:person.id,person:entry.employeeDisplayName,month,count:1},
+        {kind:'running',membershipId:own,person:monthActor,month,count:1},
+      ] : [],
+      overlaps:monthReady ? [entry.employeeDisplayName] : [],
+      closed:closed ? {actor:monthActor,at:'2026-08-03T08:00:00.000Z',people:1,seconds:27000} : null,
+      changes:closed ? [{
+        id:'90000000-0000-4000-8000-000000000003',at:'2026-08-04T10:00:00.000000Z',actor:monthActor,
+        person:entry.employeeDisplayName,reason:'Ende nach Rücksprache mit der Mitarbeiterin berichtigt.',
+        before:{...after,stoppedAt:'2026-07-20T15:30:00.000Z'},after,deltaSeconds:1800,
+      }] : [],
+    }),
+  } satisfies Pick<AdminWebCapability,'monthClose'>);
+}
+if (variant==='t184-customer-stale') capability.manageCustomer=async()=>({status:'stale'});
+if (variant==='t184-quota-stale') capability.setCustomerQuota=async()=>({status:'stale'});
+if (variant==='t184-strict') capability.strictAssignments=async(enabled=false)=>({enabled,unassignedCount:2,updateRequiredCount:0});
 if(variant==='t138')Object.assign(capability,{manageCustomer:async()=>{
   const probe=window as unknown as {t138Mutations:number};probe.t138Mutations=(probe.t138Mutations??0)+1;
   return {status:'unavailable' as const};
@@ -404,7 +450,13 @@ capability.cancelCorrection = () => stateful.emit({ ...ready, correctionIntent: 
 capability.cancelAdjudication = () => stateful.emit({ ...ready, adjudicationIntent: null });
 capability.cancelReassignment = () => stateful.emit({ ...ready, reassignmentIntent: null });
 const root = createRoot(document.getElementById('root')!);
-if(variant.startsWith('t127-'))void createArchiveCapability(variant.includes('manager')?'standortleitung':'administrator',variant.includes('empty')).then(({coordinator,requests})=>{Object.assign(window,{t127Requests:requests});root.render(<App administration={coordinator}/>);});
+if(variant.startsWith('t184-personnel-'))void createArchiveCapability().then(({coordinator,api})=>{
+  api.readMembershipPayroll=async()=>({status:'succeeded',value:{
+    personnelNumber:variant==='t184-personnel-set' ? 'P-00417' : null,rowVersion:1,
+  }});
+  root.render(<App administration={coordinator}/>);
+});
+else if(variant.startsWith('t127-'))void createArchiveCapability(variant.includes('manager')?'standortleitung':'administrator',variant.includes('empty')).then(({coordinator,requests})=>{Object.assign(window,{t127Requests:requests});root.render(<App administration={coordinator}/>);});
 else if(variant==='t123-admin')void createPayrollCapability().then(({coordinator})=>root.render(<App administration={coordinator}/>));
 else if(variant.startsWith('t126-'))void createRenameCapability(variant==='t126-manager'?'standortleitung':'administrator').then(({coordinator})=>root.render(<App administration={coordinator}/>));
 else if(variant==='t122c-month-race')void createMonthRaceCapability(entry).then(administration=>root.render(<App administration={administration}/>));

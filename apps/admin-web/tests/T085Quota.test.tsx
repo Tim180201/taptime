@@ -1,7 +1,8 @@
+import {CustomerQuota} from '../src/views/CustomerQuota';
 import {customerSearch} from './searchFixtures';
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import type { CustomerHoursResponse } from '@taptime/mobile-work-contract';
 import { isCustomerHoursResponse, parseQuotaHours, unseenQuotaNotices } from '@taptime/mobile-work-contract';
@@ -28,9 +29,9 @@ it('administrator edits half hours, invalid input and removal; list and detail s
  fireEvent.change(screen.getByLabelText('Stunden pro Monat (optional)'),{target:{value:'40,25'}});fireEvent.click(screen.getByText('Kontingent speichern'));
  expect(await screen.findByRole('alert')).toHaveTextContent('halben oder ganzen');expect(setCustomerQuota).not.toHaveBeenCalled();
  fireEvent.change(screen.getByLabelText('Stunden pro Monat (optional)'),{target:{value:'40,5'}});fireEvent.click(screen.getByText('Kontingent speichern'));
- await waitFor(()=>expect(setCustomerQuota).toHaveBeenCalledWith(cid,2430));await screen.findByText('Ändern');fireEvent.click(await screen.findByText('Ändern'));
+ await waitFor(()=>expect(setCustomerQuota).toHaveBeenCalledWith(cid,2430,2400));await screen.findByText('Ändern');fireEvent.click(await screen.findByText('Ändern'));
  fireEvent.change(screen.getByLabelText('Stunden pro Monat (optional)'),{target:{value:''}});fireEvent.click(screen.getByText('Kontingent speichern'));
- await waitFor(()=>expect(setCustomerQuota).toHaveBeenLastCalledWith(cid,null));
+ await waitFor(()=>expect(setCustomerQuota).toHaveBeenLastCalledWith(cid,null,2400));
 });
 it('notice appears once per member/customer/month/stage; opening detail acknowledges',async()=>{
  vi.setSystemTime(new Date('2026-09-28T08:00Z'));
@@ -59,4 +60,59 @@ it('strict v2 parser never accepts quota fields for employees and validates stag
  expect(isCustomerHoursResponse(employee)).toBe(false);
  expect(isCustomerHoursResponse({...quota,customers:quota.customers.map(c=>({...c,quotaStage:'ok'}))})).toBe(false);
  expect(['0','744,5','-1','0,25'].map(parseQuotaHours)).toEqual([undefined,undefined,undefined,undefined]);
+});
+
+it('loads the changed quota and requires a new edit without resending the rejected value',async()=>{
+  vi.setSystemTime(new Date(quota.asOf));
+  const changed={...quota,customers:quota.customers.map(c=>({...c,quotaSeconds:180000,quotaStage:'ok'}))};
+  const read=vi.fn().mockResolvedValueOnce({status:'ready',value:quota}).mockResolvedValue({status:'ready',value:changed});
+  const setCustomerQuota=vi.fn().mockResolvedValueOnce({status:'stale'}).mockResolvedValue({status:'succeeded'});
+  const administration={getState:()=>({status:'ready',role:'administrator'}),querySearch:customerSearch(read),setCustomerQuota} as unknown as AdminWebCapability;
+  render(<CustomersView administration={administration} route={{...defaultRoute('kunden'),customerId:cid}} navigate={()=>{}}/>);
+  fireEvent.click(await screen.findByText('Ändern'));
+  fireEvent.change(screen.getByLabelText('Stunden pro Monat (optional)'),{target:{value:'42'}});
+  fireEvent.click(screen.getByText('Kontingent speichern'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/inzwischen geändert/);
+  expect(await screen.findByText('50 h pro Monat')).toBeVisible();
+  expect(setCustomerQuota).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByText('Ändern'));
+  expect(screen.getByLabelText('Stunden pro Monat (optional)')).toHaveValue('50');
+  fireEvent.change(screen.getByLabelText('Stunden pro Monat (optional)'),{target:{value:'42'}});
+  fireEvent.click(screen.getByText('Kontingent speichern'));
+  await waitFor(()=>expect(setCustomerQuota).toHaveBeenLastCalledWith(cid,2520,3000));
+});
+
+it('keeps the quota seen on opening and drops a conflict after leaving the customer',async()=>{
+  let finish!:(result:{status:'stale'})=>void;
+  const setCustomerQuota=vi.fn(()=>new Promise(resolve=>{finish=resolve;}));
+  const props={administration:{setCustomerQuota} as unknown as AdminWebCapability,editable:true,onSaved:vi.fn()};
+  const customer={customerId:cid,workDurationSeconds:0,quotaSeconds:3600};
+  const view=render(<CustomerQuota {...props} customer={customer}/>);
+  fireEvent.click(screen.getByText('Ändern'));
+  view.rerender(<CustomerQuota {...props} customer={{...customer,quotaSeconds:7200}}/>);
+  fireEvent.change(screen.getByLabelText('Stunden pro Monat (optional)'),{target:{value:''}});
+  fireEvent.click(screen.getByText('Kontingent speichern'));
+  expect(setCustomerQuota).toHaveBeenCalledWith(cid,null,60);
+  view.unmount();
+  await act(async()=>finish({status:'stale'}));
+  expect(props.onSaved).not.toHaveBeenCalled();
+});
+
+it('T182: a second click during a delayed quota save sends only one removal',async()=>{
+  let finish!:(v:{status:'succeeded'})=>void;
+  const setCustomerQuota=vi.fn(()=>new Promise(resolve=>{finish=resolve;}));
+  const onSaved=vi.fn();
+  const customer={customerId:cid,workDurationSeconds:0,quotaSeconds:5400};
+  render(<CustomerQuota customer={customer} administration={{setCustomerQuota} as unknown as AdminWebCapability}
+    editable onSaved={onSaved}/>);
+  fireEvent.click(screen.getByText('Ändern'));
+  fireEvent.change(screen.getByLabelText('Stunden pro Monat (optional)'),{target:{value:''}});
+  const button=screen.getByText('Kontingent speichern');
+  fireEvent.click(button);
+  expect(button).toBeDisabled();
+  fireEvent.click(button);
+  expect(setCustomerQuota).toHaveBeenCalledExactlyOnceWith(cid,null,90);
+  expect(onSaved).not.toHaveBeenCalled();
+  await act(async()=>finish({status:'succeeded'}));
+  expect(onSaved).toHaveBeenCalledOnce();
 });

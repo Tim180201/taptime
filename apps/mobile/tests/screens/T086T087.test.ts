@@ -152,6 +152,7 @@ it('T100 retries tag writing without creating another customer', async () => {
   await click('Kartenzuordnung erneut versuchen');
   expect(h.api.createCustomer).toHaveBeenCalledTimes(1); expect(h.api.provisionTag).toHaveBeenCalledTimes(1);
   expect(container.textContent).toContain('Kunde angelegt. Karte eingerichtet');
+  expect(container.textContent).toContain('ohne Echtheitsnachweis');
 });
 it('T100 reloads a confirmed customer before retrying a failed list refresh, without another insert', async () => {
   const h=harness(); await h.coordinator.start();
@@ -249,15 +250,16 @@ it('keeps the same calm card message through writing and booking and only announ
   expect(presentAdminSetupState({status:'submitting', projection:empty})).toEqual(writing);
   const retry = presentAdminSetupState({status:'ready', projection:empty, outcome:{status:'tag_interrupted'}});
   expect(retry.message).toBe('Halte die Karte noch einmal kurz an dein Handy.');
-  const result = presentAdminSetupState({status:'ready', projection:empty, outcome:{status:'tag_provisioned',validationFingerprint:'private'}});
+  const result = presentAdminSetupState({status:'ready', projection:empty, outcome:{status:'tag_provisioned',validationFingerprint:'private',cardKind:'uid'}});
   expect(result.title).toBe('Karte eingerichtet');
+  expect(result.message).toContain('ohne Echtheitsnachweis');
   expect(JSON.stringify([writing,retry,result])).not.toMatch(/APDU|SUN|Schlüssel|private|UID|ISO.?7816/i);
 });
 
 it('confirms an active SUN card on the same target without asking for another tap', () => {
   expect(presentAdminSetupState({status:'ready',projection:empty,
-    outcome:{status:'tag_provisioned',validationFingerprint:'private',alreadyConfigured:true}}))
-    .toEqual({title:'Karte ist bereits eingerichtet.',message:'Die bisherige Zuordnung bleibt erhalten.'});
+    outcome:{status:'tag_provisioned',validationFingerprint:'private',cardKind:'sun',alreadyConfigured:true}}))
+    .toEqual({title:'Karte ist bereits eingerichtet.',message:'Karte mit Echtheitsnachweis. Die bisherige Zuordnung bleibt erhalten.'});
 });
 
 it('keeps the selected customer available through removal, SUN reuse and immediate setup on the same screen', async () => {
@@ -276,7 +278,7 @@ it('keeps the selected customer available through removal, SUN reuse and immedia
   Object.assign(h.api,{removeTag,reuseTag,inspectSetupTag,sunRound});
   Object.assign(h.nfc,{scanWithTagAction:async (action:import('../../src/nfc/IosNfcSession').CapturedTagAction) => {
     const capture = {...await h.nfc.scan(), capturedAt:createTimestamp('2026-07-14T08:30:00.000Z')};
-    await action(capture,undefined,{connect:vi.fn(),transceive:vi.fn(),close:vi.fn()});
+    await action(capture,undefined,{reviewPersonalisation:vi.fn(),connect:vi.fn(),transceive:vi.fn(),close:vi.fn()});
     return capture;
   }});
   await h.coordinator.start();
@@ -311,4 +313,60 @@ it('promises a retry without the card only when the registration command is stil
   expect(presentAdminSetupState(failed).message).not.toContain('nicht erneut antippen');
   expect(presentAdminSetupState({...failed,pendingTag:{customerId:customer.id,displayName:'Eingang'}}).message)
     .toContain('nicht erneut antippen');
+});
+
+it('distinguishes namesakes even with matching short IDs and assigns the selected customer',async()=>{
+  const h=harness();
+  const second={...customer,id:'40000000-0000-4000-8001-000000000001'};
+  const third={...customer,id:'40000000-0000-4000-8000-000000000003'};
+  h.api.readCustomerCreationProjection.mockResolvedValue({...empty,customers:[customer,second,third]});
+  await h.coordinator.start();
+  await act(async()=>root.render(createElement(AdminSetupScreen,{administration:h.coordinator})));
+  await click('Karte einrichten');
+  const labels=[...container.querySelectorAll('button')].map(b=>b.textContent!).filter(t=>t.startsWith(customer.displayName));
+  expect(new Set(labels).size).toBe(3);
+  expect(labels[1]).toContain('8001');
+  await click(labels[1]);
+  await click('Karte einrichten');
+  expect(h.api.provisionTag).toHaveBeenCalledWith(expect.objectContaining({customerId:second.id,displayName:customer.displayName}));
+});
+
+it('explains changed contents without claiming another card or a registration result',()=>{
+  const changed=presentAdminSetupState({status:'ready',projection:empty,outcome:{status:'tag_write_failed',reason:'tag_changed'}});
+  expect(changed.message).toContain('Karte oder ihr Inhalt');
+  expect(changed.title).not.toContain('registriert');
+  const cancelled=presentAdminSetupState({status:'ready',projection:empty,outcome:{status:'cancelled'}});
+  expect(cancelled.message).not.toContain('keine Kartendaten gesendet');
+});
+
+it('T181 long namesakes retain the selected identifier and report a plain card',async()=>{
+  const h=harness();
+  const name='Beispiel '.repeat(12).trim();
+  const a={...customer,displayName:name}, b={...a,id:'40000000-0000-4000-8000-000000000002'};
+  h.api.readCustomerCreationProjection.mockResolvedValue({...empty,customers:[a,b,{...a,id:locationA,active:false}]});
+  await h.coordinator.start();
+  await act(async()=>root.render(createElement(AdminSetupScreen,{administration:h.coordinator})));
+  await click('Karte einrichten');
+  const label=name+' · Kennung '+b.id.slice(-6);
+  await click(label);
+  const options=[...container.querySelectorAll('[role="button"]')].filter(o=>o.textContent?.startsWith(name));
+  expect(options.map(o=>[o.textContent,o.getAttribute('aria-selected')])).toEqual([
+    [name+' · Kennung '+a.id.slice(-6),'false'],[label,'true'],
+  ]);
+  await click('Karte einrichten');
+  expect(h.api.provisionTag).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({customerId:b.id}));
+  expect(container.textContent).toContain('Karte ohne Echtheitsnachweis.');
+  expect(container.textContent).not.toContain('ABCDEF123456');
+});
+
+it('T181 customer creation reports missing proof without an extra step',async()=>{
+  const h=harness();
+  await h.coordinator.start();
+  await act(async()=>root.render(createElement(CustomersScreen,{administration:h.coordinator,authorityContext:snapshot.session,
+    work:{readCustomerHours:async()=>({status:'ready',value:{version:'customer-hours.v1',scope:'people',asOf:new Date().toISOString(),customers:[]}})} as unknown as import('../../src/work/contracts').MobileWorkCapability})));
+  await click('+ Kunde hinzufügen'); await fill('Name des neuen Kunden',customer.displayName);
+  h.api.readCustomerCreationProjection.mockResolvedValue({...empty,customers:[customer]});
+  await click('Karte einrichten');
+  expect(h.api.provisionTag).toHaveBeenCalledOnce();
+  expect(container.textContent).toContain('Kunde angelegt. Karte eingerichtet. Karte ohne Echtheitsnachweis.');
 });

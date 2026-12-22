@@ -20,13 +20,17 @@ export async function captureMigrationData(db: Pool | PoolClient, tableNames: re
 export async function assertMigrationDataUnchanged(db: Pool | PoolClient, before: Awaited<ReturnType<typeof captureMigrationData>>) {
   for (const table of before) {
     expect(await migrationRows(db,table.name,table.columns), `Existing data changed: ${table.name}`).toBe(table.data);
-    // The original projection includes every row and its multiplicity. Migration 078
-    // assigns the UID kind to every legacy card. Other new fields must remain SQL NULL.
+    // The original projection includes every row and its multiplicity. Legacy cards
+    // use UID (078). Existing organizations keep unrestricted access and existing
+    // lease items keep their original target references (085).
     const added=(await migrationColumns(db,table.name)).filter(column=>!table.columns.includes(column));
     for (const column of added) {
       const legacyCardKind = table.name === 'nfc_tags' && column === 'card_kind';
-      const condition = legacyCardKind ? "IS DISTINCT FROM 'uid'" : 'IS NOT NULL';
-      const expected = legacyCardKind ? 'uid' : 'SQL NULL';
+      const initiallyOff = (table.name === 'organizations' && column === 'strict_assignments_enabled')
+        || (table.name === 'offline_capture_leases' && column === 'assignment_review_supported')
+        || (table.name === 'offline_capture_lease_items' && column === 'target_masked');
+      const condition = legacyCardKind ? "IS DISTINCT FROM 'uid'" : initiallyOff ? 'IS DISTINCT FROM false' : 'IS NOT NULL';
+      const expected = legacyCardKind ? 'uid' : initiallyOff ? 'false' : 'SQL NULL';
       const { rows } = await db.query<{ unexpected: boolean }>(`SELECT EXISTS (
         SELECT 1 FROM ${migrationTable(table.name)} WHERE ${quoteIdentifier(column)} ${condition}) AS unexpected`);
       expect(rows[0]!.unexpected, `New column must be ${expected}: ${table.name}.${column}`).toBe(false);

@@ -11,7 +11,7 @@ import {normalizeSearch} from '../../mobile/src/search/search';
 import type { SearchKind, SearchResponses, SearchRequests } from '@taptime/mobile-work-contract';
 import type { ClientSearchRequest, PageResult } from '../../mobile/src/search/search';
 import { businessDay, dayStart, shiftDay, timeIntervalError } from '@taptime/core';
-import type {CustomerManagementChange,ManageCustomerResult} from '@taptime/mobile-work-contract';
+import type {CustomerManagementChange,ManageCustomerResultV2} from '@taptime/mobile-work-contract';
 import { captureFeedback } from '@taptime/mobile-work-contract';
 import { normalizeCustomerNameV1 } from '@taptime/administration-contract/names';
 import {isVoidTimeRequest,loadVoidedTimePages,type VoidedTimeSelection} from '@taptime/mobile-work-contract';
@@ -290,7 +290,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
 
   private pendingCustomerManagement:{key:string;commandId:string;generation:number}|null=null;
   private customerManagementBusy=false;
-  async manageCustomer(customerId:string,change:CustomerManagementChange):Promise<ManageCustomerResult> {
+  async manageCustomer(customerId:string,change:CustomerManagementChange,expectedRowVersion:number):Promise<ManageCustomerResultV2> {
     const session=this.session,generation=this.generation;
     if(this.state.status!=='ready'||!session||session.role==='employee')return {status:'forbidden'};
     if(this.customerManagementBusy)return {status:'unavailable'};
@@ -299,14 +299,14 @@ export class AdminWebCoordinator implements AdminWebCapability {
       if(name.status!=='valid')return {status:'invalid_request'};
       change={action:'rename',displayName:name.canonicalName};
     }
-    const key=JSON.stringify([customerId,change]);
+    const key=JSON.stringify([customerId,change,expectedRowVersion]);
     if(this.pendingCustomerManagement?.key!==key||this.pendingCustomerManagement.generation!==generation)
       this.pendingCustomerManagement={key,commandId:crypto.randomUUID(),generation};
     const pending=this.pendingCustomerManagement;
     this.customerManagementBusy=true;
     try{
       const result=await this.safeSectionRead(()=>this.auth.withAccessToken(token=>this.api.manageCustomer?.(token,
-        {expectedMembershipId:session.membershipId,commandId:pending.commandId,customerId,...change})??Promise.resolve({status:'unreachable'})));
+        {expectedMembershipId:session.membershipId,commandId:pending.commandId,customerId,...change,expectedRowVersion})??Promise.resolve({status:'unreachable'})));
       if(generation!==this.generation||session!==this.session||this.state.status!=='ready')return {status:'forbidden'};
       if(result.status==='succeeded'){
         if(result.value.status==='succeeded'&&this.pendingCustomerManagement===pending)this.pendingCustomerManagement=null;
@@ -316,17 +316,19 @@ export class AdminWebCoordinator implements AdminWebCapability {
     }finally{this.customerManagementBusy=false;}
   }
 
-  private pendingQuota: {key:string;commandId:string;generation:number}|null=null;
-  async setCustomerQuota(customerId:string,minutes:number|null):Promise<import('@taptime/mobile-work-contract').SetCustomerQuotaResult> {
+  private pendingQuota: {customerId:string;minutes:number|null;expectedMinutes:number|null;commandId:string;generation:number}|null=null;
+  async setCustomerQuota(customerId:string,minutes:number|null,expectedMinutes:number|null):Promise<import('@taptime/mobile-work-contract').SetCustomerQuotaResultV2> {
     const session=this.session,generation=this.generation;
     if(this.state.status!=='ready' || !session || session.role==='employee') return {status:'forbidden'};
-    const key=JSON.stringify([customerId,minutes]);
-    if(this.pendingQuota?.key!==key || this.pendingQuota.generation!==generation) this.pendingQuota={key,commandId:crypto.randomUUID(),generation};
+    if(this.pendingQuota?.customerId!==customerId || this.pendingQuota.minutes!==minutes
+      || this.pendingQuota.expectedMinutes!==expectedMinutes || this.pendingQuota.generation!==generation) {
+      this.pendingQuota={customerId,minutes,expectedMinutes,commandId:crypto.randomUUID(),generation};
+    }
     const pending=this.pendingQuota;
     const result=await this.safeSectionRead(()=>this.auth.withAccessToken(token=>this.api.setCustomerQuota?.(token,
-      {expectedMembershipId:session.membershipId,customerId,minutes,commandId:pending.commandId})??Promise.resolve({status:'unreachable'})));
+      {expectedMembershipId:session.membershipId,customerId,minutes,expectedMinutes,commandId:pending.commandId})??Promise.resolve({status:'unreachable'})));
     if(generation!==this.generation || session!==this.session || this.state.status!=='ready') return {status:'forbidden'};
-    if(result.status==='succeeded'){if(this.pendingQuota===pending)this.pendingQuota=null;return {status:'succeeded'};}
+    if(result.status==='succeeded'){if(this.pendingQuota===pending)this.pendingQuota=null;return result.value;}
     return {status:result.status==='rejected'?'forbidden':'unavailable'};
   }
 
@@ -358,6 +360,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
     const epoch=(this.searchEpochs.get(searchKey)??0)+1;this.searchEpochs.set(searchKey,epoch);
     const assigned=kind==='work_targets'&&'assignedOnly' in request&&request.assignedOnly===true&&'search' in request&&request.search===null;
     if(assigned&&request.cursor===null)this.assignedTargets=null;
+    const pendingQuota=this.pendingQuota;
     const result=await this.safeSectionRead(()=>this.auth.withAccessToken(token=>this.api.querySearch?.(token,kind,
       {...request,expectedMembershipId:session.membershipId,limit:50} as SearchRequests[K])??Promise.resolve({status:'unreachable'})));
     if(generation!==this.generation||session!==this.session||this.state.status!=='ready')return {status:'authority_rejected'};
@@ -367,7 +370,12 @@ export class AdminWebCoordinator implements AdminWebCapability {
     if(assigned&&result.status==='succeeded')this.assignedTargets={session,targets:[...(request.cursor!==null&&this.assignedTargets?.session===session?this.assignedTargets.targets:[]),...(result.value as SearchResponses['work_targets']).targets]};
     if(result.status!=='succeeded')return {status:'unavailable'};
     const current=this.state;
-    if(kind==='setup_customers'||kind==='setup_tags') {
+    // A fresh detail view starts a new edit, even if the quota was changed back.
+    // Pagination and reads started before the command must preserve its retry ID.
+    if(kind==='customer_detail' && request.cursor===null && pendingQuota && pendingQuota===this.pendingQuota) {
+      const page=result.value as SearchResponses['customer_detail'];
+      if(page.scope==='people' && page.customer.customerId===pendingQuota.customerId) this.pendingQuota=null;
+    } else if(kind==='setup_customers'||kind==='setup_tags') {
       const page=result.value as SearchResponses['setup_tags'];
       if(!sameOrganization(current.projection.organization,page.organization))return {status:'unavailable'};
       const field=kind==='setup_tags'?'nfcTags':'customers';
@@ -389,6 +397,17 @@ export class AdminWebCoordinator implements AdminWebCapability {
     }
     return {status:'ready',value:result.value};
   }
+
+  readonly strictAssignments = async (enabled?:boolean) => {
+    const session = this.session, generation = this.generation;
+    if (this.state.status !== 'ready' || session?.role !== 'administrator') return null;
+    const expectedMembershipId = session.membershipId;
+    const request = enabled === undefined ? { expectedMembershipId } : { expectedMembershipId, enabled, commandId:crypto.randomUUID() };
+    const result = await this.safeSectionRead(() => this.auth.withAccessToken(token =>
+      this.api.strictAssignments?.(token, request) ?? Promise.resolve({status:'unreachable'})));
+    if (generation !== this.generation || session !== this.session || this.state.status !== 'ready') return null;
+    return result.status === 'succeeded' ? result.value : null;
+  };
 
   private readonly pendingAssignments=new Map<string,string>();
   private assignmentBusy=false;
@@ -1531,7 +1550,7 @@ export class AdminWebCoordinator implements AdminWebCapability {
     return failure;
   }
   async setPersonnelNumber(targetMembershipId: string, expectedRowVersion: number, personnelNumber: string | null, commandId: string): Promise<RenameMembershipResult> {
-    if (!isPersonnelNumber(personnelNumber)) return {status:'error',message:'Bitte verwenden Sie 1 bis 20 Zeichen: Buchstaben A–Z, Ziffern oder Bindestrich. Leer entfernt die Nummer.'};
+    if (!isPersonnelNumber(personnelNumber)) return {status:'error',message:'Bitte verwenden Sie 1 bis 20 Buchstaben (A–Z, a–z) oder Ziffern. Bindestriche sind ab dem zweiten Zeichen erlaubt.'};
     return this.savePayrollValue((token,member) => this.api.setPersonnelNumber!(token,member,commandId,targetMembershipId,expectedRowVersion,personnelNumber),'Personalnummer gespeichert.');
   }
   async setWorkWageType(expectedRowVersion: number, workWageType: string | null, commandId: string): Promise<RenameMembershipResult> {
@@ -1922,6 +1941,16 @@ export class AdminWebCoordinator implements AdminWebCapability {
         notice: { kind: 'error', text: 'Die Bestätigung für die Korrektur fehlt. Bestätigen Sie erneut; dabei entsteht keine doppelte Korrektur.' },
       });
     }
+  }
+
+  async monthClose(month:string, action:'query'|'close', cursor:import('@taptime/time-review-contract').SelfTimeChangePosition|null=null, overlapVersion?:string) {
+    const session=this.session,generation=this.generation,epoch=this.refreshEpoch;
+    if (!session || session.role!=='administrator' || !this.api.monthClose || this.state.status!=='ready') return null;
+    const result=await this.auth.withAccessToken(token=>this.api.monthClose!(token,
+      {expectedMembershipId:session.membershipId,month,cursor,...(overlapVersion ? {overlapVersion} : {})},action==='close')).catch(()=>null);
+    if (session!==this.session || generation!==this.generation || epoch!==this.refreshEpoch) return null;
+    if (result?.status==='rejected') await this.rejectOutsideAuthentication(generation,'Bitte melden Sie sich erneut an.');
+    return result?.status==='succeeded' ? result.value : null;
   }
 
   async loadSelfTimeChanges(month:string,cursor:import('@taptime/time-review-contract').SelfTimeChangePosition|null) {

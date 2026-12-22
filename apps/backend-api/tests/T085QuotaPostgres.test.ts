@@ -161,3 +161,77 @@ it('administration coordinator uses the live actor and database quota command en
   expect(await coordinator.setCustomerQuota({...command,accessToken:tokens.employeeA,expectedMembershipId:employee.member,commandId:randomUUID()})).toEqual({status:'forbidden'});
   expect(await coordinator.setCustomerQuota({...command,customerId:ids.customerB,commandId:randomUUID()})).toEqual({status:'forbidden'});
 });
+
+const guardedChanges=[
+  "SELECT taptime_server.manage_customer_v2($1,'deactivate',NULL,$2,999) AS result",
+  "SELECT taptime_server.set_customer_quota_v2($1,30,$2,9990) AS result",
+];
+it.each(guardedChanges)('checks the live actor before disclosing a conflict in %s',sql=>transaction(async c=>{
+  await context(c,manager,'taptime_admin_setup');
+  await expect(c.query(sql,[customerB,randomUUID()])).rejects.toMatchObject({code:'42501'});
+}));
+it.each(guardedChanges)('checks the database role before disclosing a conflict in %s',sql=>transaction(async c=>{
+  await context(c,admin,'taptime_admin_setup');
+  await c.query('RESET ROLE');
+  await expect(c.query(sql,[ids.customerA,randomUUID()])).rejects.toMatchObject({code:'42501'});
+}));
+it.each(guardedChanges)('rejects another organization before disclosing a conflict in %s',sql=>transaction(async c=>{
+  await context(c,admin,'taptime_admin_setup');
+  const command=randomUUID();
+  await c.query("SELECT set_config('app.correlation_id',$1,true)",[command]);
+  await expect(c.query(sql,[ids.customerB,command])).rejects.toMatchObject({code:'42501'});
+}));
+it('does not set quotas for archived customers',()=>transaction(async c=>{
+  await context(c,admin,'taptime_admin_setup');
+  await expect(c.query('SELECT taptime_server.set_customer_quota_v2($1,30,$2,NULL)',[inactive,randomUUID()])).rejects.toMatchObject({code:'42501'});
+}));
+it('checks only the viewed customer and latest quota, breaking timestamp ties by sequence',()=>transaction(async c=>{
+  for(const [customer,minutes,at] of [[empty,30,'2026-10-10'],[empty,90,'2026-10-10'],[empty,60,'2026-10-09'],[customerB,120,'2026-10-12']]){
+    await c.query(`INSERT INTO taptime_server.customer_quota_settings(organization_id,customer_id,minutes,set_at,actor_membership_id,actor_role,command_id)
+      VALUES($1,$2,$3,$4,$5,'administrator',gen_random_uuid())`,[admin.org,customer,minutes,at,admin.member]);
+  }
+  await context(c,manager,'taptime_admin_setup');
+  const sql='SELECT taptime_server.set_customer_quota_v2($1,30,$2,$3) AS result';
+  expect((await c.query(sql,[empty,randomUUID(),30])).rows[0].result).toBe('stale');
+  expect((await c.query(sql,[empty,randomUUID(),90])).rows[0].result).toBe('succeeded');
+}));
+it('locks the command before comparing even when the expected quota is stale',()=>transaction(async c=>{
+  await context(c,admin,'taptime_admin_setup');
+  const command=randomUUID();
+  await c.query("SELECT set_config('app.correlation_id',$1,true)",[command]);
+  expect((await c.query(guardedChanges[1]!,[empty,command])).rows[0].result).toBe('stale');
+  const key=`customer-quota:${admin.org}:${command}`;
+  expect((await pool.query('SELECT pg_try_advisory_xact_lock(hashtextextended($1,0)) AS free',[key])).rows[0].free).toBe(false);
+}));
+it('keeps command identifiers local to each organization for both changes',()=>transaction(async c=>{
+  const command=randomUUID();
+  for(const [actor,customer] of [[foreign,ids.customerB],[admin,empty]] as const){
+    const version=(await c.query('SELECT row_version FROM taptime_server.customers WHERE id=$1',[customer])).rows[0].row_version;
+    await context(c,actor,'taptime_admin_setup');
+    await c.query("SELECT set_config('app.correlation_id',$1,true)",[command]);
+    const expected=actor===foreign?'succeeded':'stale';
+    expect((await c.query("SELECT taptime_server.manage_customer_v2($1,'rename','Neu',$2,$3) AS result",
+      [customer,command,actor===foreign?version:Number(version)+1])).rows[0].result).toBe(expected);
+    expect((await c.query("SELECT taptime_server.set_customer_quota_v2($1,60,$2,$3) AS result",
+      [customer,command,actor===foreign?null:90])).rows[0].result).toBe(expected);
+    await c.query('RESET ROLE');
+  }
+}));
+it.each([
+  ['read_customer_hours_detail_v3','taptime_mobile_own_time_reader'],
+  ['manage_customer_v2','taptime_admin_setup'],
+  ['set_customer_quota_v2','taptime_admin_setup'],
+])('allows only the intended runtime role to execute %s',async(name,role)=>{
+  const result=await pool.query(`SELECT a.grantee::regrole::text AS grantee
+    FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+    WHERE p.pronamespace='taptime_server'::regnamespace AND p.proname=$1 AND a.grantee<>p.proowner AND a.privilege_type='EXECUTE'`,[name]);
+  expect(result.rows).toEqual([{grantee:role}]);
+});
+it('does not treat a different audit event as confirmation of a stale customer action',()=>transaction(async c=>{
+  const command=randomUUID();
+  await c.query(`INSERT INTO taptime_server.audit_events(id,organization_id,actor_user_id,event_type,entity_type,entity_id,occurred_at,correlation_id,payload)
+    VALUES(gen_random_uuid(),$1,$2,'NfcTagReused','NfcTag',$3,clock_timestamp(),$4,'{}')`,[admin.org,admin.user,randomUUID(),command]);
+  await context(c,admin,'taptime_admin_setup');
+  await c.query("SELECT set_config('app.correlation_id',$1,true)",[command]);
+  expect((await c.query(guardedChanges[0]!,[empty,command])).rows[0].result).toBe('stale');
+}));

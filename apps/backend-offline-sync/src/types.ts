@@ -20,11 +20,13 @@ import type {
 } from '@taptime/time-review-contract';
 
 export interface AuthenticatedOfflineCaptureLeaseIssueCommand {
+  readonly assignmentReview?: true;
   readonly accessToken: string;
   readonly command: OfflineCaptureLeaseIssueCommand;
 }
 
 export interface AuthenticatedOfflineCaptureLeasePageCommand {
+  readonly assignmentReview?: true;
   readonly accessToken: string;
   readonly command: OfflineCaptureLeasePageCommand;
 }
@@ -51,25 +53,27 @@ export interface AuthenticatedMobileReviewStateCommand {
   readonly request: MobileReviewStateRequest;
 }
 
+export type LeaseResult<T> = T | { readonly status: 'app_update_required' };
+
 export interface OfflineCaptureLeaseIssuer {
   issue(
     command: AuthenticatedOfflineCaptureLeaseIssueCommand,
-  ): Promise<OfflineCaptureLeaseResult>;
+  ): Promise<LeaseResult<OfflineCaptureLeaseResult>>;
   readPage(
     command: AuthenticatedOfflineCaptureLeasePageCommand,
-  ): Promise<OfflineCaptureLeaseResult>;
+  ): Promise<LeaseResult<OfflineCaptureLeaseResult>>;
   readonly issueV2?: (
     command: AuthenticatedOfflineCaptureLeaseIssueCommand,
-  ) => Promise<OfflineCaptureLeaseResultV2>;
+  ) => Promise<LeaseResult<OfflineCaptureLeaseResultV2>>;
   readonly readPageV2?: (
     command: AuthenticatedOfflineCaptureLeasePageCommand,
-  ) => Promise<OfflineCaptureLeaseResultV2>;
+  ) => Promise<LeaseResult<OfflineCaptureLeaseResultV2>>;
   readonly issueV3?: (
     command: AuthenticatedOfflineCaptureLeaseIssueCommand,
-  ) => Promise<OfflineCaptureLeaseResultV3>;
+  ) => Promise<LeaseResult<OfflineCaptureLeaseResultV3>>;
   readonly readPageV3?: (
     command: AuthenticatedOfflineCaptureLeasePageCommand,
-  ) => Promise<OfflineCaptureLeaseResultV3>;
+  ) => Promise<LeaseResult<OfflineCaptureLeaseResultV3>>;
 }
 
 export interface OfflineLifecycleIngestor {

@@ -2,6 +2,7 @@
 set -euo pipefail
 
 readonly IMAGE_REPOSITORY='ghcr.io/tim180201/taptime-backend-api'
+readonly CADDY_IMAGE='caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0'
 readonly COMPOSE_FILE="${TAPTIME_DEPLOY_COMPOSE_FILE:-/opt/taptime/source/infrastructure/docker-compose.server.yml}"
 readonly BACKUP_CONFIG="${TAPTIME_DEPLOY_BACKUP_CONFIG:-/etc/taptime-backup/config}"
 readonly VERSION_STATE_FILE="${TAPTIME_DEPLOY_VERSION_STATE_FILE:-/var/lib/taptime-deploy/current-version}"
@@ -1406,7 +1407,7 @@ validate_caddy_snapshot() (
   local snapshot="$1" container="$2" holder=''
   # Validate JSON with the running service's mounted files; never print its contents.
   trap '[[ -z "$holder" ]] || docker rm --force "$holder" >/dev/null 2>&1 || true' EXIT
-  holder="$(docker create --volumes-from "$container:ro" caddy:2.10.2-alpine \
+  holder="$(docker create --volumes-from "$container:ro" "$CADDY_IMAGE" \
     caddy validate --config /tmp/taptime-running.json)" || return
   docker cp "$snapshot" "$holder:/tmp/taptime-running.json" >/dev/null 2>&1 || return
   docker start --attach "$holder" >/dev/null 2>&1
@@ -2031,7 +2032,7 @@ initialize_landing_auth() (
   trap 'rm -f -- "$temporary"' EXIT
   password="$(od -An -v -N32 -tx1 /dev/urandom | tr -d ' \n')" || return
   [[ "$password" =~ ^[0-9a-f]{64}$ ]] || return 1
-  printf '%s\n' "$password" | docker run --rm -i caddy:2.10.2-alpine caddy hash-password > "$temporary" 2>/dev/null || return
+  printf '%s\n' "$password" | docker run --rm -i "$CADDY_IMAGE" caddy hash-password > "$temporary" 2>/dev/null || return
   unset password
   [[ -s "$temporary" ]] || return 1
   chmod 600 "$temporary" || return

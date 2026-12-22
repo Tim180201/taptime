@@ -352,7 +352,7 @@ describe('native NFC intent boundary', () => {
       const session = h.capture.linkSession()!;
       const card = {assignmentId:uuid(9), nfcTagId:uuid(10), customerId:uuid(11)};
       for (const bad of [{assignmentId:uuid(1)}, {nfcTagId:uuid(1)}, {customerId:null}]) {
-        await session.capture({...card,...bad},proof,'2026-10-14T10:00:00.000Z');
+        expect(await session.capture({...card,...bad},proof,'2026-10-14T10:00:00.000Z')).toBe('unassigned');
         expect(h.appendEvent).not.toHaveBeenCalled();
       }
       const post = vi.fn(async () => ({status:'response',statusCode:200,contentType:'application/json',
@@ -534,7 +534,7 @@ describe('native NFC intent boundary', () => {
     } finally { await h.close(); }
   });
 
-  it('queues only the second physical read when an iPhone opens a link without a connection', async () => {
+  it.each([true,false])('queues only the second physical read when an iPhone opens a link without a connection, even across restart (receipt: %s)', async receipt => {
     const folder = mkdtempSync(join(tmpdir(), 'sun-second-tap-'));
     const filename = join(folder,'capture.db');
     const initial = ingressHarness(true,{filename});
@@ -542,6 +542,19 @@ describe('native NFC intent boundary', () => {
       await initial.runtime.start();
       await vi.waitFor(() => expect(initial.capture.getState().status).toBe('ready'));
       await initial.close();
+      const values = new Map<string,string>();
+      const post = vi.fn();
+      let interrupt = !receipt;
+      const write = vi.fn(async (key:string,value:string) => {
+        if (interrupt && values.has(key)) {
+          interrupt = false;
+          throw Error('interrupted after append');
+        }
+        values.set(key,value);
+      });
+      const receiver = () => new SunLinkReceiver(new URL('https://api.example.test'),{post},{
+        read:async key => values.get(key) ?? null,write,
+      });
       const h = ingressHarness(true,{filename,offline:true,processStart:900,elapsed:1000});
       try {
         await h.runtime.start();
@@ -549,11 +562,8 @@ describe('native NFC intent boundary', () => {
         const second = {...proof,e:'12'.repeat(16),c:'34'.repeat(8)};
         h.readerScan.mockResolvedValueOnce({status:'captured',payload:createCanonicalNfcUidPayload('04AABBCC'),
           capturedAt:createTimestamp('2026-10-14T10:00:02.000Z'),sunProof:second});
-        const post = vi.fn();
-        const write = vi.fn(async () => {});
-        const receiver = new SunLinkReceiver(new URL('https://api.example.test'),{post},{read:async () => null,write});
         const notice = vi.fn();
-        await receiver.open(link,h.capture.linkSession(),notice);
+        await receiver().open(link,h.capture.linkSession(),notice);
         expect(post).not.toHaveBeenCalled();
         expect(notice).toHaveBeenCalledExactlyOnceWith('second_tap');
         expect(h.readerScan).toHaveBeenCalledOnce();
@@ -562,6 +572,18 @@ describe('native NFC intent boundary', () => {
         expect(head!.command).toMatchObject({sunProof:second,workEvent:{occurredAt:'2026-10-14T10:00:02.000Z'}});
         for (const raw of [proof.e,proof.c,link]) expect(JSON.stringify([head,write.mock.calls])).not.toContain(raw);
       } finally { await h.close(); }
+      const restarted = ingressHarness(true,{filename,offline:true,processStart:1100,elapsed:1200});
+      try {
+        await restarted.runtime.start();
+        await restarted.capture.waitForCaptureGrant();
+        const notice = vi.fn();
+        await receiver().open(link,restarted.capture.linkSession(),notice);
+        expect(notice).toHaveBeenCalledExactlyOnceWith(receipt ? 'duplicate' : 'unknown');
+        expect(write).toHaveBeenCalledTimes(2);
+        expect(restarted.readerScan).not.toHaveBeenCalled();
+        expect(restarted.appendEvent).not.toHaveBeenCalled();
+        expect(await restarted.database.queueCount()).toBe(1);
+      } finally { await restarted.close(); }
     } finally { rmSync(folder,{recursive:true,force:true}); }
   });
 
@@ -986,3 +1008,109 @@ function ingressHarness(restoreSession = false, options: {
     async close() { lockScreen?.stop(); scheduling.stop(); lifecycle.stop(); await capture.stop(); auth.stop(); native.clear(); },
   };
 }
+
+it.each(['full','unavailable','error'] as const)('does not confirm a failed link append (%s) after receiver restart',async status=>{
+  const h=ingressHarness();
+  try {
+    await h.runtime.start();
+    await h.ready();
+    if(status==='error') h.appendEvent.mockRejectedValueOnce(Error('lost reply'));
+    else h.appendEvent.mockResolvedValueOnce({status});
+    const post=vi.fn(async()=>({status:'response',statusCode:200,contentType:'application/json',
+      body:JSON.stringify({assignmentId:uuid(9),nfcTagId:uuid(10),
+        subject:{type:'work',target:{targetType:'customer',targetId:uuid(11)}}})} as const));
+    const values=new Map<string,string>();
+    const open=()=>new SunLinkReceiver(new URL('https://api.example.test'),{post},{
+      read:async key=>values.get(key)??null,write:async(key,value)=>{values.set(key,value);},
+    },()=>Date.parse('2026-10-14T10:00:01.000Z')).open(link,h.capture.linkSession(),notice);
+    const notice=vi.fn();
+    await open(); await open();
+    expect(h.capture.getState().status).not.toBe('scanning');
+    if(status==='error') expect(notice.mock.calls).toEqual([['unknown'],['unknown']]);
+    else expect(notice).toHaveBeenCalledExactlyOnceWith(status==='full'?'not_saved':'unknown');
+    expect(h.appendEvent).toHaveBeenCalledOnce();
+    expect(h.sent).toHaveLength(0);
+  } finally {await h.close();}
+});
+
+it('does not publish an uncertain link append to a stopped runtime',async()=>{
+  const h=ingressHarness();
+  let stopped:Promise<void>|undefined;
+  try {
+    await h.runtime.start();
+    await h.ready();
+    const seen:string[]=[];
+    const unsubscribe=h.capture.subscribe(()=>seen.push(h.capture.getState().status));
+    h.appendEvent.mockImplementationOnce(async()=>{
+      stopped=h.capture.stop();
+      throw Error('interrupted');
+    });
+    const card={assignmentId:uuid(9),nfcTagId:uuid(10),customerId:uuid(11)};
+    await expect(h.capture.linkSession()!.capture(card,proof,'2026-10-14T10:00:01.000Z')).rejects.toThrow();
+    await stopped;
+    unsubscribe();
+    expect(seen).not.toContain('protected_pending');
+  } finally {await h.close();}
+});
+
+// VORPRUEFUNG T-181 F1
+it('T181 F1 retains a saved tap across receiver restart after many unrelated notices', async () => {
+  const h = ingressHarness();
+  const values = new Map<string,string>();
+  const store = {
+    read: async (key:string) => values.get(key) ?? null,
+    write: async (key:string, value:string) => { values.set(key,value); },
+  };
+  let now = Date.parse('2026-10-14T10:00:01.000Z');
+  const post = vi.fn(async (_url:URL, body:string) => ({
+    status:'response', statusCode:JSON.parse(body).sunProof.c === proof.c ? 200 : 404,
+    contentType:'application/json', body:JSON.stringify({assignmentId:uuid(9),nfcTagId:uuid(10),
+      subject:{type:'work',target:{targetType:'customer',targetId:uuid(11)}}}),
+  } as const));
+  const receiver = () => new SunLinkReceiver(new URL('https://api.example.test'),{post},store,()=>now);
+  try {
+    await h.runtime.start();
+    await h.ready();
+    const first = receiver(), notice = vi.fn();
+    await first.open(link,h.capture.linkSession(),notice);
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+    for (let i=0; i<120; i++) {
+      now += 1000;
+      const other = link.replace(proof.e,i.toString(16).toUpperCase().padStart(32,'0')).replace(proof.c, i.toString(16).toUpperCase().padStart(16,'0'));
+      await first.open(other,h.capture.linkSession(),notice);
+      expect(notice).toHaveBeenLastCalledWith('unassigned');
+    }
+    expect(h.appendEvent).toHaveBeenCalledOnce();
+    await receiver().open(link,h.capture.linkSession(),notice);
+    if (h.appendEvent.mock.calls.length > 1) {
+      await vi.waitFor(() => expect(h.sent).toHaveLength(2));
+      console.log('T181 F1 synthetic transport',h.sent.map(c=>[c.workEvent.id,c.workEvent.occurredAt,Reflect.get(c,'sunProof')?.c===proof.c]));
+    }
+    expect(h.appendEvent).toHaveBeenCalledOnce();
+    expect(notice).toHaveBeenLastCalledWith('duplicate');
+  } finally { await h.close(); }
+});
+
+it('T181 stale link returns unknown once capture has stopped',async()=>{
+  const h=ingressHarness();
+  try {
+    await h.runtime.start(); await h.ready();
+    const session=h.capture.linkSession()!;
+    await h.capture.stop();
+    expect(await session.readAgain()).toBe('unknown');
+    expect(h.readerScan).not.toHaveBeenCalled();
+  } finally {await h.close();}
+});
+
+it('T181 manual scan cannot replace the waiting hands-free reader',async()=>{
+  let end!:()=>void;
+  const h=ingressHarness(false,{listen:async()=>new Promise<void>(resolve=>{end=resolve;})});
+  try {
+    await h.runtime.start(); await h.ready();
+    const reading=h.capture.listenForCards(()=>true);
+    await h.capture.scan();
+    end(); await reading;
+    expect(h.capture.getState()).toMatchObject({status:'ready',outcome:null});
+    expect(h.readerScan).not.toHaveBeenCalled();
+  } finally {await h.close();}
+});

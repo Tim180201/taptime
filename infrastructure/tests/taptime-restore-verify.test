@@ -23,7 +23,7 @@ grep --fixed-strings --line-regexp --quiet \
 printf 'Recovery configuration: UTC target and writable WAL destination accepted.\n'
 
 docker run --detach --name "$TEST_CONTAINER" --network none \
-  --env POSTGRES_HOST_AUTH_METHOD=trust postgres:17.10-alpine >/dev/null
+  --env POSTGRES_HOST_AUTH_METHOD=trust postgres:17.12-alpine >/dev/null
 
 # The official image's temporary bootstrap server accepts Unix-socket connections before it
 # shuts down and starts the final server. TCP only becomes ready in the final server.

@@ -179,9 +179,10 @@ it.each(['setup_tags','setup_customers','work_targets','backfill_targets'])
   render(<TimeEditingContext.Provider value={context as any}><AddTimeControl currentMonth="2026-10" targetMembershipId={kind==='backfill_targets'?id(99):id(1)} day="2026-10-13" onSaved={async()=>{}}/></TimeEditingContext.Provider>);
   expect(read).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Zeit hinzufügen'}));
  }
- await flush();expect(read).toHaveBeenCalledTimes(1);expect(screen.getByText('Alpha')).toBeInTheDocument();
+ const firstLabel=kind==='setup_customers'?'Alpha · Kennung 000002':'Alpha';
+ await flush();expect(read).toHaveBeenCalledTimes(1);expect(screen.getByText(firstLabel)).toBeInTheDocument();
  fireEvent.click(screen.getByRole('button',{name:'Weitere laden'}));await flush();
- expect(screen.getByText('Alpha')).toBeInTheDocument();fireEvent.click(screen.getByRole('button',{name:'Erneut versuchen'}));await flush();
+ expect(screen.getByText(firstLabel)).toBeInTheDocument();fireEvent.click(screen.getByRole('button',{name:'Erneut versuchen'}));await flush();
  expect(read).toHaveBeenLastCalledWith(expect.objectContaining({search:null,cursor:'next'}));expect(screen.getByText('Zeta')).toBeInTheDocument();
  fireEvent.change(screen.getByLabelText('Suchen'),{target:{value:'  Mu\u0308ller  '}});
  await act(()=>vi.advanceTimersByTimeAsync(299));expect(read).toHaveBeenCalledTimes(3);
@@ -191,4 +192,38 @@ it.each(['setup_tags','setup_customers','work_targets','backfill_targets'])
  expect(screen.queryByText('Veraltet')).toBeNull();expect(screen.getByText('Keine Treffer für „Neu“')).toBeInTheDocument();
  fireEvent.click(screen.getByRole('button',{name:'Suche löschen'}));await act(()=>vi.advanceTimersByTimeAsync(300));
  expect(read).toHaveBeenLastCalledWith(expect.objectContaining({search:null,cursor:null}));expect(screen.getByText('Wieder da')).toBeInTheDocument();
+});
+
+it('keeps unique names plain while more customers wait, except the last name at the page break',async()=>{
+  const {AdminSetupScreen}=await import('../../src/screens/AdminSetupScreen');
+  const row=(displayName:string,n:number)=>({id:id(n),displayName,active:true});
+  const projection={organization:{id:id(1),name:'Betrieb'},customers:[row('Alpha',2),row('Berta',3),row('Carla',4),row('Carla',5),row('Dora',6)],nfcTags:[],nextCursor:'next'};
+  const value={status:'ready',projection,outcome:null};
+  render(<AdminSetupScreen administration={{getState:()=>value,subscribe:()=>()=>{},querySearch:vi.fn().mockResolvedValue({status:'ready',value:projection})} as any}/>);
+  await flush();
+  fireEvent.click(screen.getByRole('button',{name:'Karte einrichten'}));await flush();
+  for(const label of ['Alpha','Berta','Carla · Kennung 000004','Carla · Kennung 000005','Dora · Kennung 000006'])
+    expect(screen.getByText(label)).toBeInTheDocument();
+});
+
+it('shows the comparable identifier in customer details for card setup',async()=>{
+  const querySearch=vi.fn().mockResolvedValue({status:'ready',value:detail([])});
+  const cap={querySearch,getState:()=>({status:'ready',role:'administrator'})};
+  render(<CustomersScreen authorityContext={authority} openCustomer={{customerId:last.customerId,month:'2026-10'}}
+    work={cap as any} administration={{} as any}/>);
+  await flush();
+  expect(screen.getByText('Kennung '+last.customerId)).toBeInTheDocument();
+});
+
+it.each(['employee','inactive','no management'])('T181 omits the management identifier for %s',async scenario=>{
+  const result=detail([]);
+  if(scenario==='inactive') result.customer={...last,active:false};
+  const querySearch=vi.fn().mockResolvedValue({status:'ready',value:result});
+  const role=scenario==='employee'?'employee':'administrator';
+  render(<CustomersScreen authorityContext={{role}} openCustomer={{customerId:last.customerId,month:'2026-10'}}
+    work={{querySearch,getState:()=>({status:'ready',role})} as any}
+    administration={scenario==='no management'?undefined:{} as any}/>);
+  await flush();
+  expect(screen.getByText('Zeta')).toBeInTheDocument();
+  expect(screen.queryByText(/Kennung/)).toBeNull();
 });

@@ -31,6 +31,8 @@ export interface LifecycleReceiptEvidence {
 }
 
 export interface LifecycleIngestionCommand {
+  /** Set by the v1/v2 HTTP adapters for evidence without an offline lease. */
+  readonly legacyOnlineCapture?: true;
   readonly sunProof?: unknown;
   readonly accessToken: string;
   readonly requestedOrganizationId: OrganizationId;

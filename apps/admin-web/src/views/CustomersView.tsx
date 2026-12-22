@@ -69,7 +69,11 @@ export default function CustomersView({ administration, route, navigate, authori
   },[customer?.customerId,selected,value]);
   const changeMonth = (next: string) => {navigate({...route,month:next});};
   const monthControl=<MonthSwitch value={month} {...monthRange()} onChange={changeMonth}/>;
-  const onSaved=()=>{setCreated(null);setRefresh(n=>n+1);};
+  const [conflict,setConflict]=useState('');
+  useEffect(()=>setConflict(''),[authorityContext,month,selected]);
+  const onSaved=(notice='')=>{setConflict(notice);setCreated(null);setRefresh(n=>n+1);};
+  const managedCustomer=customer?.active && 'people' in customer && customer.rowVersion!==undefined
+    ? {customerId:customer.customerId,displayName:customer.displayName,rowVersion:customer.rowVersion} : null;
   const customerDetails=customer?<>          {!customer.active ? <Pill>gelöscht</Pill> : null}
           <div className="customer-metrics">
             <Metric label="Stunden im Monat" value={`${formatHours(customer.workDurationSeconds*1000)} h`} action={customer.running?<Pill kind="running">läuft</Pill>:undefined}/>
@@ -85,17 +89,18 @@ export default function CustomersView({ administration, route, navigate, authori
           {customer.workDurationSeconds===0 ? <p>In diesem Monat noch keine Stunden.</p> : null}
           {'days' in customer ? <p className="supporting">Zuordnung nach dem Tag, an dem der Eintrag beginnt.</p> : null}
 </>:null;
-  if(personId&&selected)return <CustomerPersonDays administration={administration} month={month} monthControl={monthControl} customerId={selected} personId={personId} authority={authorityContext} refresh={refresh} onRefresh={onSaved} onBack={()=>navigate({...route,customerPersonId:undefined})}/>;
+  if(personId&&selected)return <CustomerPersonDays administration={administration} month={month} monthControl={monthControl} customerId={selected} personId={personId} authority={authorityContext} refresh={refresh} onRefresh={()=>onSaved()} onBack={()=>navigate({...route,customerPersonId:undefined})}/>;
   return <div className="customers-view">
     <PageHeader organization={ready?.status==='ready'?ready.projection?.organization.name:undefined} title={customer?.displayName??'Kunden'} subtitle={selected?<div className="customer-navigation">{monthControl}<button className="secondary" onClick={()=>navigate({...route,customerId:undefined})}>Zur Kundenliste</button></div>:monthLabel(month)} onRefresh={()=>{onSaved();void administration.refresh();}} actions={selected?null:<>
       {monthControl}{canCreate?<button className={creating?'secondary':'primary-action'} onClick={()=>setCreating(true)}>+ Kunde anlegen</button>:null}
     </>}/>
     <div className="customer-search-tools">{selected===null?<SearchField value={list.input} onChange={list.setSearch}/>:null}
     <SearchStatus state={selected===null?{...active.state,items:shownCustomers}:active.state} onRetry={()=>void active.pager.retry()} onClear={()=>list.setSearch('')}/></div>
+    {conflict?<p role="alert">{conflict}</p>:null}
     {value ? <>
         <p className="supporting">{value.scope==='self' ? 'Ihre eigenen Stunden je Kunde.' : 'Geleistete Stunden je Kunde und Person.'} Stand {new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',hour:'2-digit',minute:'2-digit'}).format(new Date(value.asOf))}</p>
         {customer ? <section className="panel" aria-label="Kundendetails">
-          {customer.active&&value?.scope==='people'?<CustomerManagement key={`${authorityContext}/${customer.customerId}`} customer={customer} administration={administration} onSaved={onSaved}>{customerDetails}</CustomerManagement>:customerDetails}
+          {managedCustomer?<CustomerManagement key={`${authorityContext}/${customer.customerId}`} customer={managedCustomer} administration={administration} onSaved={onSaved}>{customerDetails}</CustomerManagement>:customerDetails}
         </section> : selected ? <Panel title="Kunde nicht gefunden"><p>Für diesen Monat ist der Kunde nicht verfügbar.</p><button onClick={()=>navigate({...route,customerId:undefined})}>Zur Kundenliste</button></Panel> : shownCustomers.length===0 && !list.state.search ? <EmptyState action={canCreate?<button className="text-button" onClick={()=>setCreating(true)}>Kunde anlegen</button>:undefined}>Für Ihren Bereich sind noch keine Kunden mit einer aktiven Zuordnung oder Stunden vorhanden.</EmptyState>
           : <>{[{title:null,customers:shownCustomers.filter(c=>c.active)},{title:'Gelöschte Kunden · Zeiten in diesem Monat',customers:shownCustomers.filter(c=>!c.active)}].filter(group=>group.customers.length).map(group=><Fragment key={group.title??'active'}>{group.title?<h2>{group.title}</h2>:null}<DataTable label={group.title??'Kunden'} headers={['Kunde','Kontingent',{label:'Stunden',numeric:true},'Zustand']}>
             {group.customers.map(c=><tr key={c.customerId} className="customer-row" onClick={event=>{if(!(event.target as HTMLElement).closest('button,a,input,select'))navigate({...route,customerId:c.customerId});}}>

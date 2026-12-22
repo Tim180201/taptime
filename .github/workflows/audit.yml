@@ -1,0 +1,44 @@
+name: Weekly security audit
+
+on:
+  schedule:
+    - cron: '23 5 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.24.0
+      - name: Audit locked npm dependencies without installing packages
+        shell: bash
+        run: |
+          status=0
+          npm audit --package-lock-only --json > "$RUNNER_TEMP/npm-audit.json" || status=$?
+          node .github/scripts/audit-status.mjs "$status" < "$RUNNER_TEMP/npm-audit.json"
+      - name: Scan public server and base images, even after npm findings
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          awk '$1 == "FROM" && $2 != "scratch" {print $2}' infrastructure/*/Dockerfile > images
+          awk '$1 == "image:" && $2 !~ /\$/ {print $2}' infrastructure/docker-compose.server.yml >> images
+          sort -u -o images images
+          test -s images
+          result=0
+          while read -r image; do
+            echo "::group::$image"
+            docker run --rm -v trivy-cache:/root/.cache/trivy \
+              aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+              image --image-src remote --scanners vuln --no-progress --exit-code 1 "$image" || result=1
+            echo "::endgroup::"
+          done < images
+          exit "$result"

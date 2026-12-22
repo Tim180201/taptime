@@ -1,11 +1,18 @@
 import { NativeModules } from 'react-native';
 import NfcManager, { NfcTech, type TagEvent } from 'react-native-nfc-manager';
+import type { OverwriteRequest } from '../administration/NfcTagWriter';
+import { reviewPersonalisation } from '../administration/RnNfcTagWriter';
 import type { CardChannel } from '../administration/SunCardSetup';
 
-export function androidChannel(tag: TagEvent): CardChannel | undefined {
+export interface SetupCardChannel extends CardChannel {
+  reviewPersonalisation(uri: string, approved?: string): Promise<OverwriteRequest | undefined>;
+}
+
+export function androidChannel(tag: TagEvent): SetupCardChannel | undefined {
   if (!tag.techTypes?.includes('android.nfc.tech.IsoDep')) return;
   let requested = false;
   return {
+    reviewPersonalisation: (uri, approved) => reviewPersonalisation('android', tag, uri, approved),
     async connect() {
       // Reuse the discovery held by the reader. A second requestTechnology waits for another tap.
       requested = true;
@@ -20,9 +27,10 @@ export function androidChannel(tag: TagEvent): CardChannel | undefined {
   };
 }
 
-export async function iosChannel(tag: TagEvent & { tech?: string }): Promise<CardChannel | undefined> {
+export async function iosChannel(tag: TagEvent & { tech?: string }): Promise<SetupCardChannel | undefined> {
   // 3.17.2 exposes "tech" from getRNTag, but omits it from TagEvent.
-  const session = { connect: async () => {}, close: async () => {} };
+  const session = { connect: async () => {}, close: async () => {},
+    reviewPersonalisation: (uri: string, approved?: string) => reviewPersonalisation('ios', tag, uri, approved) };
   if (tag.tech === NfcTech.IsoDep) {
     // The manager already appends SW1 and SW2 to the response.
     return { ...session, transceive: bytes => NfcManager.isoDepHandler.transceive(bytes) };

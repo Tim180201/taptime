@@ -2598,3 +2598,37 @@ genau einmal, auch wenn „Beim Öffnen direkt scannen“ aus ist. Abgemeldet ze
 in T-073c (#34); T-073d nutzt denselben Weg für den Knopf „Stempeln“.
 **Warum:** Befund des TL im Review von T-073c: Sonst entstand eine Schleife aus Mitteilung und Hinweis ohne
 Erfassung. Wer die Karte ans iPhone hält, will stempeln; deshalb gilt die Einstellung hier nicht.
+
+## D-210 · Das Team der Company AI Platform baut auf eigenen Zweigen weiter · 21.12.2026 · Tim (PO)
+Das Team der Company AI Platform setzt die offenen Aufgaben und seine Verbesserungsliste (34 Punkte, Stand `a450b2d`)
+in einer eigenen lokalen Kopie um, je Aufgabe ein Zweig `engineering/t…`, aufeinander aufbauend. Kein Push, kein Merge,
+kein Deploy und kein App-Build, bis der Technical Lead von Taptura geprüft und der PO zugestimmt hat. Dokumentiert wird
+wie bisher: Brief in TASK, Zeile in PLAN, Entscheidungen hier, Änderungen aus Nutzersicht in `CHANGELOG.md`. Aufgaben ab
+T-179 und Entscheidungen ab D-210 hat dieses Team vergeben.
+**Warum:** Der PO erwartet, dass das Produkt so schneller fertig wird. Die Verbesserungsliste soll mit abgearbeitet
+werden.
+
+## D-211 · Monatsabschluss: Regeln für T-152 · 21.12.2026 · Tim (PO), Team der Company AI Platform
+Ein Administrator schließt einen vergangenen Monat für den ganzen Betrieb ab. Laufende Zeiten und offene Prüffälle sperren
+den Abschluss, Überschneidungen werden nur genannt (D-071). Danach ändert nur ein Administrator, immer mit Grund, und jede
+Änderung steht in der Korrekturliste. Späte Erfassungen werden Prüffälle. Kein Wiederöffnen. Schärft D-134 und D-172 für
+abgeschlossene Monate.
+Die Grundregeln hat der PO am 21.12. bestätigt („passt so!“); Reihenfolge der Monate und Umgang mit späten
+Erfassungen hat das Team festgelegt.
+**Warum:** Der Abschluss muss feststehen, ohne dass Zeiten verloren gehen. Die Antworten von frogs („Wer schließt wann
+ab?“) fehlen noch; die Regeln sind deshalb allgemein gehalten (D-009).
+
+## D-212 · Supabase bleibt vorerst; eigene Anmeldung erst, wenn der Rest läuft · 21.12.2026 · Tim (PO)
+Die Anmeldung bleibt bei Supabase (ADR-0021, D-130). Der Umzug auf eine eigene Instanz des freien Programms
+`supabase/auth` auf dem Hetzner-Server folgt erst, wenn die übrigen Aufgaben laufen („Das machen wir wenn der Rest
+läuft! Also vorerst bleiben wir bei Supabase!“). Vorher nichts daran bauen.
+**Warum:** Der Umzug spart 25 US-Dollar im Monat und eine US-Firma, bringt aber Ausfälle und schnelle Sicherheitsupdates
+in die eigene Verantwortung. Zu beachten: Die Adresse der Anmeldung steckt fest in den Apps; ein Umzug nach den
+Pilot-Builds verlangt neue Builds und eine neue Anmeldung aller Personen.
+
+## D-213 · Strenge Zuordnung: Karte eines nicht zugeordneten Kunden wird ein Prüffall · 21.12.2026 · Team der Company AI Platform
+Bei eingeschalteter strenger Zuordnung (T-150) nimmt der Server die Karte eines nicht zugeordneten Kunden an und legt einen
+Prüffall mit eigenem Grund an. Die App zeigt den Namen des Kunden dabei nicht. Allgemeine Arbeit, Pause und das Beenden
+einer laufenden Zeit gehen immer. Der Schalter gilt nur für die Rolle Beschäftigte. Schärft D-135.
+Das ist eine Annahme des Teams, bis frogs die Frage zur Vertretung beantwortet hat; der PO hat sie noch nicht bestätigt.
+**Warum:** Eine Vertretung darf keine Zeit verlieren, und eine fremde Karte darf nicht ohne Prüfung als Arbeitszeit zählen.

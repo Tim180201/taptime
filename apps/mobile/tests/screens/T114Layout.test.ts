@@ -20,7 +20,7 @@ vi.mock('react-native', () => {
     if (props.testID && props.onLayout) native.layouts.set(props.testID, props.onLayout);
     if (props.testID && props.onTextLayout) native.textLayouts.set(props.testID, props.onTextLayout);
     const style = typeof props.style === 'function' ? props.style({ pressed: false }) : props.style;
-    return h('div', { 'data-style': JSON.stringify(flatten(style)), 'data-text': text || undefined,
+    return h('div', { 'data-style': JSON.stringify(flatten(style)), 'data-text': text || undefined, 'data-scroll':scroll || undefined,
       'data-testid': props.testID, role: props.accessibilityRole === 'header' ? 'heading' : props.accessibilityRole,
       'aria-label': props.accessibilityLabel,
       'data-text-props': text ? JSON.stringify({ numberOfLines: props.numberOfLines,
@@ -220,4 +220,39 @@ describe('T-172 stable scan layout', () => {
     expect(presentScanState({status:'saved_locally',queueCount:count})).toEqual(ready);
     expect(presentScanState({status:'synchronizing',queueCount:count})).toEqual(ready);
   });
+});
+
+// VORPRUEFUNG T-181 F6
+it('T181 F6 keeps reload reachable when large text exceeds a narrow fallback screen',async()=>{
+  const {DisplayBoundary}=await import('../../src/design/DisplayBoundary');
+  const fallback=new DisplayBoundary({children:null});
+  fallback.state=DisplayBoundary.getDerivedStateFromError();
+  render(fallback.render());
+  const alert=screen.getByRole('alert');
+  const reload=screen.getByRole('button',{name:'Neu laden'});
+  // Simulate intrinsic content taller than the viewport, as in the 320 × 480
+  // large-type probe. jsdom cannot measure a native font or move the viewport.
+  const frame=style(alert.parentElement!);
+  const measuredText=424;
+  const minContent=measuredText+Number(frame.gap??0)+2*Number(frame.padding??0)+height(reload);
+  expect(minContent<=480 || !!reload.closest('[data-scroll="true"]')).toBe(true);
+});
+
+it('T181 adapts the scan ring to a narrow screen and expanded reader warning',async()=>{
+  const state={enabled:true,opening:0,processing:false,readerUnavailable:true,notice:null};
+  const cards={getState:()=>state,subscribe:()=>()=>{},setVisible:vi.fn(),setSetupVisible:vi.fn(),setEnabled:vi.fn()};
+  const ringRender = vi.spyOn(await import('../../src/design/ScanRing'), 'ScanRing');
+  try {
+    render(shell(null,{...scan,cards}));
+    expect(ringRender.mock.calls.at(-1)?.[0].animate).toBe(false);
+  } finally {
+    ringRender.mockRestore();
+  }
+  await layout('scan-scroll',280,400);
+  await layout('scan-copy',280,260);
+  await layout('scan-before',280,112);
+  const ring=style(screen.getByTestId('scan-ring'));
+  expect(ring.width).toBeLessThanOrEqual(280);
+  expect(screen.getByText('Kartenleser startet nicht').closest('[data-scroll="true"]')).toBeTruthy();
+  expect(JSON.parse(screen.getByText(/Prüfe, ob NFC/).getAttribute('data-text-props')!)).not.toHaveProperty('numberOfLines');
 });

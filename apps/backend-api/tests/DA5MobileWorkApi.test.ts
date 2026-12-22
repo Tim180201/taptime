@@ -631,3 +631,23 @@ it('never falls back to general inspection if the setup capability is missing', 
   expect(inspectTagV2).not.toHaveBeenCalled();
   expect(inspectTag).not.toHaveBeenCalled();
 });
+
+it.each([
+  ['manage','manageCustomer',{action:'deactivate'}, {expectedRowVersion:1}, {expectedRowVersion:0}],
+  ['manage','manageCustomer',{action:'rename',displayName:'Neu'}, {expectedRowVersion:2}, {expectedRowVersion:1.5}],
+  ['quota','setCustomerQuota',{minutes:null}, {expectedMinutes:30}, {expectedMinutes:31}],
+  ['quota','setCustomerQuota',{minutes:60}, {expectedMinutes:null}, {expectedMinutes:'30'}],
+] as const)('requires the viewed state on v2 %s and keeps v1 closed (%j, %j)',async(path,method,change,expected,invalid)=>{
+  const write=vi.fn(async()=>({status:'stale'}));
+  const origin=await start({administration:{[method]:write} as unknown as BackendApiDependencies['administration']});
+  const base={expectedMembershipId:ids.membership,commandId:ids.command,customerId:ids.project,...change};
+  const url='/v2/administration/customers/'+path;
+  const response=await post(origin,url,{...base,...expected});
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({status:'stale'});
+  expect(write).toHaveBeenCalledWith({...base,...expected,accessToken:'abc.def.ghi'});
+  for(const extra of [{},invalid,{...expected,role:'administrator'}])
+    await expectError(await post(origin,url,{...base,...extra}),400,'invalid_request');
+  await expectError(await post(origin,'/v1/administration/customers/'+path,{...base,...expected}),400,'invalid_request');
+  expect(write).toHaveBeenCalledOnce();
+});

@@ -8,7 +8,7 @@ import { after, before, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { connect, rootCertificates } from 'node:tls';
 import { parse } from 'yaml';
-import { httpsSiteNames, requestSite } from './localCaddy.mts';
+import { caddyImage, httpsSiteNames, requestSite } from './localCaddy.mts';
 const supabaseOrigin = new URL(JSON.parse(readFileSync('apps/mobile/eas.json', 'utf8')).build['production-validation'].env.EXPO_PUBLIC_SUPABASE_URL).origin;
 const id=`t068b-caddy-${process.pid}`;
 const root=mkdtempSync(join(tmpdir(),'t068b-caddy-'));
@@ -52,14 +52,15 @@ async function waitForCertificates(names, timeoutMs = 60_000, issuer) {
 before(async()=>{
   const production=readFileSync(process.env.TAPTIME_TEST_CADDY_SOURCE??'infrastructure/caddy/Caddyfile','utf8');
   // Keep the production listeners and automatic HTTPS. Only the certificate issuer is local.
-  const config='{\n local_certs\n skip_install_trust\n}\n'+production;
+  const config=production.replace(/^\{/, '{\n local_certs\n skip_install_trust');
   writeFileSync(join(root,'Caddyfile'),config);
   mkdirSync(join(root,'landing-auth'));
-  const hash=execFileSync('docker',['run','--rm','-i','caddy:2.10.2-alpine','caddy','hash-password'],{input:'test-only-discarded-value\n',encoding:'utf8'});
+  const hash=execFileSync('docker',['run','--rm','-i',caddyImage,'caddy','hash-password'],{input:'test-only-discarded-value\n',encoding:'utf8'});
   writeFileSync(join(root,'landing-auth/password.hash'),hash);
   writeFileSync(join(root,'secret'),'synthetic-proxy-proof');
   for(const web of ['admin-web','operator-web']){
     mkdirSync(join(root,web,'current'),{recursive:true});mkdirSync(join(root,web,'releases','abcdef0','assets'),{recursive:true});
+    writeFileSync(join(root,web,'current','large.js'),'/* static */'.repeat(200));
     writeFileSync(join(root,web,'current','index.html'),`<!doctype html><title>${web}</title>`);
     writeFileSync(join(root,web,'current','version.txt'),'abcdef0');
     writeFileSync(join(root,web,'releases','abcdef0','index.html'),'<!doctype html><title>versioned</title>');
@@ -69,8 +70,8 @@ before(async()=>{
   writeFileSync(join(root, 'admin-web/status/ready.txt'), 'ready');
   writeFileSync(join(root, 'admin-web/assets/legacy.js'), 'legacy');
   docker('network','create',id);
-  docker('run','-d','--name',`${id}-backend`,'--network',id,'--network-alias','backend-api','node:24.17.0-alpine','node','-e',"require('node:http').createServer((req,res)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify({headers:req.headers,path:req.url}));}).listen(3000)");
-  docker('create','--name',id,'--network',id,'-p','127.0.0.1:0:443','-p','127.0.0.1:0:80','caddy:2.10.2-alpine','caddy','run','--config','/tmp/Caddyfile','--adapter','caddyfile');
+  docker('run','-d','--name',`${id}-backend`,'--network',id,'--network-alias','backend-api','node:24.24.0-alpine','node','-e',"require('node:http').createServer((req,res)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify({headers:req.headers,path:req.url}));}).listen(3000)");
+  docker('create','--name',id,'--network',id,'-p','127.0.0.1:0:443','-p','127.0.0.1:0:80',caddyImage,'caddy','run','--config','/tmp/Caddyfile','--adapter','caddyfile');
   docker('cp',join(root,'Caddyfile'),`${id}:/tmp/Caddyfile`);
   // docker cp requires the destination parent, so use existing /srv for web data.
   docker('cp',join(root,'admin-web'),`${id}:/srv/admin-web`);docker('cp',join(root,'operator-web'),`${id}:/srv/operator-web`);
@@ -120,6 +121,26 @@ test('server Compose mounts operator web read-only',()=>{
   const compose=parse(readFileSync('infrastructure/docker-compose.server.yml','utf8'));
   assert.ok(compose.services.caddy.volumes.includes('/opt/taptime/operator-web:/srv/operator-web:ro'));
 });
+test('only static files negotiate compression and HTTPS never advertises h3', async () => {
+  for (const [host, path] of [['portal.taptura.de', '/v1/session'], ['betreiber.tb-infra.de', '/v1/operator/session'],
+    ['api.taptura.de', '/v1/session'], ['portal.taptura.de', '/health']]) {
+    const headers = { 'Accept-Encoding': 'gzip', 'X-Test-Padding': 'x'.repeat(1500) };
+    const api = await requestSite(port, host, path, headers, ca);
+    assert.equal(api.status, 200);
+    assert.doesNotMatch(api.headers.get('alt-svc') ?? '', /h3/);
+    assert.equal(api.headers.get('content-encoding'), null);
+    assert.equal((await api.json()).headers['x-test-padding'], headers['X-Test-Padding']);
+  }
+  for (const host of ['portal.taptura.de', 'betreiber.tb-infra.de']) {
+    for (const encoding of ['gzip', 'zstd']) {
+      const file = await requestSite(port, host, '/large.js', { 'Accept-Encoding': encoding }, ca);
+      assert.equal(file.status, 200);
+      assert.equal(file.headers.get('content-encoding'), encoding);
+      assert.match(file.headers.get('vary'), /accept-encoding/i);
+    }
+  }
+});
+
 test('disabled operator web has no SPA, release assets or operator API',async()=>{
   docker('exec',id,'rm','-r','/srv/operator-web/current');
   for(const path of ['/','/version.txt','/protokoll','/releases/abcdef0/assets/app.js','/v1/operator/session'])assert.equal((await request('betreiber.tb-infra.de',path)).status,404,path);

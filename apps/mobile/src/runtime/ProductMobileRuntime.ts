@@ -19,7 +19,7 @@ import { randomUUID } from 'expo-crypto';
 import Constants from 'expo-constants';
 import { createTimestamp } from '@taptime/core';
 import { ExpoRefreshTokenStore } from '../auth/ExpoRefreshTokenStore';
-import { confirmCardSetup } from '../administration/CardSetupNotice';
+import { confirmCardOverwrite, confirmCardSetup } from '../administration/CardSetupNotice';
 import { AdminSetupCoordinator } from '../administration/AdminSetupCoordinator';
 import { RnNfcTagWriter } from '../administration/RnNfcTagWriter';
 import { TapTimeAdministrationApiClient } from '../administration/TapTimeAdministrationApiClient';
@@ -220,7 +220,7 @@ export function createProductMobileRuntime(): ProductMobileRuntimeCreation {
     new RnNfcTagWriter(Constants.expoConfig?.android?.package, Platform.OS),
     async () => { const state = await Network.getNetworkStateAsync(); return state.isConnected === true && state.isInternetReachable !== false; },
     new NativeAndroidFeedback(),
-    confirmCardSetup,
+    confirmCardSetup, confirmCardOverwrite,
   );
   const cards = new CardOpening(Platform.OS, AppState, Linking, cardStorage, new SunLinkReceiver(
     new URL(configuration.configuration.tapTimeApiBaseUrl),

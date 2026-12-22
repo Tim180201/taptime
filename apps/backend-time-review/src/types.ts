@@ -31,6 +31,9 @@ export interface TimeReviewCoordinatorControls {
 }
 
 export interface TimeReviewPort {
+  readonly monthClose?: (command: AuthenticatedTimeReviewCommand<import('@taptime/time-review-contract').MonthCloseRequest>,
+    close: boolean, controls?: TimeReviewCoordinatorControls) =>
+    Promise<TimeReviewReadResult<import('@taptime/time-review-contract').MonthClosePage> | {status:'invalid_request'}>;
   readonly querySelfTimeChanges?: (command: AuthenticatedTimeReviewCommand<import('@taptime/time-review-contract').SelfTimeChangesRequest>,
     controls?: TimeReviewCoordinatorControls) => Promise<TimeReviewReadResult<import('@taptime/time-review-contract').SelfTimeChangesPage> | {status:'invalid_request'}>;
   readonly queryReviewItemsV5?: (command: AuthenticatedTimeReviewCommand<ReviewItemQueryRequest>, controls?: TimeReviewCoordinatorControls) => Promise<TimeReviewReadResult<import('@taptime/time-review-contract').ReviewItemQueryPageV5>>;

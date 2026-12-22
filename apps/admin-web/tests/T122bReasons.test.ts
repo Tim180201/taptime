@@ -14,6 +14,7 @@ const expected:Record<string,string>={
  http_422:'Die Erfassung von Alex Berger am 20.07.2026 um 11:00 konnte nicht verarbeitet werden.',
  identity_or_membership_not_current:'Als die Erfassung von Alex Berger (20.07.2026, 11:00) ankam, war der Zugang der Person nicht mehr gültig.',
  capture_time_out_of_bounds:'Der Zeitpunkt der Erfassung von Alex Berger am 20.07.2026 (11:00 laut Handy) ließ sich nicht bestätigen.',
+ month_closed:'Die Erfassung von Alex Berger am 20.07.2026 um 11:00 kam nach dem Monatsabschluss an. Ein Administrator muss sie prüfen.',
  automatic_window_elapsed:'Alex Berger hat am 20.07.2026 um 11:00 erfasst; das Handy hat es zu spät übertragen, um die Zeit automatisch zu bilden.',
  customer_deleted:'Alex Berger hat am 20.07.2026 um 11:00 für Werkstatt erfasst; dieser Kunde ist inzwischen gelöscht.',
  sun_proof_missing:'Für die Erfassung von Alex Berger am 20.07.2026 um 11:00 fehlt der Kartennachweis. Prüfen Sie, ob die Person die Karte vor Ort benutzt hat.',
@@ -36,6 +37,7 @@ const expected:Record<string,string>={
  work_event_precedes_active_time_entry:'Alex Berger hat am 20.07.2026 um 11:00 erfasst, aber die laufende Zeit hat erst später begonnen.',
  work_event_precedes_active_break:'Alex Berger hat am 20.07.2026 um 11:00 erfasst, aber die laufende Pause hat erst später begonnen.',
  work_event_precedes_previous_accepted_work_event:'Alex Berger hat am 20.07.2026 um 11:00 erfasst; das liegt vor der zuletzt bestätigten Erfassung.',
+ target_not_assigned:'Das Arbeitsziel war Alex Berger am 20.07.2026 um 11:00 nicht zugeordnet. Prüfen Sie, ob eine Vertretung vorlag.',
  work_location_unavailable:'Alex Berger durfte am 20.07.2026 am Standort von Werkstatt keine Zeit erfassen.',
  administration_stopped:'Die Zeit von Alex Berger wurde am 20.07.2026 um 11:00 von der Verwaltung beendet; diese Erfassung kam danach.',
 };

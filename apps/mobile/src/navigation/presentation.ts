@@ -33,7 +33,7 @@ export function syncIndicator(state: ProductScanState, lastCount: number | null 
   }
   if (state.status === 'server_review_pending' || snapshot?.review || state.restoreReviews?.length
     || state.additionalRestoreReviews || 'outcome' in state && (state.outcome?.status === 'escalation_required'
-      || state.outcome?.status === 'server_review_pending' || state.outcome?.status === 'work_location_unavailable')) {
+      || state.outcome?.status === 'server_review_pending' || state.outcome?.status === 'target_not_assigned' || state.outcome?.status === 'work_location_unavailable')) {
     return { kind: 'review', count: null, label: 'Übertragung: Wird von der Verwaltung geprüft' };
   }
   if (snapshot?.changed) return {kind:'changed',count:null,label:'Übertragung: Der Server hat anders entschieden'};

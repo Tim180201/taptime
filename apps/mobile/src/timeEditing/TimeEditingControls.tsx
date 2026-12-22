@@ -11,7 +11,7 @@ import {VoidTimeForm} from './TimeVoidControls';
 type Notice = { readonly kind: 'success' | 'info' | 'error'; readonly text: string };
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Keyboard, View } from 'react-native';
-import { businessDay, BUSINESS_TIME_ZONE, formatZonedDateTime, parseZonedLocalTimestamp, toZonedMinuteInput, parseEditedZonedMinute, shiftDay } from '@taptime/core';
+import { businessDay, BUSINESS_TIME_ZONE, formatZonedDateTime, parseZonedLocalTimestamp, toZonedMinuteInput, zonedLocalCandidates, shiftDay } from '@taptime/core';
 import { awaitAdministrationStopArchive, ADMINISTRATION_ARCHIVE_PENDING, ADMINISTRATION_ARCHIVE_TIMEOUT, administrationStopMessage, isAdministrationStopResult, type SafeOwnTimeRecord, type SafeWorkTarget } from '@taptime/mobile-work-contract';
 import type { MobileManagementScope } from '../auth/contracts';
 import type { MobileWorkCapability } from '../work/contracts';
@@ -103,6 +103,30 @@ export function TimeRecordControls({record,currentMonth=businessDay(Date.now()).
     {context && form && form!=='void' && (form!=='correct' || canCorrect) ? <TimeEditForm key={`${context.membershipId}/${targetMembershipId??context.membershipId}/${context.role}/${record.timeRecordId}`} kind={form} record={record} currentMonth={currentMonth} personMembershipId={targetMembershipId} onSaved={onSaved} onClose={()=>setForm(null)} /> : null}
   </View>;
 }
+function useLocalMinute(label: 'Beginn' | 'Ende', local: string, original?: string | null, overnight?: string) {
+  const [picked, setPicked] = useState<string>();
+  const instants = zonedLocalCandidates(local);
+  // A shift can cross the clock change even when its end reads earlier than its start.
+  const choices = overnight && instants.length === 2 ? [...instants, overnight] : instants;
+  const unchanged = original && toZonedMinuteInput(original) === local ? original : null;
+  const originalMinute = unchanged && choices.find(instant =>
+    Math.floor(Date.parse(instant) / 60000) === Math.floor(Date.parse(unchanged) / 60000));
+  const selected = choices.length === 1 ? choices[0]
+    : picked && choices.includes(picked) ? picked : originalMinute;
+  const value = selected === originalMinute ? unchanged : selected ?? null;
+  const labels = ['erste Stunde', 'zweite Stunde', 'am Folgetag'];
+  return {
+    value, repeated: choices.length > 1,
+    reset: () => setPicked(undefined),
+    field: (disabled: boolean) => choices.length > 1 ? <View style={{gap: 8}}>
+      <Text>Diese Uhrzeit gibt es zweimal. Welche meinst du?</Text>
+      {choices.map((instant, index) => <ActionButton key={instant} title={label + ' · ' + labels[index]}
+        accessibilityState={{selected: selected === instant}} tone={selected === instant ? 'primary' : 'secondary'}
+        disabled={disabled} onPress={() => setPicked(instant)} />)}
+    </View> : null,
+  };
+}
+
 function TimeEditForm({kind,day,record:initialRecord,currentMonth,personMembershipId,onSaved,onClose,personName}:{personName?:string;kind:Exclude<TimeEditKind,'void'>;day?:string;record?:SafeOwnTimeRecord;currentMonth:string;personMembershipId?:string;onSaved:()=>Promise<void>;onClose:()=>void}) {
   // An open editor must send the revision that supplied its initial field values.
   const [record]=useState(initialRecord);
@@ -137,6 +161,8 @@ function TimeEditForm({kind,day,record:initialRecord,currentMonth,personMembersh
   const [lastValidDate,setLastValidDate]=useState(date);
   function changeDate(value: string) {
     setDate(value);
+    beginning.reset();
+    if (kind === 'backfill') finish.reset();
     if (parseZonedLocalTimestamp(`${value}T12:00`)) setLastValidDate(value);
   }
   const enteredAccess=changeAccess(context,personMembershipId,lastValidDate,currentMonth);
@@ -156,23 +182,33 @@ function TimeEditForm({kind,day,record:initialRecord,currentMonth,personMembersh
   useSubviewBack(()=>{if(!saving&&!archivePending)onClose();},2);
   const pendingInput=useRef<Record<string,unknown>|null>(null);
   useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
+  const dateValue=parseZonedLocalTimestamp(`${date}T12:00`);
+  const monthError=dateValue && enteredAccess==='read_only' ? timeEditMessages.outside_window : null;
+  const endDateValue=parseZonedLocalTimestamp(`${endDate}T12:00`);
+  const beginning = useLocalMinute('Beginn', `${date}T${start}`, record?.startedAt);
+  const overnight = kind === 'backfill' && dateValue && end <= start;
+  const nextDay = overnight ? shiftDay(date, 1) : null;
+  const sameRepeatedHour = nextDay && beginning.repeated && start.slice(0,2) === end.slice(0,2);
+  const until = kind !== 'backfill' ? endDate : sameRepeatedHour ? date : nextDay ?? date;
+  const finish = useLocalMinute('Ende', `${until}T${end}`, originalEnd,
+    sameRepeatedHour ? parseZonedLocalTimestamp(`${nextDay}T${end}`) ?? undefined : undefined);
+  const startedAt = beginning.value, stoppedAt = finish.value;
+  const intervalError = startedAt && stoppedAt && (kind === 'correct' || (kind === 'backfill' && finish.repeated))
+    ? timeIntervalError(startedAt, stoppedAt) : null;
+  const timeError = 'Bitte Datum und Uhrzeit in deutscher Ortszeit prüfen (Zeitumstellung).';
+  const chooseHour = 'Zeitumstellung. Bitte wähle die Stunde.';
   const save=async()=>{
     if(saving || !form.validate() || kind === 'backfill' && context.workModeEnabled && !workMode) return;
     if(!context.online) {setNotice({ kind: 'error', text: timeEditMessages.offline });return;}
     const input:Record<string,unknown>={};
     if(kind==='comment') {input.timeRecordId=record!.timeRecordId;input.comment=comment;}
     else if(kind==='stop') {
-      const stoppedAt=parseEditedZonedMinute(`${endDate}T${end}`,originalEnd);
-      if(!stoppedAt) {setNotice({ kind: 'error', text: 'Prüfe Datum und Uhrzeit in deutscher Ortszeit. Eine nicht eindeutige Uhrzeit bei der Zeitumstellung kann nicht übernommen werden.' });return;}
+      if(!stoppedAt) {setNotice({ kind: 'error', text: timeError });return;}
       if((reasonRequired && !hasVisibleText(reason)) || Array.from(reason).length>500) {setNotice({ kind: 'error', text: 'Bitte gib einen Grund mit 1 bis 500 Zeichen ein.' });return;}
       Object.assign(input,{targetMembershipId,timeRecordId:record!.timeRecordId,expectedRowVersion:record!.details!.baseRowVersion,stoppedAt,reason:own?null:reason});
     }
     else {
-      const from=`${date}T${start}`;
-      const startedAt=kind==='backfill'?parseZonedLocalTimestamp(from):parseEditedZonedMinute(from,record?.startedAt);
-      const to=startedAt?`${kind==='backfill'?(end<=start?shiftDay(date,1):date):endDate}T${end}`:'';
-      const stoppedAt=kind==='backfill'?parseZonedLocalTimestamp(to):parseEditedZonedMinute(to,originalEnd);
-      if(!startedAt || !stoppedAt) {setNotice({ kind: 'error', text: 'Prüfe Datum und Uhrzeiten in deutscher Ortszeit. Eine nicht eindeutige Uhrzeit bei der Zeitumstellung kann nicht übernommen werden.' });return;}
+      if(!startedAt || !stoppedAt) {setNotice({ kind: 'error', text: timeError });return;}
       Object.assign(input,{startedAt,stoppedAt,reason:own && !reasonRequired ? null : reason});
       if (workMode && (kind === 'backfill' || changingMode)) input.workMode = workMode;
       if(kind==='backfill') {
@@ -200,13 +236,6 @@ function TimeEditForm({kind,day,record:initialRecord,currentMonth,personMembersh
       if(result.status==='committed') {onClose();await onSaved();}
     } finally {if(mounted.current) setSaving(false);}
   };
-  const startValue=kind==='backfill'?parseZonedLocalTimestamp(`${date}T${start}`):parseEditedZonedMinute(`${date}T${start}`,record?.startedAt);
-  const endValue=kind==='backfill'?parseZonedLocalTimestamp(`${startValue && end<=start ? shiftDay(date,1) : date}T${end}`):parseEditedZonedMinute(`${endDate}T${end}`,originalEnd);
-  const dateValue=parseZonedLocalTimestamp(`${date}T12:00`);
-  const monthError=dateValue && enteredAccess==='read_only' ? timeEditMessages.outside_window : null;
-  const endDateValue=parseZonedLocalTimestamp(`${endDate}T12:00`);
-  const intervalError=kind==='correct' && startValue && endValue ? timeIntervalError(startValue,endValue) : null;
-  const timeError='Bitte Datum und Uhrzeit in deutscher Ortszeit prüfen (Zeitumstellung).';
   const field=(label:string,value:string,set:(s:string)=>void,multiline=false,invalidTime=false,extraError:string|null=null,optional=false)=><View style={{gap:4}}><Text>{label}</Text><RequiredTextField form={form} error={extraError ?? (optional ? (Array.from(value).length>500 ? "Bitte höchstens 500 Zeichen eingeben." : null) : label.includes("optional") ? (value && !hasVisibleText(value) ? "Bitte einen Kommentar eingeben." : null) : !hasVisibleText(value) ? `Bitte ${label} eingeben.` : multiline && Array.from(value).length>500 ? "Bitte höchstens 500 Zeichen eingeben." : invalidTime ? timeError : null)} accessibilityLabel={label} value={value} onChangeText={set} multiline={multiline} editable={!saving&&!archivePending} /></View>;
   return <View style={{gap:12}}>
     {kind==='stop' && record ? <Text>{personName ? `${personName} · ` : ''}{record.targetDisplayName} · {formatZonedDateTime(record.startedAt)} – läuft</Text> : null}
@@ -230,16 +259,24 @@ function TimeEditForm({kind,day,record:initialRecord,currentMonth,personMembersh
     {kind==='correct' && own ? <Text>{target?.displayName??record?.targetDisplayName}</Text> : null}
     {kind==='backfill'?field('Datum (JJJJ-MM-TT)',date,changeDate,false,!dateValue,monthError):null}
     {kind!=='comment'?<>{kind==='correct'?field('Beginn am (JJJJ-MM-TT)',date,changeDate,false,!dateValue,monthError):null}
-      {kind!=='stop'?<ClockInput form={form} label="Beginn" value={start} onChange={setStart}
-        disabled={saving||archivePending} error={dateValue&&!startValue?timeError:null}/>:null}
-      {kind!=='backfill'?field('Ende am (JJJJ-MM-TT)',endDate,setEndDate,false,!endDateValue):null}
-      <ClockInput form={form} label="Ende" value={end} onChange={setEnd} disabled={saving||archivePending}
-        error={intervalError??((kind==='backfill'?dateValue&&startValue:endDateValue)&&!endValue?timeError:null)}/>
-      <Text>Deutsche Ortszeit{kind==='backfill'?' · Liegt „bis“ vor oder gleich „von“, endet die Zeit am nächsten Tag. Pausen bitte als Lücke zwischen zwei Einträgen lassen.':''}</Text></>:null}
+      {kind!=='stop'?<>
+        <ClockInput form={form} label="Beginn" value={start} onChange={value => { beginning.reset(); setStart(value); }}
+          disabled={saving||archivePending} error={dateValue&&!startedAt ? beginning.repeated ? chooseHour : timeError : null}/>
+        {beginning.field(saving||archivePending)}
+      </>:null}
+      {kind!=='backfill'?field('Ende am (JJJJ-MM-TT)',endDate,value => { finish.reset(); setEndDate(value); },false,!endDateValue):null}
+      <ClockInput form={form} label="Ende" value={end} onChange={value => { finish.reset(); setEnd(value); }} disabled={saving||archivePending}
+        error={intervalError??((kind==='backfill'?dateValue:endDateValue)&&!stoppedAt ? finish.repeated ? chooseHour : timeError : null)}/>
+      {finish.field(saving||archivePending)}
+      <Text>Deutsche Ortszeit{kind!=='backfill' ? '' : sameRepeatedHour ? ' · Pausen bitte als Lücke zwischen zwei Einträgen lassen.'
+        : ' · Liegt „bis“ vor oder gleich „von“, endet die Zeit am nächsten Tag. Pausen bitte als Lücke zwischen zwei Einträgen lassen.'}</Text></>:null}
     {context.workModeEnabled && (kind === 'correct' || kind === 'backfill') ?
       <WorkModeField value={choice ?? (kind === 'correct' ? record?.details?.workMode ?? undefined : undefined)}
         onChange={setChoice} disabled={saving}/> : null}
-    {kind==='comment'||(kind==='backfill'&&own)?field(kind==='comment'?'Kommentar':'Kommentar (optional)',comment,setComment,true):null}
+    {kind==='comment'||(kind==='backfill'&&own)?<>
+      {field(kind==='comment'?'Kommentar':'Kommentar (optional)',comment,setComment,true)}
+      <Text>Dein Büro sieht diesen Kommentar. Er steht auch in der Datei mit den Einzelzeiten.</Text>
+    </>:null}
     {kind!=='comment'&&(!own || reasonRequired)?field(reasonRequired?'Grund der Änderung (Pflicht)':'Grund (freiwillig)',reason,setReason,true,false,null,!reasonRequired):null}
     {notice?<Text accessibilityRole={notice.kind==='error'?'alert':'text'}>{notice.text}</Text>:null}
     {!context.online?<Text>Nur online möglich. Deine Eingaben bleiben erhalten.</Text>:null}

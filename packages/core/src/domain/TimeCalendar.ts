@@ -107,7 +107,7 @@ export function recordDaySummary(record: CalendarInterval, day:string) {
 /** Display only: split a day's entry while preserving its allocated server seconds. */
 export function recordDaySectionLabels(record: CalendarInterval & {
   readonly targetDisplayName: string; readonly breakStartedAt?: string | null;
-}, day: string): readonly string[] {
+}, day: string, clock: (value: number) => string = formatClock): readonly string[] {
   if (!record.calendar) return [];
   const from = Math.max(dayStart(day), Date.parse(record.startedAt));
   const to = Math.min(dayStart(shiftDay(day, 1)), Date.parse(record.stoppedAt ?? record.calendar.asOf));
@@ -132,10 +132,10 @@ export function recordDaySectionLabels(record: CalendarInterval & {
     const ongoing = record.stoppedAt === null && section.to === Date.parse(record.calendar!.asOf)
       && (section.kind === 'work' || record.breakStartedAt !== null);
     if (section.kind === 'pause' && ongoing && record.breakStartedAt
-      && Date.parse(record.breakStartedAt) <= section.to) return `seit ${formatClock(section.from)} · Pause`;
-    return `${formatClock(section.from)}–${ongoing && !newPause ? 'läuft' : formatClock(section.to)} · ${section.kind === 'pause' ? 'Pause' : record.targetDisplayName} · ${formatDuration((work[index]! + pause[index]!) * 1000)}`;
+      && Date.parse(record.breakStartedAt) <= section.to) return `seit ${clock(section.from)} · Pause`;
+    return `${clock(section.from)}–${ongoing && !newPause ? 'läuft' : clock(section.to)} · ${section.kind === 'pause' ? 'Pause' : record.targetDisplayName} · ${formatDuration((work[index]! + pause[index]!) * 1000)}`;
   });
-  if (newPause) labels.push(`seit ${formatClock(breakStart!)} · Pause`);
+  if (newPause) labels.push(`seit ${clock(breakStart!)} · Pause`);
   return labels;
 }
 export function rangeSummary<Record extends CalendarInterval>(ownTime: CalendarWindow<Record>, firstDay: string, endDay: string) {

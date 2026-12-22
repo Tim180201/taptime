@@ -3,7 +3,7 @@ set -euo pipefail
 # Real PostgreSQL 17 and SCRAM authentication. Docker discovery/recreation and
 # HTTP are simulated; exec preserves psql's real stdin/transaction semantics.
 if [[ "${1:-}" != --inside ]]; then
-  exec docker run --rm --volume "$PWD:/repo:ro" postgres:17.10-bookworm \
+  exec docker run --rm --volume "$PWD:/repo:ro" postgres:17.12-bookworm \
     bash /repo/infrastructure/tests/taptime-runtime-rotate.test --inside
 fi
 cd /repo

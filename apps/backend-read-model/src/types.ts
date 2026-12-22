@@ -1,5 +1,6 @@
 import type {
-  CustomerRepository,
+  Customer,
+  CustomerId,
   MembershipRepository,
   NfcAssignmentRepository,
   NfcTagRepository,
@@ -10,7 +11,9 @@ import type { AccessTokenVerificationRejectionReason } from '@taptime/backend-id
 
 export type ReadOnlyOrganizationRepository = Pick<OrganizationRepository, 'findById'>;
 export type ReadOnlyMembershipRepository = Pick<MembershipRepository, 'findByUserId'>;
-export type ReadOnlyCustomerRepository = Pick<CustomerRepository, 'findById'>;
+export interface ReadOnlyCustomerRepository {
+  findById(id: CustomerId): Promise<(Customer & { readonly targetNotAssigned?: true }) | null>;
+}
 export type ReadOnlyNfcTagRepository = Pick<NfcTagRepository, 'findByPayload'>;
 export type ReadOnlyNfcAssignmentRepository = Pick<
   NfcAssignmentRepository,

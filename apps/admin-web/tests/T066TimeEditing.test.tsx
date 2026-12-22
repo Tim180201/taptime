@@ -183,10 +183,15 @@ it('T079 displays minutes and preserves exact unchanged correction instants',asy
  fireEvent.change(screen.getByLabelText(/^Grund(?: \(Pflicht\)| \(freiwillig\))?$/),{target:{value:'Nur Grund'}});fireEvent.click(screen.getByRole('button',{name:'Speichern'}));
  await waitFor(()=>expect(save).toHaveBeenCalledWith(expect.objectContaining({startedAt:precise.startedAt,stoppedAt:precise.stoppedAt})));
 });
-it.each(['2026-10-25T02:30','2027-03-28T02:30'])('T079 rejects an edited DST minute %s and retains the input',async value=>{
+it.each([
+ ['2026-10-25T02:30','Beginn bei der Zeitumstellung'],
+ ['2027-03-28T02:30','Von, Stunden'],
+])('T079 rejects an unresolved DST minute %s and retains the input',async(value,field)=>{
  const {save}=show('administrator',other);fireEvent.click(screen.getByRole('button',{name:'Ändern'}));
  fireEvent.change(screen.getByLabelText('Datum'),{target:{value:value.slice(0,10)}});fillClock('Von',value.slice(11));fireEvent.change(screen.getByLabelText(/^Grund(?: \(Pflicht\)| \(freiwillig\))?$/),{target:{value:'Prüfung'}});
- fireEvent.click(screen.getByRole('button',{name:'Speichern'}));expect(save).not.toHaveBeenCalled();expect(screen.getByLabelText('Von, Stunden')).toHaveAccessibleDescription(/Zeitumstellung/);expect(screen.getByLabelText('Von, Stunden')).toHaveValue(value.slice(11,13));expect(screen.getByLabelText('Von, Minuten')).toHaveValue(value.slice(14));
+ fireEvent.click(screen.getByRole('button',{name:'Speichern'}));expect(save).not.toHaveBeenCalled();
+ expect(screen.getByLabelText(field)).toHaveAccessibleDescription(/Zeitumstellung/);
+ expect(screen.getByLabelText('Von, Stunden')).toHaveValue(value.slice(11,13));expect(screen.getByLabelText('Von, Minuten')).toHaveValue(value.slice(14));
 });
 
 it.each(['employee','administrator','standortleitung'] as const)('T-088 %s validates a selected other reason, preserves errors and closes after success',async role=>{
@@ -442,4 +447,93 @@ it('marks a nonexistent stop minute at the end field without sending', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Zeit beenden' }));
   expect(save).not.toHaveBeenCalled();
   expect(screen.getByLabelText('Bis, Stunden')).toHaveAccessibleDescription(/Zeitumstellung/);
+});
+
+it.each([['Kommentar schreiben','Kommentar'], ['Zeit hinzufügen','Kommentar (optional)']])('describes who sees the text in %s', async (action, field) => {
+  show('employee');
+  fireEvent.click(screen.getByRole('button',{name:action}));
+  if (action === 'Zeit hinzufügen') await screen.findByRole('button',{name:'Werkstatt'});
+  expect(screen.getByLabelText(field)).toHaveAccessibleDescription(/Büro.*Datei mit den Einzelzeiten/);
+});
+
+it.each([['Kommentar schreiben','Kommentar'], ['Zeit hinzufügen','Kommentar (optional)']])('does not resolve the clock fields again while typing in %s', async (action,label) => {
+  show('employee');
+  fireEvent.click(screen.getByRole('button',{name:action}));
+  if(action==='Zeit hinzufügen') await screen.findByRole('button',{name:'Werkstatt'});
+  const field = screen.getByLabelText(label);
+  const parts = vi.spyOn(Intl.DateTimeFormat.prototype,'formatToParts');
+  fireEvent.change(field,{target:{value:'A'}});
+  fireEvent.change(field,{target:{value:'Ab'}});
+  expect(parts.mock.instances.filter(f => f instanceof Intl.DateTimeFormat && f.resolvedOptions().locale === 'en-CA')).toHaveLength(0);
+});
+
+it('asks for both repeated Berlin hours before saving a shift across the change', async () => {
+  vi.spyOn(Date,'now').mockReturnValue(Date.parse('2026-10-25T18:00Z'));
+  const {save}=show('administrator',other);
+  fireEvent.click(screen.getByRole('button',{name:'Zeit hinzufügen'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Zielperson C2'}));
+  fireEvent.change(screen.getByLabelText('Datum'),{target:{value:'2026-10-25'}});
+  fillClock('Von','02:45'); fillClock('Bis','02:15');
+  fireEvent.click(screen.getByRole('button',{name:'Speichern'}));
+  expect(save).not.toHaveBeenCalled();
+  const begin=screen.getByRole('combobox',{name:'Beginn bei der Zeitumstellung'});
+  const finish=screen.getByRole('combobox',{name:'Ende bei der Zeitumstellung'});
+  expect(begin).toHaveFocus();
+  expect(begin).toHaveAccessibleDescription(/Zeitumstellung/);
+  expect(finish).toHaveAccessibleDescription(/Zeitumstellung/);
+  expect(screen.getByLabelText('Von, Stunden')).not.toHaveAttribute('aria-invalid');
+  expect(screen.getByLabelText('Bis, Stunden')).not.toHaveAttribute('aria-invalid');
+  fireEvent.change(begin,{target:{value:'2026-10-25T01:45:00.000Z'}});
+  fireEvent.change(finish,{target:{value:'2026-10-25T00:15:00.000Z'}});
+  fireEvent.click(screen.getByRole('button',{name:'Speichern'}));
+  expect(save).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('Bis, Stunden')).toHaveAccessibleDescription(/Ende muss nach dem Beginn/);
+  fireEvent.change(begin,{target:{value:'2026-10-25T00:45:00.000Z'}});
+  fireEvent.change(finish,{target:{value:'2026-10-25T01:15:00.000Z'}});
+  fireEvent.click(screen.getByRole('button',{name:'Speichern'}));
+  await waitFor(()=>expect(save).toHaveBeenCalledWith(expect.objectContaining({startedAt:'2026-10-25T00:45:00.000Z',stoppedAt:'2026-10-25T01:15:00.000Z'})));
+});
+
+it('keeps the following day available for a real overnight shift in the repeated hour',async()=>{
+  const {save}=show('administrator',other);
+  fireEvent.click(screen.getByRole('button',{name:'Zeit hinzufügen'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Zielperson C2'}));
+  fireEvent.change(screen.getByLabelText('Datum'),{target:{value:'2025-10-26'}});
+  fillClock('Von','02:45'); fillClock('Bis','02:15');
+  fireEvent.change(screen.getByLabelText('Beginn bei der Zeitumstellung'),{target:{value:'2025-10-26T01:45:00.000Z'}});
+  fireEvent.change(screen.getByLabelText('Ende bei der Zeitumstellung'),{target:{value:'2025-10-27T01:15:00.000Z'}});
+  expect(screen.getByText('Endet am 27.10.2025.')).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:'Speichern'}));
+  await waitFor(()=>expect(save).toHaveBeenCalledWith(expect.objectContaining({startedAt:'2025-10-26T01:45:00.000Z',stoppedAt:'2025-10-27T01:15:00.000Z'})));
+});
+
+it('stops a running time in the selected second hour and clears an obsolete choice',async()=>{
+  vi.spyOn(Date,'now').mockReturnValue(Date.parse('2026-10-25T18:00Z'));
+  const {save}=show('administrator',other,{...record,status:'started',stoppedAt:null});
+  fireEvent.click(screen.getByRole('button',{name:'Beenden'}));
+  fireEvent.change(screen.getByLabelText('Datum'),{target:{value:'2026-10-25'}});
+  fillClock('Bis','02:30');
+  const end=screen.getByLabelText('Ende bei der Zeitumstellung');
+  const choose=()=>fireEvent.change(end,{target:{value:'2026-10-25T01:30:00.000Z'}});
+  choose();
+  fillClock('Bis','02:31'); fillClock('Bis','02:30');
+  expect(end).toHaveValue('');
+  choose();
+  fireEvent.click(screen.getByRole('button',{name:'Zeit beenden'}));
+  await waitFor(()=>expect(save).toHaveBeenCalledWith(expect.objectContaining({stoppedAt:'2026-10-25T01:30:00.000Z'})));
+});
+
+it('T182: rapid and delayed comment changes keep the last text and the export notice',async()=>{
+  const {save}=show('employee');
+  fireEvent.click(screen.getByRole('button',{name:'Kommentar schreiben'}));
+  const field=screen.getByLabelText('Kommentar');
+  const parts=vi.spyOn(Intl.DateTimeFormat.prototype,'formatToParts');
+  for(const text of ['A','Ab','Abc','Ab','Abend']){
+    if(text==='Abc') await new Promise(resolve=>setTimeout(resolve,80));
+    fireEvent.change(field,{target:{value:text}});
+    expect(field).toHaveAccessibleDescription(/Büro.*Einzelzeiten/);
+  }
+  expect(parts.mock.instances.filter(f=>f instanceof Intl.DateTimeFormat && f.resolvedOptions().locale==='en-CA')).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button',{name:'Speichern'}));
+  await waitFor(()=>expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({comment:'Abend'})));
 });

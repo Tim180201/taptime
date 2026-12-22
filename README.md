@@ -47,8 +47,9 @@ verwenden den technischen Namen `taptime`.
 
 ## Voraussetzungen
 
-Die [CI](.github/workflows/ci.yml) verwendet Node.js 24.17.0 mit npm. Für die datenbankfreien Tests wird
-Docker mit dem Caddy-Abbild `caddy:2.10.2-alpine` benötigt. Die Server-Tests laufen gegen PostgreSQL 17
+Lokal und in der [CI](.github/workflows/ci.yml) gilt Node.js 24.24.0 mit npm (siehe [.nvmrc](.nvmrc)).
+Für die datenbankfreien Tests wird Docker mit dem Caddy-Abbild `caddy:2.11.9-alpine` benötigt.
+Die Server-Tests laufen in der CI gegen PostgreSQL 17.12
 mit ICU, UTF-8 und der Erweiterung `pgcrypto`. Dafür einen eigenen lokalen Testcluster verwenden. Die Tests legen Datenbanken und
 clusterweite Rollen an und ersetzen Testdaten.
 

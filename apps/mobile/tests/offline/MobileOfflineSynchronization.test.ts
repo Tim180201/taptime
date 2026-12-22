@@ -1,4 +1,4 @@
-import { OFFLINE_SCHEMA_V10, OFFLINE_SCHEMA_V9, OFFLINE_SCHEMA_V8, OFFLINE_LOCAL_SCHEMA_VERSION_V11 } from '../../src/offline/OfflineCaptureDatabase';
+import { OFFLINE_SCHEMA_V11, OFFLINE_SCHEMA_V10, OFFLINE_SCHEMA_V9, OFFLINE_SCHEMA_V8, OFFLINE_LOCAL_SCHEMA_VERSION_V12 } from '../../src/offline/OfflineCaptureDatabase';
 import {createHash} from 'node:crypto';
 import {encodeRestoreEvidenceV2, type RestoreEvidenceCommandV2, encodeRestoreEvidenceV1, type RestoreEvidenceCommandV1} from '@taptime/offline-sync-contract';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -891,7 +891,7 @@ describe('Mobile FIFO scheduler and legacy migration', () => {
     const database = new OfflineCaptureDatabase(async () => connection, new Uint8Array(32).fill(8));
     try {
       await expect(database.initialize()).resolves.toEqual({ status: 'ready' });
-      expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: OFFLINE_LOCAL_SCHEMA_VERSION_V11 });
+      expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: OFFLINE_LOCAL_SCHEMA_VERSION_V12 });
       expect(await database.claimHead(100)).toMatchObject({ command, attemptCount: 2 });
       await database.confirmHead({ workEventId: ids.event, receiptId: ids.receipt, deviceSequence: 1 }, 'synchronized');
       expect(await connection.getFirstAsync('SELECT command_json FROM offline_event_queue')).toEqual({ command_json: evidence });
@@ -1051,7 +1051,7 @@ describe('Mobile FIFO scheduler and legacy migration', () => {
       workEventId: ids.event,
       receiptId: ids.receipt,
       deviceSequence: 1,
-    }, 'synchronized');
+    }, 'synchronized', {status:'time_entry_started',timeEntryId:ids.timeEntry});
   });
 
   it('persists a review result before deletion and never downgrades it on an empty later trigger',
@@ -1106,7 +1106,7 @@ describe('Mobile FIFO scheduler and legacy migration', () => {
         workEventId: ids.event,
         receiptId: ids.receipt,
         deviceSequence: 1,
-      }, 'review_pending');
+      }, 'review_pending', undefined);
       await expect(scheduler.trigger('session_restored')).resolves.toEqual({
         status: 'review_pending',
         queueCount: 0,
@@ -1652,7 +1652,7 @@ it('T055d ignores a late recovery response after the authenticated session stops
   } finally {await h.close();}
 });
 
-it.each([8,9,10])('upgrades populated schema %s and preserves original confirmed and pending bytes on reopen',async version=>{
+it.each([8,9,10,11])('upgrades populated schema %s and preserves original confirmed and pending bytes on reopen',async version=>{
   const dir=await mkdtemp(join(tmpdir(),'t055d-migrate-'));
   const source=join(dir,'seed.db'), filename=join(dir,'v8.db');
   const h=await archiveHarness(source);
@@ -1660,7 +1660,7 @@ it.each([8,9,10])('upgrades populated schema %s and preserves original confirmed
     await h.append(1); await h.scheduler.trigger('runtime_start'); await h.append(2);
     const original=await h.connection.getAllAsync('SELECT * FROM offline_event_queue ORDER BY device_sequence');
     const v8=new NodeSqliteOfflineConnection(filename);
-    await v8.execAsync(({8:OFFLINE_SCHEMA_V8,9:OFFLINE_SCHEMA_V9,10:OFFLINE_SCHEMA_V10}[version]!) + `PRAGMA user_version=${version}`);
+    await v8.execAsync(({8:OFFLINE_SCHEMA_V8,9:OFFLINE_SCHEMA_V9,10:OFFLINE_SCHEMA_V10,11:OFFLINE_SCHEMA_V11}[version]!) + `PRAGMA user_version=${version}`);
     await v8.runAsync('ATTACH DATABASE ? AS seed',[source]);
     for(const table of ['offline_owner','offline_lease_generations','offline_lease_items','offline_event_queue']){
       const columns=(await v8.getAllAsync<{name:string}>(`PRAGMA main.table_info(${table})`)).map(c=>c.name).join(',');
@@ -1672,8 +1672,9 @@ it.each([8,9,10])('upgrades populated schema %s and preserves original confirmed
       const db=new OfflineCaptureDatabase(async()=>connection,new Uint8Array(32).fill(8));
       try {
         expect(await db.initialize()).toEqual({status:'ready'});
-        expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({user_version:OFFLINE_LOCAL_SCHEMA_VERSION_V11});
+        expect(await connection.getFirstAsync('PRAGMA user_version')).toEqual({user_version:OFFLINE_LOCAL_SCHEMA_VERSION_V12});
         expect(await connection.getAllAsync('SELECT * FROM offline_event_queue ORDER BY device_sequence')).toEqual(original);
+        expect(await connection.getAllAsync('SELECT * FROM offline_deferred_capture')).toEqual([]);
         expect(await db.readRestoreDelivery()).toBeNull();
       } finally {await db.close();}
     }
@@ -2294,4 +2295,101 @@ describe('T-172 reconnect and server deadlines', () => {
       expect(h.reconcile).toHaveBeenCalledWith([eventId(1)]);
     } finally {await h.close();}
   });
+});
+
+it.each([false,true])('RV179 sends a v11 backlog in order after v12 migration (interrupted=%s)', async interrupted => {
+  const dir = await mkdtemp(join(tmpdir(),'rv179-'));
+  const filename = join(dir,'offline.db');
+  const seed = await archiveHarness(join(dir,'owner.db'));
+  const before = [1,2,3].map(deviceSequence => {
+    const draft = eventDraft(deviceSequence);
+    const delta = deviceSequence * 15_000;
+    return {...draft,deviceSequence,clock:{...draft.clock,monotonicDeltaMilliseconds:delta},
+      workEvent:{...draft.workEvent,occurredAt:new Date(Date.parse(draft.clock.wallClockAnchor)+delta).toISOString()}};
+  });
+  try {
+    const old = new NodeSqliteOfflineConnection(filename);
+    try {
+      await old.execAsync(OFFLINE_SCHEMA_V11+'PRAGMA user_version=11;');
+      await old.runAsync('ATTACH DATABASE ? AS seed',[join(dir,'owner.db')]);
+      for (const table of ['offline_owner','offline_lease_generations','offline_lease_items']) {
+        await old.execAsync(`INSERT INTO main.${table} SELECT * FROM seed.${table}`);
+      }
+      await old.execAsync('DETACH DATABASE seed');
+      for (const c of before) {
+        const json = JSON.stringify(c);
+        await old.runAsync("INSERT INTO offline_event_queue VALUES (?,?,?,?,?,?,?,'pending',0,NULL)",
+          [c.deviceSequence,c.workEvent.id,c.receipt.id,c.leaseId,c.leaseItemId,json,new TextEncoder().encode(json).length]);
+      }
+      await old.runAsync('UPDATE offline_owner SET next_device_sequence=?',[before.length]);
+    } finally { await old.closeAsync(); }
+    const open = (sql:NodeSqliteOfflineConnection) =>
+      new OfflineCaptureDatabase(async()=>sql,new Uint8Array(32).fill(8));
+    if (interrupted) {
+      const connection = new NodeSqliteOfflineConnection(filename);
+      const exec = connection.execAsync.bind(connection);
+      let interruptedAfterDDL = false;
+      connection.execAsync = async source => {
+        await exec(source);
+        if (source.includes('CREATE TABLE offline_deferred_capture')) {
+          interruptedAfterDDL = true;
+          throw Error('simulated interruption after CREATE');
+        }
+      };
+      expect(await open(connection).initialize()).toEqual({status:'migration_failed'});
+      expect(interruptedAfterDDL).toBe(true);
+    }
+    const sql = new NodeSqliteOfflineConnection(filename);
+    const db = open(sql);
+    const scheduler = new OfflineSyncScheduler(db,{ingest:seed.ingest,reconcile:seed.reconcile,readReviewState:seed.readReviewState},
+      {async ingest(){return {status:'unavailable'};}},{async rejectOfflineCapture(){}},()=>20_000,()=>0.5,seed.timer);
+    try {
+      expect(await sql.getFirstAsync('PRAGMA user_version')).toEqual({user_version:11});
+      expect(await sql.getFirstAsync("SELECT name FROM sqlite_master WHERE name='offline_deferred_capture'")).toBeNull();
+      expect(await db.initialize()).toEqual({status:'ready'});
+      expect(await sql.getFirstAsync('PRAGMA user_version')).toEqual({user_version:OFFLINE_LOCAL_SCHEMA_VERSION_V12});
+      expect(await sql.getAllAsync('SELECT command_json FROM offline_event_queue ORDER BY device_sequence'))
+        .toEqual(before.map(c=>({command_json:JSON.stringify(c)})));
+      scheduler.start();
+      await scheduler.trigger('runtime_start');
+      expect(seed.ingest.mock.calls.map(([c])=>c)).toEqual(before);
+      expect(await db.queueCount()).toBe(0);
+      expect(await db.readAwaitingArchive(0,before.length)).toHaveLength(before.length);
+    } finally {scheduler.stop(); await db.close();}
+  } finally {await seed.close(); await rm(dir,{recursive:true,force:true});}
+});
+
+it.each(['rollback','unmasked','other conflict'])('T150 keeps only a masked binding conflict retryable (%s)', async kind => {
+  const h = await archiveHarness(undefined,'review_pending',true);
+  try {
+    const original = leasePageV3();
+    const targetId = kind==='unmasked' ? ids.customer1 : ids.assignment1;
+    const items = original.items.map(item => item.itemType==='nfc_assignment' && item.subjectType==='work'
+      ? {...item,targetId,displayName:'Karte zur Prüfung'} : item);
+    const page = {...original,leaseId:ids.event,items,manifestDigest:mobileManifestDigestV3(items),
+      serializedBytes:new TextEncoder().encode(JSON.stringify(items)).byteLength};
+    expect(await h.database.activateLease({page,activationBootMarker:'boot-1',activationMonotonicMilliseconds:100}))
+      .toEqual({status:'ready'});
+    const draft = eventDraft(1);
+    expect(await h.database.appendEvent({...draft,receipt:{id:draft.receipt.id,attemptNumber:1},leaseId:page.leaseId,provenanceVersion:3,workEvent:{
+      id:draft.workEvent.id,occurredAt:draft.workEvent.occurredAt,subject:{type:'work'},
+      trigger:{type:'nfc',assignmentId:ids.assignment1,nfcTagId:ids.tag1},target:{targetType:'customer',targetId},
+    }})).toMatchObject({status:'ready'});
+    const before = await h.connection.getFirstAsync('SELECT command_json FROM offline_event_queue');
+    h.ingest.mockResolvedValueOnce({status:'conflict',reason:kind==='other conflict'?'event_content_conflict':'lease_binding_conflict'});
+    const state = await h.scheduler.trigger('event_append');
+    if (kind!=='rollback') {
+      expect(await h.database.readOwnerReleaseBlock()).toBe('quarantine');
+      return;
+    }
+    expect(state).toMatchObject({status:'transmission_paused',queueCount:1});
+    expect(await h.rows()).toEqual([{work_event_id:eventId(1),queue_state:'pending'}]);
+    expect(await h.connection.getFirstAsync('SELECT command_json FROM offline_event_queue')).toEqual(before);
+    expect(await h.connection.getAllAsync('SELECT * FROM offline_protected_quarantine')).toEqual([]);
+    await h.scheduler.trigger('manual');
+    expect(h.ingest.mock.calls.map(([command])=>command)).toEqual([h.ingest.mock.calls[0]![0],h.ingest.mock.calls[0]![0]]);
+    expect(h.skip).not.toHaveBeenCalled();
+    expect(h.records.size).toBe(1);
+    expect(await h.rows()).toEqual([{work_event_id:eventId(1),queue_state:'confirmed_awaiting_archive'}]);
+  } finally { await h.close(); }
 });
