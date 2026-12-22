@@ -4,9 +4,9 @@
   "description": "Taptura Mobile app with C1 authentication, C2 private transport, and an explicit development-only demo path.",
   "main": "index.ts",
   "dependencies": {
-    "@expo-google-fonts/manrope": "^0.4.2",
-    "@noble/hashes": "2.2.0",
-    "@supabase/supabase-js": "^2.110.3",
+    "@expo-google-fonts/manrope": "^0.4.3",
+    "@noble/hashes": "2.5.1",
+    "@supabase/supabase-js": "^2.120.1",
     "@taptime/core": "*",
     "@taptime/mobile-work-contract": "*",
     "@taptime/offline-sync-contract": "*",
@@ -39,7 +39,7 @@
     "@types/react": "~19.2.2",
     "typescript": "~6.0.3",
     "vitest": "^4.1.12",
-    "axe-core": "^4.10.3"
+    "axe-core": "^4.14.1"
   },
   "scripts": {
     "start": "expo start",
