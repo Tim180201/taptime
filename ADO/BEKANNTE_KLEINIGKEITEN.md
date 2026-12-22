@@ -21,14 +21,29 @@ als diese Liste. Einordnung in die Analyse-Pakete mit B16. Stand bis 31.10.: aus
   Mitteilungen in 24 Stunden.
 - **T-180, Durchsicht (P2):** `npm audit` meldet noch 24 Funde (vorher 30), davon einer kritisch und zehn hoch. Sie
   stecken in der App (Expo, react-native-svg) und in Bau- und Testwerkzeugen, keiner im Code des Servers. Sie gehören in
-  ein eigenes Paket mit App-Build. Bis dahin ist der wöchentliche Audit rot und zeigt neue Funde nur in der Liste, nicht am Ergebnis.
+  ein eigenes Paket mit App-Build. Sie sind bis 05.01.2027 zurückgestellt (`.github/audit-deferred.json`); danach wird der
+  wöchentliche Audit rot. Der Abgleich der Laufzeitpakete des Servers durch den TL (22.12.) fand keinen der Funde.
+- **T-180, TL-Review (P2):** IPv6-Adressen zählen einzeln, und alle Grenzen teilen sich 100.000 Fenster. Mit vielen Adressen
+  aus einem Netz lassen sich die Fenster füllen, neue Nutzer bekommen dann kurz 429. Keine Daten betroffen. T-186.
+- **T-180, TL-Review (P3):** Der wöchentliche Image-Scan hat keine Schweregrenze und wird voraussichtlich oft rot sein; nach
+  dem ersten Lauf eine Regel festlegen. `RESTORE_IMAGE` auf dem Server muss nach jedem Wechsel des PostgreSQL-Abbilds von
+  Hand angeglichen werden (DEPLOY.md); später als Befehl in `taptime-setting`.
+- **T-150, TL-Review (P3):** `target_not_assigned_v1` schränkt nichts ein, wenn die Sitzung keine Mitgliedschaft gesetzt hat.
+  Alle heutigen Wege setzen sie; bei neuen Wegen beachten. Die zweite Rollenprüfung in `close_month_v1` (nach der Sperre)
+  hat keinen eigenen Test, davor prüft die API.
+- **T-161b, TL-Review (P3):** Ist die Preisstaffel ungültig, bleibt die Tabelle ohne Rechner stehen. Die Schriften laden als
+  TTF (97 bis 274 KB je Gewicht); vor der Öffnung der Startseite WOFF2 und Teilmengen prüfen.
+- **T-162, T-153, TL-Review (P3):** Steht die Einladungsadresse in Anführungszeichen in der `.env`, schreibt `taptime-setting`
+  sie neu und startet das Backend einmal neu. Eine Änderung an `scripts/changedInputs.mjs` baut Android nicht nativ.
+- **T-177, TL-Review (P3):** Ein neuer Name erscheint in der App erst nach einem Neustart oder der nächsten Erneuerung der
+  Anmeldung (gewollt, steht in DEPLOY.md).
 - **T-180, Development (P3):** Die Grenzen (300 Anfragen je Konto und Minute, 3.000 je Adresse, 300 ungeprüfte je Adresse)
   sind gewählt, nicht gemessen. Viele gleichzeitig ungeprüfte Anfragen aus einem WLAN können gültige Nutzer kurz bremsen.
   Eine zweite API-Instanz braucht vorher eine neue Aufteilung der Verbindungen.
 - **T-180, Durchsicht (P3):** Zwei Tests laufen nur unter Linux oder in der CI grün, am Mac waren sie schon vorher rot:
   `taptime-landing-image.test.mjs` (`install -D`) und `PasswordResetCaddy.test.ts` (Docker).
 - **T-152, Durchsicht (P3):** „Monat abschließen“ wirkt sofort und lässt sich nicht zurücknehmen; der Hinweis steht nur
-  darüber. Ob eine Rückfrage nötig ist, entscheidet der PO nach der Probe. Ein Kommentar an einer Zeit im abgeschlossenen
+  darüber. Eine Rückfrage kommt mit T-185. Ein Kommentar an einer Zeit im abgeschlossenen
   Monat steht mit seinem Text als Grund in der Korrekturliste. Das Löschen eines ganzen Betriebs (T-016) scheitert schon
   heute an unveränderlichen Arbeitszielen.
 - **T-179, Development (P2, Verbesserungsliste 17):** Ohne Netz übernimmt der Beleg eine um bis zu fünf Minuten falsche
@@ -49,8 +64,6 @@ als diese Liste. Einordnung in die Analyse-Pakete mit B16. Stand bis 31.10.: aus
   nie fälschlich grün.
 - **T-073d, TL-Review (P3):** Scheitert der Leserstart nach „Stempeln“, zeigt die App den Text der Kartenadresse
   („Die Karte konnte nicht erkannt werden …“). Abgemeldet öffnet „Stempeln“ die Anmeldung ohne eigenen Hinweis.
-- **T-178, Befund Development (P3):** Die Merkliste geöffneter Kartenadressen entfernt abgelaufene Einträge nur auf
-  der gerade beschriebenen Seite; Behebung in T-177.
 - **T-073b Teil 1, Development (P2, lokaler Ablauf):** T-099 überschritt lokal zeitweise die Grenze für
   Blockzugriffe, auch auf unverändertem `main`; in der CI grün. Bei Wiederholung zuerst die Messung ansehen.
 - **T-157g, TL 10.12. (P3):** Der Testname zu DS-4 steht in `acceptance.yml` und in `runtimeConfiguration.test.ts` noch mit dem alten Produktnamen. Beim nächsten Abgleich von `acceptance.yml` (PO) beide zusammen auf „Taptura“ ändern und die Ausnahme im Wächter `scripts/productName.test.mjs` streichen. Ebenso kosmetisch: Das Hetzner-Projekt heißt noch „Taptime“; benennt der PO es um, `infrastructure/DEPLOY.md` und `infrastructure/RESTORE.md` anpassen.

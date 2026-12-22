@@ -2630,5 +2630,36 @@ Pilot-Builds verlangt neue Builds und eine neue Anmeldung aller Personen.
 Bei eingeschalteter strenger Zuordnung (T-150) nimmt der Server die Karte eines nicht zugeordneten Kunden an und legt einen
 Prüffall mit eigenem Grund an. Die App zeigt den Namen des Kunden dabei nicht. Allgemeine Arbeit, Pause und das Beenden
 einer laufenden Zeit gehen immer. Der Schalter gilt nur für die Rolle Beschäftigte. Schärft D-135.
-Das ist eine Annahme des Teams, bis frogs die Frage zur Vertretung beantwortet hat; der PO hat sie noch nicht bestätigt.
+Der PO hat das am 21.12. bestätigt („Ja!“). Es gilt, bis frogs die Frage zur Vertretung beantwortet hat.
 **Warum:** Eine Vertretung darf keine Zeit verlieren, und eine fremde Karte darf nicht ohne Prüfung als Arbeitszeit zählen.
+
+## D-214 · Startseite: „Kostenlos starten“ per E-Mail, Bezahlung per Rechnung · 17.12.2026 · Tim (PO)
+Der Knopf „Kostenlos starten“ öffnet eine vorbereitete E-Mail an `kontakt@taptura.de`. Der PO legt den Betrieb im
+Betreiber-Web an, der Kunde erhält die Einladung und richtet selbst ein. Bezahlte Pakete laufen per Rechnung. Ein
+Online-Abo mit Zahlung kommt nach dem Pilot als eigene Aufgabe. Umgesetzt mit T-161b (#41).
+**Warum:** Kunden sollen direkt beginnen können, ohne dass vor dem Pilot eine Bezahlstrecke entsteht.
+
+## D-215 · Die Karten liefern wir · 17.12.2026 · Tim (PO)
+Kunden bekommen die Karten von uns. Den Preis je Karte legt der PO fest, bis dahin steht auf der Startseite „Preis auf
+Anfrage“.
+**Warum:** So ist sicher, dass jede Karte mit der App und dem Echtheitsnachweis (T-073) funktioniert.
+
+## D-216 · T-179 bis T-184: ein Pull Request, ein Deploy · 22.12.2026 · Claude (TL), Tim (PO) einverstanden
+Abweichend von einem Pull Request je Aufgabe kamen die aufeinander aufbauenden Zweige mit einem Squash-Merge auf `main`
+(#42, `715a46d`). Statt der drei vorgeschlagenen Schritte gibt es einen Deploy, zusammen mit T-162, T-153, der Website
+und T-185. Kein eigenes Wartungsfenster, solange kein Betrieb mit echten Daten arbeitet (D-116); während des Deploys
+stempelt niemand. Ablauf und Rücknahme: DEPLOY.md, „Einspielung von T-179 bis T-184 in einem Deploy“.
+**Warum:** Der Deploy sichert selbst und probt die Wiederherstellung vor und nach den Migrationen. Drei Deploys hätten
+ohne echte Nutzer nur mehr Handarbeit an der Konsole gebracht.
+
+## D-217 · Antworten des PO zu den offenen Fragen aus T-179 bis T-184 · 22.12.2026 · Tim (PO)
+Nach Empfehlung des TL („Alles nach deinen Empfehlungen“):
+1. Vertretung bei strenger Zuordnung bleibt ein Prüffall (D-213), bis frogs geantwortet hat.
+2. Schaltet ein Betrieb die strenge Zuordnung aus, gilt für noch nicht übertragene Karten die Regel vom Moment des
+   Antippens. So ist es gebaut.
+3. Verlässt jemand die Scanansicht, nachdem die Karte gelesen ist, speichert die App sie trotzdem und sagt es (T-185).
+4. Vor dem Monatsabschluss kommt eine Rückfrage (T-185).
+5. Kein Wartungsfenster für PostgreSQL 17.12 (D-216).
+6. Gleichnamige Kunden unterscheidet die App beim Einrichten einer Karte an der Kennung. Das reicht für den Pilot.
+**Warum:** Keine Erfassung soll verloren gehen, und ein Abschluss, den niemand zurücknehmen kann, darf nicht mit einem
+versehentlichen Klick passieren.

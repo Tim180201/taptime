@@ -1,17 +1,14 @@
 # Taptura — Status
 
-**Stand 21.12.2026.** Höchstens eine Seite, überschreiben statt anhängen (AGENTS 6). Frühere Fassung mit allen
+**Stand 22.12.2026.** Höchstens eine Seite, überschreiben statt anhängen (AGENTS 6). Frühere Fassung mit allen
 Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Jetzt
 
-- **Produktion:** `484ae70` seit dem Deploy am 11.12. (T-073a, Migration 078, vorher `9113fa5`), Tag
-  `deploy/2026-12-11-484ae70`. Davor Deploy-Controller an der Konsole erneuert (neue Betriebsdatei). Geprüft von PO
-  und TL: Belege im Deploy-Protokoll (078 angewendet), `health`, `current-version`, viermal `version.txt`. Voller
-  CI-Nachbau des TL auf demselben Baum grün bis auf die bekannten Docker-Schritte (D-171). SUN-Schlüssel Fassung 1
-  angelegt (`taptime-sun-keys`), `.env`-Kopie im Passwortmanager erneuert (11.12.). Alle Karten bleiben `uid`.
-  Praxistest des PO mit bestehenden Karten bestanden (Android online mit den T-168-Schritten, iPhone ohne Netz;
-  die Übertragung dauerte und wirkte unruhig, daher T-172). Mindest-Builds unverändert.
+- **Produktion:** `2123eca` seit dem Deploy am 17.12. (Migrationen 079 bis 081, vorher `484ae70`). Der TL hat das
+  Deploy-Protokoll geprüft; die Außenprüfungen des PO (`current-version`, `health`, `version.txt`, Apple-Datei), der
+  T-173-Check, die SUN-Schlüssel im Betriebszustand und der Tag `deploy/2026-12-17-2123eca` stehen noch aus. Alle
+  Karten bleiben `uid`. Mindest-Builds unverändert.
 - **Sicherung:** Aufräumen täglich `ok` (06.12.: 55 Basen, 4 Marker); WAL wächst gewollt bis zur ältesten
   aufbewahrten Basis. Die Wochenprobe ist grün. T-144 wirkt (6 s statt 59 s, kein Alarm seit dem Deploy). Der erste
   Durchlauf mit Upload nach einer neuen Basis ist noch nicht gemessen (BEKANNTE).
@@ -21,22 +18,15 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
   `de.taptura.app.productionvalidation` beim PO installiert, die alte Prüf-App entfernt; iPhone 17 an TestFlight
   übergeben. Mindest-Builds unverändert, sie kommen mit T-073 (D-200). Store: App Store Connect ist bis auf Build und
   Bildschirmfotos ausgefüllt (15.12., D-207); Google Play wartet auf die Klärung des Kontos.
-- **Aufgabe:** T-073 vor dem Pilot (D-200, D-201, D-202, ADR-0026). T-073a ist ausgeliefert (#29); T-173, T-073b, T-172,
-  T-073c, T-073d, T-176, T-174 und T-178 sind gemergt (#30 bis #38). Der gemeinsame Deploy folgt mit `1773f99`
-  (Migrationen 079 bis 081, Server-Teil von T-073c, Portal mit der Zeiteingabe aus T-174, Datenschutzerklärung aus
-  T-178; D-208), voller CI-Nachbau des TL davor. Bei Development: T-177 (Name statt E-Mail, Brief in TASK); es kommt
-  mit, wenn es rechtzeitig abgenommen ist. Danach der gemeinsame Test-Build für den PO mit T-174 (PO 17.12.). Daraus
-  werden die Builds für App Store und Play Store (D-U-N-S liegt vor); die Angaben für die Stores bereitet der TL vor.
-  Als Nächstes das Betriebspaket aus T-162 und T-153, danach T-155. Die Geräteprüfung zu T-165 macht der PO nebenbei.
-  T-166 wartet auf C-015 und C-016 im Agenten-System. T-150 bis T-152 und T-123b warten auf frogs.
-- **Eigene Zweige (D-210):** Seit 21.12. baut das Team der Company AI Platform lokal ab `a450b2d` weiter. Fertig und
-  geprüft sind T-179 und T-181 (App), T-152 (Monatsabschluss, Migration 082), T-180 (Sicherheits-Updates, Betrieb),
-  T-182 (Portal, Migration 083), T-183 (Personalnummer, Migration 084), T-150 (strenge Zuordnung, Migration 085,
-  D-213) und T-184 (Browserprüfung). Nichts davon ist gepusht, gemergt oder ausgeliefert. Gemeinsam geprüft am 21.12.:
-  alle Suiten, 841 Browserfälle und mit Docker Wiederherstellung, Zeitpunkt-Restore, Caddy und die Betriebstests. Offen
-  für die CI: die Imagebauten und der Android-Export. Der Prüfauftrag an den TL liegt bei Tim. Der nächste
-  App-Build bringt Schema 12 der Gerätedatenbank: danach keine ältere App darüber installieren.
-- **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #38. Ein CI-Lauf verbraucht
+- **Auf `main`, nicht ausgeliefert:** `715a46d` mit T-162 und T-153 (#40), der Website T-161b (#41, hinter dem Passwort)
+  und den Paketen des Teams der Company AI Platform T-179 bis T-184 (#42, Migrationen 082 bis 085; D-210, D-216). Der
+  TL hat #42 geprüft und die CI nachgebaut, grün bis auf die bekannten Docker-Schritte, die auf GitHub grün sind. Der
+  nächste App-Build bringt Schema 12 der Gerätedatenbank: danach keine ältere App darüber installieren.
+- **Aufgabe:** T-185 (Brief in TASK): gelesene Karte beim Verlassen der Scanansicht speichern, Rückfrage vor dem
+  Monatsabschluss, Pflichtgrund in der App, Dependabot ohne große Versionssprünge. Danach ein Deploy für alles (D-216)
+  und der gemeinsame Test-Build für den PO. T-166 wartet auf C-015 und C-016 im Agenten-System, T-151 und T-123b auf
+  frogs.
+- **Ablauf:** Jede Umsetzung läuft über einen Pull Request (D-167, AGENTS 7), bisher #8 bis #42. Ein CI-Lauf verbraucht
   49 Minuten Kontingent und läuft fest auf `ubuntu-24.04`, wie der Server (Ubuntu 26.04: T-153). Der TL prüft nach
   Risiko und baut die CI nur vor einem Deploy ganz nach (D-171); vor einem App-Build blockiert auch ein sichtbarer P2 in
   der App (D-199). Schutz von `main`: T-155.
@@ -46,22 +36,21 @@ Befunden und Deploys: `git show b50e85a:ADO/STATUS.md`.
 
 ## Weg zum Pilot
 
-Der gemeinsame Deploy (D-208) → gemeinsame App-Builds, Geräteabnahme (mit T-165 und der Liste unten) und Mindest-Builds
-mit Deploy (DEPLOY.md) → Karten für frogs einrichten; daneben die Inventur (T-157) und die Website (T-161) → T-150
-(strenge Zuordnung) → T-151 (Gruppenstunden, Entwurf zuerst) → T-152 (Monatsabschluss) → T-123b (Lohnformat) → Pilot
-(D-152). Ziel des TL: 1. März 2027. Vorschlag an den PO vom 02.12., noch nicht entschieden: Stufe 1 im Januar mit einem
-Standort, alle zum 1. Februar.
+T-185 → ein Deploy (D-216) → gemeinsame App-Builds, Geräteabnahme (mit T-165 und der Liste unten) und Mindest-Builds mit
+Deploy (DEPLOY.md) → Karten für frogs einrichten; daneben die Inventur (T-157) → T-151 (Gruppenstunden, Entwurf zuerst)
+→ T-123b (Lohnformat) → Pilot (D-152). Ziel des TL: 1. März 2027. Vorschlag an den PO vom 02.12., noch nicht
+entschieden: Stufe 1 im Januar mit einem Standort, alle zum 1. Februar.
 
-**Vor echten Daten (D-116):** Gewerbeanmeldung, danach Supabase Pro (D-130) und D-U-N-S; AVV und eine IT-Haftpflicht
-(Vermögensschäden) mit Betriebshaftpflicht- und Cyber-Baustein; beide Apps in den Stores (D-129). Eine anwaltliche
-Prüfung folgt erst nach dem Pilot (D-197).
+**Vor echten Daten (D-116):** Gewerbe und D-U-N-S sind erledigt (PO 22.12.). Offen: Supabase Pro (D-130), AVV und eine
+IT-Haftpflicht (Vermögensschäden) mit Betriebshaftpflicht- und Cyber-Baustein; beide Apps in den Stores (D-129). Eine
+anwaltliche Prüfung folgt erst nach dem Pilot (D-197).
 
 Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen vollständigen Monatsabschluss übersteht.
 
 ## Beim PO
 
-- **Gewerbe:** Die Anmeldung bei der Stadt Mayen ist eingereicht (29.11.). Die steuerliche Erfassung über ELSTER folgt,
-  sobald das Zertifikat erneuert ist. Mit der Bestätigung: Supabase Pro (D-130) und D-U-N-S.
+- **Gewerbe:** Angemeldet, D-U-N-S liegt vor (PO 22.12.). Jetzt Supabase Pro buchen (D-130), danach dort den Schutz vor
+  geleakten Passwörtern einschalten. Stand der steuerlichen Erfassung (ELSTER) offen.
 - **AVV mit frogs:** Entwurf liegt vor (D-178, `ADO/06_Recht/AVV_Vertrag_Entwurf.md`), seit 09.12. mit Mistral im
   Support (D-195), seit 10.12. mit dem eigenen Support-Server. Platzhalter füllen (Anschrift und Kontakt wie im
   Impressum, T-134), an frogs schicken; das informiert frogs zugleich über den Support-Server (Regel 8).
@@ -86,8 +75,9 @@ Fertig ist das Produkt, wenn das ausgelieferte, wiederherstellbare System einen 
 - **Inventur (D-181):** Offen ist `acceptance.yml` (60 Testnamen, drei Texte; der TL legt sie erneut vor), dazu der
   Rechte-Hinweis nach dem Gewerbe. Die Löschliste ist ausgeführt (07.12., Sicherung in `~/taptime-archiv/`).
 - **Website (D-186 bis D-188, D-191):** Pflichtseiten öffentlich seit 09.12. Preise netto zzgl. 19 % USt. (D-198).
-  Betreibername auf den Pflichtseiten seit 10.12. (T-167, D-196). Offen: Texte der Startseite (T-161).
-- **Store-Links:** TestFlight- und Play-Test-Link liefern. Nach Supabase Pro: Schutz vor geleakten Passwörtern (D-130).
+  Betreibername auf den Pflichtseiten seit 10.12. (T-167, D-196). Startseite fertig (T-161b, D-214, D-215), vom PO
+  am 17.12. freigegeben; öffentlich erst nach T-073 in Produktion, AVV-Vorlage, Haftpflicht und der Preisangabe-Auskunft der IHK.
+- **Store-Links:** TestFlight- und Play-Test-Link liefern.
 
 ## Restliche Geräteabnahme (PO)
 
