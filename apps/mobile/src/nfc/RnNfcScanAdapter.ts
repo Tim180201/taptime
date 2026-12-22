@@ -1,6 +1,6 @@
 import { proofFromRecords, readCardProof } from './SunCardRead';
 import { androidChannel } from './CardChannel';
-import { Alert, Platform } from 'react-native';
+import { Alert, AppState, Platform } from 'react-native';
 import NfcManager, { NfcAdapter, NfcEvents, type TagEvent } from 'react-native-nfc-manager';
 import { IosNfcSession, isIosTagReaderSupported, type CapturedTagAction } from './IosNfcSession';
 import {
@@ -13,8 +13,10 @@ import {
 
 export type NfcCapabilityState = 'ready' | 'not_supported' | 'disabled';
 
-export type Discovery = (result: NfcScanCaptureResult) => Promise<void>;
+// Only an explicit acknowledgement of the local write counts as saved.
+export type Discovery = (result: NfcScanCaptureResult) => Promise<boolean | void>;
 export interface NfcCaptureLifecyclePort {
+  readonly reportClosedCard?: (saved: boolean) => void;
   readonly listen?: (deliver: Discovery, started?: () => void) => Promise<void>;
   readonly readAgain?: () => Promise<NfcScanCaptureResult>;
   /** Hold the connected tag and reader ownership throughout setup. */
@@ -56,11 +58,43 @@ export function normalizeTag(tag: TagEvent, capturedAt: Timestamp): NfcScanCaptu
   }
 }
 
-async function readAndroidTag(tag: TagEvent, capture: NfcScanCaptureResult): Promise<NfcScanCaptureResult> {
+// A UID or an embedded proof is complete at discovery. Only a physical
+// read needs to wait for the previous connection to be released.
+type AndroidRead = (complete: (result: NfcScanCaptureResult) => void) => Promise<void>;
+function prepareAndroidRead(tag: TagEvent, capture: NfcScanCaptureResult): NfcScanCaptureResult | AndroidRead {
   if (capture.status !== 'captured') return capture;
-  const proof = proofFromRecords(tag.ndefMessage)
-    ?? (tag.id?.length === 14 ? await readCardProof(androidChannel(tag)) : undefined);
-  return proof ? { ...capture, sunProof: proof } : capture;
+  const embedded = proofFromRecords(tag.ndefMessage);
+  if (embedded) return { ...capture, sunProof: embedded };
+  const channel = tag.id?.length === 14 ? androidChannel(tag) : undefined;
+  if (!channel) return capture;
+  return async complete => {
+    await readCardProof(channel, proof => complete(proof ? { ...capture, sunProof: proof } : capture));
+  };
+}
+
+function reportCards(saved: number, missed: number) {
+  const title = saved === 0 ? 'Karte nicht erfasst' : saved === 1
+    ? '1 Karte wurde noch erfasst.' : `${saved} Karten wurden noch erfasst.`;
+  const retry = missed === 1
+    ? 'Bitte öffne „Erfassen“ und halte die letzte Karte noch einmal ans Handy.'
+    : `Bitte öffne „Erfassen“ und halte die letzten ${missed} Karten noch einmal einzeln ans Handy.`;
+  // A later card may have succeeded. Do not tell the person to repeat it.
+  const mixed = missed === 1
+    ? '1 Karte wurde nicht erfasst. Bitte öffne „Erfassen“ und halte diese Karte noch einmal ans Handy.'
+    : `${missed} Karten wurden nicht erfasst. Bitte öffne „Erfassen“ und halte diese Karten noch einmal einzeln ans Handy.`;
+  const message = [
+    saved && 'Den Stand siehst du unter „Erfassen“.',
+    missed && (saved ? mixed : retry),
+  ].filter(Boolean).join('\n\n');
+  if (AppState.currentState === 'active') {
+    Alert.alert(title, message);
+    return;
+  }
+  const subscription = AppState.addEventListener('change', state => {
+    if (state !== 'active') return;
+    subscription.remove();
+    Alert.alert(title, message);
+  });
 }
 
 /**
@@ -70,6 +104,7 @@ async function readAndroidTag(tag: TagEvent, capture: NfcScanCaptureResult): Pro
 export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
   readonly scanWithTagAction?: (action: CapturedTagAction) => Promise<NfcScanCaptureResult>;
   readonly readAgain?: () => Promise<NfcScanCaptureResult>;
+  readonly reportClosedCard?: (saved: boolean) => void;
   private readonly iosSession: IosNfcSession | null;
   private readonly platform: string;
   private readonly timeoutMilliseconds: number;
@@ -82,6 +117,8 @@ export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
   private registrationDrain: Promise<void> | null = null;
   private activeCapture: ActiveCapture | null = null;
   private cancellationVersion = 0;
+  // Reopening the reader may not overtake writes from the previous view.
+  private delivery = Promise.resolve();
 
   constructor(options: RnNfcScanAdapterOptions = {}) {
     this.platform = options.platform ?? Platform.OS;
@@ -97,7 +134,10 @@ export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
     if (this.iosSession !== null) {
       this.scanWithTagAction = (action) => this.iosSession!.scan(action);
       this.readAgain = () => this.iosSession!.scan(undefined, true);
-    } else if (this.platform === 'android') this.scanWithTagAction = (action) => this.scanAndroid(action);
+    } else if (this.platform === 'android') {
+      this.scanWithTagAction = (action) => this.scanAndroid(action);
+      this.reportClosedCard = saved => reportCards(saved ? 1 : 0, saved ? 0 : 1);
+    }
   }
 
   async checkCapability(): Promise<NfcCapabilityState> {
@@ -176,8 +216,7 @@ export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
       let settled = false;
       let discovered = false;
       const pending = new Set<string>();
-      let delivery = Promise.resolve();
-      let delivering = false;
+      let saved = 0, missed = 0;
       let actionFlight: Promise<unknown> = Promise.resolve();
       let cleanupFlight: Promise<void> | null = null;
       let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
@@ -196,13 +235,10 @@ export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
             return Promise.resolve();
           }
           settled = true;
-          // A card already handed off may still be saved. Only retry cards
-          // waiting for delivery, never the one being processed.
-          const waiting = pending.size - (delivering ? 1 : 0);
-          if (waiting > 0) {
-            Alert.alert('Karte nicht erfasst', waiting === 1
-              ? 'Bitte öffne „Erfassen“ und halte die letzte Karte noch einmal ans Handy.'
-              : `Bitte öffne „Erfassen“ und halte die letzten ${waiting} Karten noch einmal einzeln ans Handy.`);
+          // Release the reader without waiting for SQLite or holding up sign-out.
+          if (pending.size) void this.delivery.then(() => reportCards(saved, missed));
+          if (discovered && !deliver && !action && (result.status === 'cancelled' || result.status === 'timed_out')) {
+            reportCards(0, 1);
           }
           if (timeoutHandle !== null) {
             this.clearScheduledTimeout(timeoutHandle);
@@ -249,19 +285,30 @@ export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
               return;
             }
             pending.add(key);
-            // Only one IsoDep connection at a time. Read while the card is still present,
-            // even when an earlier discovery is waiting for its local write.
-            const read = actionFlight.then(() => settled ? undefined : readAndroidTag(tag, result));
-            actionFlight = read.catch(() => undefined);
-            delivery = delivery.then(async () => {
-              const capture = await read;
-              if (capture && !settled) {
-                delivering = true;
-                await deliver(capture);
+            const prepared = prepareAndroidRead(tag, result);
+            const read = typeof prepared === 'function'
+              ? actionFlight.then(async () => {
+                  if (settled) return;
+                  let value: NfcScanCaptureResult | undefined;
+                  await prepared(card => { if (!settled) value = card; });
+                  return value;
+                }).catch(() => undefined)
+              : Promise.resolve(prepared);
+            if (typeof prepared === 'function') actionFlight = read;
+            this.delivery = this.delivery.then(async () => {
+              try {
+                const card = await read;
+                const stored = card && await deliver(card);
+                if (settled) {
+                  if (stored) saved++;
+                  else missed++;
+                } else if (!card || stored === false) reportCards(0, 1);
+              } catch {
+                if (settled) missed++;
+                else reportCards(0, 1);
+              } finally {
+                pending.delete(key);
               }
-            }).catch(() => undefined).finally(() => {
-              delivering = false;
-              pending.delete(key);
             });
             return;
           }
@@ -280,9 +327,10 @@ export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
               } else void capture.finish(result);
             });
           } else {
-            const read = readAndroidTag(tag, result);
-            actionFlight = read;
-            void read.then(capture.finish);
+            const prepared = prepareAndroidRead(tag, result);
+            if (typeof prepared === 'function') {
+              actionFlight = prepared(value => { void capture.finish(value); });
+            } else void capture.finish(prepared);
           }
         });
       } catch {

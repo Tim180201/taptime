@@ -59,6 +59,8 @@ export class ExclusiveNfcCaptureArbiter {
           finally { if (this.activeReader === active) this.activeReader = null; }
         },
       } : {}),
+      ...(owner === 'lifecycle' && this.native.reportClosedCard
+        ? { reportClosedCard: this.native.reportClosedCard } : {}),
       checkCapability: () => this.native.checkCapability(),
       cancelCapture: cancel,
       stop: cancel,

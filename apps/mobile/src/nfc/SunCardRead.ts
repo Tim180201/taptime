@@ -39,8 +39,19 @@ export function proofFromRecords(records: unknown): SunProof | undefined {
 
 // Same selected card and short ReadData frames as the final probe during setup.
 // No write, authentication, second discovery or key material on the device.
-export async function readCardProof(channel: CardChannel | undefined): Promise<SunProof | undefined> {
+export async function readCardProof(channel: CardChannel | undefined, onRead?: (proof?: SunProof) => void): Promise<SunProof | undefined> {
   if (!channel) return;
+  try {
+    const proof = await readProofData(channel);
+    // Reader ownership outlives the read itself while native cleanup drains.
+    onRead?.(proof);
+    return proof;
+  } finally {
+    await channel.close().catch(() => undefined);
+  }
+}
+
+async function readProofData(channel: CardChannel): Promise<SunProof | undefined> {
   try {
     await channel.connect();
     const selected = await channel.transceive([0, 0xa4, 4, 12, 7, 0xd2, 0x76, 0, 0, 0x85, 1, 1, 0]);
@@ -59,7 +70,5 @@ export async function readCardProof(channel: CardChannel | undefined): Promise<S
   } catch {
     // Older UID cards have no readable SUN file. Capture still follows the normal UID path.
     return;
-  } finally {
-    await channel.close().catch(() => undefined);
   }
 }

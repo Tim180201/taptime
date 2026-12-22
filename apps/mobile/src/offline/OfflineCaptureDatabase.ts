@@ -907,7 +907,7 @@ export class OfflineCaptureDatabase {
     readonly target: Pick<SafeWorkTarget, 'targetType' | 'targetId'>;
     readonly id: string;
     readonly receiptId: string;
-  }): Promise<
+  }, stillAuthorized?: () => boolean): Promise<
     | {
         readonly status: 'ready';
         readonly command: StoredOfflineCommand;
@@ -916,6 +916,7 @@ export class OfflineCaptureDatabase {
   > {
     return this.serialized(async () => {
       const database = this.requireReady();
+      const revoked = new Error('Reader authorization expired');
       let output:
         | {
             readonly status: 'ready';
@@ -1057,8 +1058,13 @@ export class OfflineCaptureDatabase {
         if (summary.waiting_for) await defer(summary.waiting_for,false,draft,serializedBytes);
         else await this.insertCommand(transaction,command);
         if (stopDraft) await defer(command.workEvent.id,true,stopDraft,stopBytes);
+        // Sign-out can start during any of the asynchronous SQLite operations.
+        // Roll back both the event and its device sequence before committing.
+        if (stillAuthorized && !stillAuthorized()) throw revoked;
         // A deferred draft has no transport identity until the break is settled.
         output = summary.waiting_for ? { status:'ready' } : { status:'ready', command };
+      }).catch(error => {
+        if (error !== revoked) throw error;
       });
       return output;
     });

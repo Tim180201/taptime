@@ -40,6 +40,20 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('iOS explicit tag reader', () => {
+  it('retains a completed iPhone read when the view closes during native cleanup', async () => {
+    const reader = new ExclusiveNfcCaptureArbiter(adapter()).scope('lifecycle');
+    const cleanup = deferred<void>();
+    manager.cancelTechnologyRequest.mockReturnValueOnce(cleanup.promise);
+    manager.getTag.mockResolvedValueOnce({id:'04AABBCC'});
+    const reading = reader.scan();
+    await vi.waitFor(() => expect(manager.cancelTechnologyRequest).toHaveBeenCalledOnce());
+    const leaving = reader.cancelCapture();
+    close();
+    cleanup.resolve();
+    await leaving;
+    expect(await reading).toEqual({status:'captured',payload:'nfc:uid:v1:04AABBCC',capturedAt});
+  });
+
   it('T179 timestamps the connection before getTag crosses midnight in Berlin', async () => {
     const connected = createTimestamp('2026-12-20T22:59:59.999Z');
     let now = capturedAt;
