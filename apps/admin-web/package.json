@@ -10,29 +10,29 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@fontsource/inter": "5.3.0",
-    "@supabase/supabase-js": "^2.110.3",
+    "@fontsource/inter": "5.3.2",
+    "@supabase/supabase-js": "^2.120.1",
     "@taptime/administration-contract": "*",
     "@taptime/core": "*",
     "@taptime/time-entry-export-contract": "*",
     "@taptime/time-review-contract": "*",
-    "@unicode/unicode-15.1.0": "1.6.17",
-    "react": "19.2.3",
-    "react-dom": "19.2.3",
+    "@unicode/unicode-15.1.0": "2.1.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "@taptime/mobile-work-contract": "*",
-    "@expo-google-fonts/manrope": "^0.4.2"
+    "@expo-google-fonts/manrope": "^0.4.3"
   },
   "devDependencies": {
-    "@testing-library/jest-dom": "^6.6.3",
-    "@testing-library/react": "^16.3.0",
-    "@testing-library/user-event": "^14.6.1",
-    "@types/react": "~19.2.2",
-    "@types/react-dom": "~19.2.2",
-    "@vitejs/plugin-react": "6.0.3",
-    "axe-core": "^4.10.3",
-    "jsdom": "^26.1.0",
-    "typescript": "~6.0.3",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
+    "@types/react": "~19.3.4",
+    "@types/react-dom": "~19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "axe-core": "^4.14.1",
+    "jsdom": "^31.3.0",
+    "typescript": "~7.1.2",
     "vite": "8.4.5",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   }
 }

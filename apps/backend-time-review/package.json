@@ -18,15 +18,15 @@
     "@taptime/core": "0.1.0",
     "@taptime/backend-identity": "0.1.0",
     "@taptime/time-review-contract": "0.1.0",
-    "pg": "^8.22.0",
+    "pg": "^8.23.1",
     "@taptime/mobile-work-contract": "*"
   },
   "devDependencies": {
-    "@types/node": "^24.10.13",
-    "@types/pg": "^8.20.0",
-    "esbuild": "^0.28.1",
-    "typescript": "^6.0.3",
-    "vitest": "^4.1.12",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
     "@taptime/backend-administration": "*",
     "@taptime/backend-time-export": "*"
   }
