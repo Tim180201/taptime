@@ -1,4 +1,4 @@
-FROM alpine:3.22.1@sha256:4bcff63911fcb4448bd4fdacec207030997caf25e9bea4045fa6c8c44de311d1 AS metadata
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS metadata
 
 ARG TAPTIME_VERSION
 COPY infrastructure/operations/taptime-bootstrap /taptime-bootstrap.template
@@ -9,7 +9,7 @@ RUN printf '%s\n' "$TAPTIME_VERSION" | grep -Eq '^[0-9a-f]{7}$' \
   && ! grep -q '@TAPTIME_VERSION@' /taptime-bootstrap \
   && chmod 0755 /taptime-bootstrap
 
-FROM alpine:3.22.1@sha256:4bcff63911fcb4448bd4fdacec207030997caf25e9bea4045fa6c8c44de311d1
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 RUN apk add --no-cache bash sudo
 
