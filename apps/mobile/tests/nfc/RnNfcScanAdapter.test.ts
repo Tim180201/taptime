@@ -78,6 +78,20 @@ describe('RnNfcScanAdapter (Block D)', () => {
     vi.useRealTimers();
   });
 
+  it('does not point an interrupted administration check to the time capture view', async () => {
+    const reader = new ExclusiveNfcCaptureArbiter(createAdapter()).scope('administration');
+    const connected = deferred<void>();
+    nfcManagerMock.connect.mockReturnValueOnce(connected.promise);
+    nfcManagerMock.getTag.mockResolvedValueOnce(null);
+    const result = reader.scan();
+    await vi.waitFor(() => expect(nfcManagerMock.registerTagEvent).toHaveBeenCalled());
+    discoverListener()({id:'04A1B2C3D4E5F6',techTypes:['android.nfc.tech.IsoDep']});
+    await vi.waitFor(() => expect(nfcManagerMock.connect).toHaveBeenCalledOnce());
+    const closing = reader.cancelCapture(); connected.resolve(); await closing;
+    expect(await result).toEqual({status:'cancelled'});
+    expect(alert).not.toHaveBeenCalled();
+  });
+
   it('F2 saves both the unfinished write and the already read second card after closing', async () => {
     const adapter = createAdapter();
     const first = deferred<void>();

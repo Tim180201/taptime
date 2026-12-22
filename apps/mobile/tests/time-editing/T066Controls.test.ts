@@ -799,3 +799,49 @@ it('T181 administrator backfill does not offer a personal comment on another per
   expect(container.textContent).not.toContain('Dein Büro');
   expect(inputFor('Kommentar (optional)')).toBeNull();
 });
+
+it('explains a rejected reason that was already filled in when correcting', async () => {
+  await render('administrator');
+  await press('Ändern');
+  await fill('Beginn','09:15');
+  await fill('Grund (freiwillig)','Selbst geändert');
+  save.mockResolvedValueOnce({status:'reason_required'});
+  await press('Speichern');
+  expect(save).toHaveBeenCalledOnce();
+  expect(inputFor('Grund der Änderung (Pflicht)').value).toBe('Selbst geändert');
+  expect([...container.querySelectorAll('[role=alert]')].some(alert=>alert.textContent?.includes('Dieser Grund reicht nicht'))).toBe(true);
+});
+
+it('explains a rejected justification that was already filled in when deleting', async () => {
+  await render('administrator');
+  await press('Zeiteintrag löschen');
+  await press('Sonstiges');
+  await fill('Kurze Begründung','Selbst geändert');
+  save.mockResolvedValueOnce({status:'reason_required'});
+  await press('Löschen bestätigen');
+  expect(save).toHaveBeenCalledOnce();
+  expect(inputFor('Kurze Begründung').value).toBe('Selbst geändert');
+  expect([...container.querySelectorAll('[role=alert]')].some(alert=>alert.textContent?.includes('Dieser Grund reicht nicht'))).toBe(true);
+});
+
+it('explains a rejected backfill reason until the next save attempt and keeps the entry', async () => {
+  await render('administrator');
+  await press('Zeit hinzufügen');
+  await press('Zielperson C2');
+  await fill('Beginn','09:15');
+  await fill('Grund (freiwillig)','Selbst geändert');
+  save.mockResolvedValueOnce({status:'reason_required'});
+  await press('Speichern');
+  const message='Dieser Grund reicht nicht. Bitte beschreibe kurz, warum du die Zeit nachträgst.';
+  expect(within(container).getAllByRole('alert').map(alert=>alert.textContent)).toContain(message);
+  const label='Grund der Änderung (Pflicht)';
+  expect(inputFor(label).value).toBe('Selbst geändert');
+  await fill(label,'');
+  await press('Speichern');
+  expect(container.textContent).not.toContain(message);
+  expect(save).toHaveBeenCalledOnce();
+  await fill(label,'Dienst am Montag vergessen');
+  await press('Speichern');
+  expect(save.mock.calls[1]).toEqual(['backfill',{...save.mock.calls[0]![1],reason:'Dienst am Montag vergessen'}]);
+  expect(refresh).toHaveBeenCalledOnce();
+});

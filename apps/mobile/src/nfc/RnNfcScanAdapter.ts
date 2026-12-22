@@ -1,5 +1,6 @@
 import { proofFromRecords, readCardProof } from './SunCardRead';
 import { androidChannel } from './CardChannel';
+import type { NfcCaptureOwner } from './ExclusiveNfcCaptureArbiter';
 import { Alert, AppState, Platform } from 'react-native';
 import NfcManager, { NfcAdapter, NfcEvents, type TagEvent } from 'react-native-nfc-manager';
 import { IosNfcSession, isIosTagReaderSupported, type CapturedTagAction } from './IosNfcSession';
@@ -135,7 +136,7 @@ export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
       this.scanWithTagAction = (action) => this.iosSession!.scan(action);
       this.readAgain = () => this.iosSession!.scan(undefined, true);
     } else if (this.platform === 'android') {
-      this.scanWithTagAction = (action) => this.scanAndroid(action);
+      this.scanWithTagAction = (action) => this.scanAndroid('administration', action);
       this.reportClosedCard = saved => reportCards(saved ? 1 : 0, saved ? 0 : 1);
     }
   }
@@ -159,17 +160,17 @@ export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
     return enabled ? 'ready' : 'disabled';
   }
 
-  scan(): Promise<NfcScanCaptureResult> {
+  scan(owner: NfcCaptureOwner = 'lifecycle'): Promise<NfcScanCaptureResult> {
     if (this.iosSession !== null) return this.iosSession.scan();
-    return this.scanAndroid();
+    return this.scanAndroid(owner);
   }
 
   async listen(deliver: Discovery, started?: () => void): Promise<void> {
-    const result = await this.scanAndroid(undefined, deliver, started);
+    const result = await this.scanAndroid('lifecycle', undefined, deliver, started);
     if (result.status === 'unavailable') throw new Error('NFC reader unavailable');
   }
 
-  private scanAndroid(action?: CapturedTagAction, deliver?: Discovery, started?: () => void): Promise<NfcScanCaptureResult> {
+  private scanAndroid(owner: NfcCaptureOwner, action?: CapturedTagAction, deliver?: Discovery, started?: () => void): Promise<NfcScanCaptureResult> {
     if (this.captureFlight !== null) {
       return this.captureFlight;
     }
@@ -177,7 +178,7 @@ export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
       return Promise.resolve({ status: 'unavailable' });
     }
     const cancellationVersion = this.cancellationVersion;
-    const operation = this.performScan(cancellationVersion, action, deliver, started);
+    const operation = this.performScan(cancellationVersion, owner, action, deliver, started);
     const flight = operation.finally(() => {
       if (this.captureFlight === flight) {
         this.captureFlight = null;
@@ -199,7 +200,7 @@ export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
     await this.cancelCapture();
   }
 
-  private async performScan(cancellationVersion: number, action?: CapturedTagAction, deliver?: Discovery, started?: () => void): Promise<NfcScanCaptureResult> {
+  private async performScan(cancellationVersion: number, owner: NfcCaptureOwner, action?: CapturedTagAction, deliver?: Discovery, started?: () => void): Promise<NfcScanCaptureResult> {
     if (this.platform !== 'android') {
       return { status: 'unavailable' };
     }
@@ -237,7 +238,8 @@ export class RnNfcScanAdapter implements NfcScanPort, NfcCaptureLifecyclePort {
           settled = true;
           // Release the reader without waiting for SQLite or holding up sign-out.
           if (pending.size) void this.delivery.then(() => reportCards(saved, missed));
-          if (discovered && !deliver && !action && (result.status === 'cancelled' || result.status === 'timed_out')) {
+          if (owner === 'lifecycle' && discovered && !deliver && !action
+            && (result.status === 'cancelled' || result.status === 'timed_out')) {
             reportCards(0, 1);
           }
           if (timeoutHandle !== null) {

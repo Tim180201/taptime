@@ -167,7 +167,8 @@ function TimeEditForm({kind,day,record:initialRecord,currentMonth,personMembersh
   }
   const enteredAccess=changeAccess(context,personMembershipId,lastValidDate,currentMonth);
   const originalOlder=kind==='correct' && record && businessDay(record.startedAt).slice(0,7)!==currentMonth;
-  const [serverRequiresReason,setServerRequiresReason]=useState(false);
+  const [serverReason,setServerReason]=useState<'required'|'rejected'|null>(null);
+  const serverRequiresReason=serverReason!==null;
   const reasonRequired=serverRequiresReason || (own ? (kind==='correct' || kind==='backfill') && (enteredAccess==='older_self' || !!originalOlder)
     : changingMode || context.role==='standortleitung');
   const [endDate,setEndDate]=useState(()=>originalEnd?toZonedMinuteInput(originalEnd).slice(0,10):day??'');
@@ -199,7 +200,9 @@ function TimeEditForm({kind,day,record:initialRecord,currentMonth,personMembersh
   const timeError = 'Bitte Datum und Uhrzeit in deutscher Ortszeit prüfen (Zeitumstellung).';
   const chooseHour = 'Zeitumstellung. Bitte wähle die Stunde.';
   const save=async()=>{
-    if(saving || !form.validate() || kind === 'backfill' && context.workModeEnabled && !workMode) return;
+    if(saving) return;
+    if(serverReason==='rejected') setServerReason('required');
+    if(!form.validate() || kind === 'backfill' && context.workModeEnabled && !workMode) return;
     if(!context.online) {setNotice({ kind: 'error', text: timeEditMessages.offline });return;}
     const input:Record<string,unknown>={};
     if(kind==='comment') {input.timeRecordId=record!.timeRecordId;input.comment=comment;}
@@ -231,7 +234,7 @@ function TimeEditForm({kind,day,record:initialRecord,currentMonth,personMembersh
       }):initial;
       if(!isCurrent()) return;
       if(result.status==='reason_required' && (kind==='correct' || kind==='backfill')) {
-        setServerRequiresReason(true);
+        setServerReason(hasVisibleText(reason) ? 'rejected' : 'required');
         setNotice(null);
         return;
       }
@@ -285,6 +288,9 @@ function TimeEditForm({kind,day,record:initialRecord,currentMonth,personMembersh
     </>:null}
     {kind!=='comment'&&(!own || reasonRequired)?field(reasonRequired?'Grund der Änderung (Pflicht)':'Grund (freiwillig)',reason,setReason,true,false,
       serverRequiresReason && !hasVisibleText(reason) ? timeEditMessages.reason_required : null,!reasonRequired):null}
+    {serverReason==='rejected'?<Text accessibilityRole="alert">{kind==='backfill'
+      ? 'Dieser Grund reicht nicht. Bitte beschreibe kurz, warum du die Zeit nachträgst.'
+      : 'Dieser Grund reicht nicht. Bitte beschreibe kurz, warum du die Zeit änderst.'}</Text>:null}
     {notice?<Text accessibilityRole={notice.kind==='error'?'alert':'text'}>{notice.text}</Text>:null}
     {!context.online?<Text>Nur online möglich. Deine Eingaben bleiben erhalten.</Text>:null}
     <ActionButton title={saving?(archivePending?ADMINISTRATION_ARCHIVE_PENDING:'Wird gespeichert …'):archivePending?'Erneut prüfen':kind==='stop'?'Zeit beenden':'Speichern'} loading={saving} disabled={saving || !context.online || Boolean(context.workModeEnabled && kind === 'backfill' && !workMode)} onPress={()=>{void save();}} />
