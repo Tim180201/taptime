@@ -142,6 +142,22 @@ export const adminScenarios = [
     await p.getByText(/Überschneidende Zeiten bei/).waitFor();
     if (!await p.getByRole('button',{name:'Monat abschließen'}).isEnabled()) throw new Error('Overlaps must allow closing');
   }]),
+  ...['light','dark'].map(colorScheme=>scenario('month-confirm-'+colorScheme,monthClosePath,'.month-close',[
+    async p=>{
+      await p.emulateMedia({colorScheme});
+      const trigger=p.getByRole('button',{name:'Monat abschließen',exact:true});
+      await trigger.click();
+      const dialog=p.getByRole('alertdialog',{name:'Juli 2026 abschließen?'});
+      await dialog.getByText(/Überschneidende Zeiten bei/).waitFor();
+      await p.keyboard.press('Escape');
+      await dialog.waitFor({state:'hidden'});
+      await trigger.click();
+      await dialog.getByRole('button',{name:'Endgültig abschließen'}).waitFor();
+      if (!await dialog.getByRole('button',{name:'Abbrechen'}).evaluate(el=>el===document.activeElement)) {
+        throw new Error('Cancel must have focus');
+      }
+    },
+  ],'t184-month-ready')),
   scenario('t184-month-closed',monthClosePath,'.month-close',[async p=>{
     await p.getByRole('status').filter({hasText:'Abgeschlossen am'}).waitFor();
     const list=p.getByRole('region',{name:'Korrekturliste'});

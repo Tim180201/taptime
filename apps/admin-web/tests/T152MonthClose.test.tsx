@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
-import {afterEach,expect,it,vi} from 'vitest';
+import {afterEach,beforeAll,expect,it,vi} from 'vitest';
 import type {MonthClosePage} from '@taptime/time-review-contract';
 import {correctionCsv,MonthClose} from '../src/views/MonthClose';
 import {reviewReasonLabel} from '../src/viewHelpers';
@@ -13,15 +13,64 @@ const open:MonthClosePage={month,eligible:true,closedThrough:null,closed:null,bl
 const closed:MonthClosePage={...open,eligible:false,closedThrough:month,closed:{people:1,seconds:3600,actor:'Lena',at:'2026-04-04T08:00:00.000Z'}};
 const row={id,at:'2026-04-05T07:00:00.000000Z',person:'=A1',actor:'Lena',reason:' +1;"Termin"',before:{
   startedAt:'2026-03-01T10:00:00.000Z',stoppedAt:'2026-03-01T11:00:00.000Z',workMode:null,target:'Kurs'},after:null,deltaSeconds:-3600};
+beforeAll(()=>{
+  HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+  HTMLDialogElement.prototype.close=function(){this.open=false;};
+});
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 function setup(page:MonthClosePage){
   const monthClose=vi.fn<NonNullable<AdminWebCapability['monthClose']>>().mockResolvedValue(page);
   const send=vi.fn(async()=>{}),navigate=vi.fn();
-  render(<MonthClose administration={{monthClose} as unknown as AdminWebCapability} month={month}
+  const administration={monthClose} as unknown as AdminWebCapability;
+  const view=(selected:string)=><MonthClose administration={administration} month={selected}
     refreshKey="key" navigate={navigate} exportAction={(disabled,run)=>
-      <button disabled={disabled} onClick={()=>run(send)}>Lohnexport</button>}/>);
-  return {monthClose,send,navigate};
+      <button disabled={disabled} onClick={()=>run(send)}>Lohnexport</button>}/>;
+  const {rerender}=render(view(month));
+  return {monthClose,send,navigate,select:(selected:string)=>rerender(view(selected))};
 }
+function confirmClose(button:HTMLElement) {
+  fireEvent.click(button);
+  fireEvent.click(screen.getByRole('button',{name:'Endgültig abschließen'}));
+}
+
+it.each(['cancel','escape','month'] as const)('shows the first close and all overlap names, dismisses on %s without sending',async action=>{
+  const {monthClose,select}=setup({...open,overlaps:['Kim','Sam']});
+  const trigger=await screen.findByText('Monat abschließen');
+  fireEvent.click(trigger);
+  const dialog=screen.getByRole('alertdialog',{name:'März 2026 abschließen?'});
+  const cancel=within(dialog).getByRole('button',{name:'Abbrechen'});
+  expect(cancel).toHaveFocus();
+  for (const text of ['ganzen Betrieb','nur Administratoren','Grund','nicht wieder öffnen','alle früheren Monate','Kim, Sam']) {
+    expect(dialog).toHaveTextContent(text);
+  }
+  expect(monthClose.mock.calls).toEqual([[month,'query']]);
+  if (action==='cancel') fireEvent.click(cancel);
+  if (action==='escape') fireEvent(dialog,new Event('cancel',{cancelable:true}));
+  if (action==='month') {
+    monthClose.mockResolvedValueOnce({...open,month:'2026-04'});
+    select('2026-04');
+    await screen.findByText('Monat abschließen');
+  }
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(monthClose.mock.calls).toEqual(action==='month' ? [[month,'query'],['2026-04','query']] : [[month,'query']]);
+});
+
+it('sends the displayed version exactly once on final confirmation even on double click',async()=>{
+  const version='a'.repeat(64);
+  const {monthClose}=setup({...open,closedThrough:'2026-02',overlapVersion:version});
+  fireEvent.click(await screen.findByText('Monat abschließen'));
+  const dialog=screen.getByRole('alertdialog');
+  expect(dialog).not.toHaveTextContent('früheren Monate');
+  expect(monthClose.mock.calls).toEqual([[month,'query']]);
+  monthClose.mockResolvedValueOnce({...open,closedThrough:'2026-02',overlapVersion:version}).mockResolvedValueOnce(closed);
+  const confirm=within(dialog).getByRole('button',{name:'Endgültig abschließen'});
+  fireEvent.click(confirm);
+  fireEvent.click(confirm);
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  await screen.findByText(/Abgeschlossen am/);
+  expect(monthClose.mock.calls).toEqual([[month,'query'],[month,'query'],[month,'close',null,version]]);
+});
+
 it('links blockers, includes earlier months, suppresses the button and leaves export available',async()=>{
   const {send,navigate}=setup({...open,eligible:false,blockers:[
     {kind:'running',person:'Pia',count:1,membershipId:id,month:'2026-02'},
@@ -38,7 +87,7 @@ it('shows overlap names before export and close, then the saved receipt and corr
   await screen.findByText(/Überschneidende Zeiten bei Kim/);
   fireEvent.click(screen.getByText('Lohnexport')); await waitFor(()=>expect(send).toHaveBeenCalledOnce());
   monthClose.mockResolvedValueOnce(open).mockResolvedValueOnce({...closed,changes:[row]});
-  fireEvent.click(screen.getByText('Monat abschließen'));
+  confirmClose(screen.getByText('Monat abschließen'));
   await screen.findByText(/Abgeschlossen am .*Lena/);
   expect(monthClose).toHaveBeenLastCalledWith(month,'close');
   expect(screen.getByText('-1,00')).toBeVisible();
@@ -123,11 +172,11 @@ it('Vorprüfung unterbricht den Abschluss bei einer seit dem Laden neuen Übersc
   const {monthClose}=setup({...open,overlaps:[]});
   const button=await screen.findByText('Monat abschließen');
   monthClose.mockResolvedValueOnce(open);
-  fireEvent.click(button);
+  confirmClose(button);
   await screen.findByText(/Überschneidende Zeiten bei Kim/);
   expect(monthClose.mock.calls.map(args=>args[1])).toEqual(['query','query']);
   monthClose.mockResolvedValueOnce(open).mockResolvedValueOnce(closed);
-  fireEvent.click(button);
+  confirmClose(button);
   await screen.findByText(/Abgeschlossen am/);
   expect(monthClose).toHaveBeenLastCalledWith(month,'close');
 });
@@ -137,7 +186,7 @@ it('Vorprüfung prüft neue laufende Zeiten vor dem Abschluss erneut',async()=>{
   const button=await screen.findByText('Monat abschließen');
   monthClose.mockResolvedValueOnce({...open,eligible:false,blockers:[
     {kind:'running',person:'Pia',count:1,membershipId:id,month}]});
-  fireEvent.click(button);
+  confirmClose(button);
   await screen.findByText(/1 offener Fall/);
   expect(monthClose.mock.calls.map(args=>args[1])).toEqual(['query','query']);
   expect(screen.queryByText('Monat abschließen')).toBeNull();
@@ -177,13 +226,13 @@ it('shows changed notices returned under lock and only retries on another click'
   const button=await screen.findByText('Monat abschließen');
   const updated={...open,overlapVersion:'a'.repeat(64)};
   monthClose.mockResolvedValueOnce({...open,overlaps:[]}).mockResolvedValueOnce(updated);
-  fireEvent.click(button);
+  confirmClose(button);
   await screen.findByText(/Überschneidende Zeiten bei Kim/);
   expect(screen.getByRole('alert')).toHaveTextContent('Der Monat ist noch offen');
   expect(screen.queryByText(/Abgeschlossen am/)).toBeNull();
   expect(monthClose).toHaveBeenCalledTimes(3);
   monthClose.mockResolvedValueOnce(updated).mockResolvedValueOnce(closed);
-  fireEvent.click(button);
+  confirmClose(button);
   await screen.findByText(/Abgeschlossen am/);
   expect(monthClose).toHaveBeenLastCalledWith(month,'close',null,updated.overlapVersion);
 });
@@ -192,8 +241,10 @@ it('rechecks the version even when the new person has the same name',async()=>{
   const {monthClose}=setup({...open,overlapVersion:'a'.repeat(64)});
   const button=await screen.findByText('Monat abschließen');
   monthClose.mockResolvedValueOnce({...open,overlapVersion:'b'.repeat(64)});
-  fireEvent.click(button);
+  confirmClose(button);
   await screen.findByText(/Überschneidungen haben sich geändert/);
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(button).toBeEnabled();
   expect(monthClose.mock.calls.map(args=>args[1])).toEqual(['query','query']);
 });
 
