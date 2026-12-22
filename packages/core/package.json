@@ -13,8 +13,8 @@
     "demo:scan": "tsx src/cli/runScanCli.ts"
   },
   "devDependencies": {
-    "@types/node": "^22.10.2",
-    "tsx": "^4.19.2",
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12"
   }
