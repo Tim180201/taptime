@@ -28,175 +28,81 @@ Die Veröffentlichungen laufen nacheinander, damit Bau und Aufräumen verschiede
 überschneiden. Actions sind auf vollständige Commit-SHAs festgelegt; Dependabot schlägt wöchentlich
 Aktualisierungen vor. Diese durchlaufen die übliche Prüfung, keine automatische Übernahme.
 
-## Einspielung der Zweige T-179 bis T-184 in drei Schritten
+## Einspielung von T-179 bis T-184 in einem Deploy
 
-Ausgangspunkt ist laut TL-Auftrag vom 22.12.2026 `2123eca`. Die Angabe `484ae70` in
-`ADO/STATUS.md` unter „Jetzt“ ist überholt. Der PO prüft vorab `current-version` und die
-Webversionen nach [Ausliefern](#ausliefern). Bei Abweichung anhalten.
+Entscheidung des Technical Lead vom 22.12.2026: T-179 bis T-184 kommen nach der TL-Prüfung des
+Stands `efcd0ab` mit einem Squash-Merge auf `main`. Ein einziger Deploy bringt sie zusammen mit
+T-162, T-153 und der Website auf den Server. Ausgangspunkt ist `2123eca`. Solange kein Betrieb mit
+echten Daten arbeitet (D-116), braucht es kein eigenes Wartungsfenster. Während des Deploys nicht stempeln.
 
-Der TL prüft die Zusammenstellung und baut vor jedem Deploy die CI vollständig nach.
-Der PO gibt jeden Produktionsschritt und die Builds gesondert frei. Die Zweige bauen
-aufeinander auf. Der Kopf von T-180 enthält schon 082. Dem Stand von T-184 fehlen
-Nachbesserungen der Einzelzweige. Die getrennten Zielrevisionen samt Nachbesserungen
-sind **offen, vom TL zu bestätigen**. Vorher keinen Zweig direkt ausliefern.
+Der Deploy sichert selbst und probt die Wiederherstellung vor und nach den Migrationen. Der
+Migrationslauf erstellt dabei `database` mit dem neuen PostgreSQL-Abbild (17.12, `-N 100`) auf
+demselben Datenvolume neu. Danach laufen 082 bis 085. Die strenge Zuordnung bleibt überall aus.
 
-Für Schritt 1 und 2 prüft die CI jeweils den freigegebenen Stand auf `main`.
-Danach veröffentlicht „Release container images“ Backend, Weboberflächen und
-Operations-Image derselben Revision. Erst nach erfolgreichem Image-Lauf fortfahren.
-Der PO startet den Deploy nach [Ausliefern](#ausliefern) im interaktiven Mac-Terminal
-mit der jeweiligen siebenstelligen Zielrevision. Die CI startet keinen Deploy.
-Der Prozess muss mit Status 0 enden. Die Abschlusszeile `[7/7]` muss den richtigen Wechsel zeigen.
-`current-version` und alle ausgelieferten `version.txt` müssen die Zielrevision nennen.
-`/health` muss erfolgreich antworten.
+**Voraussetzungen.** CI und „Release container images“ für die Zielrevision sind grün. Der TL hat die
+CI nachgebaut. Der PO hat den Deploy freigegeben.
 
-Quellen sind `AGENTS.md` § 7, `ADO/DECISIONS.md` D-171 und D-210, `.github/workflows/ci.yml`
-(„CI“) und `.github/workflows/container-image.yml` („Build and publish …“).
-Für Git-Marken `live/…` fehlt hier eine Regel in `AGENTS.md` § 7. Für `npm run releases`
-fehlt der Eintrag in `package.json` unter `scripts`. Beides ist **offen, vom TL zu bestätigen**.
+1. **Hetzner-Konsole als root.** Den [Deploy-Controller](#deploy-controller-installieren-oder-aktualisieren)
+   aus `operations-<Zielrevision>` erneuern. Die letzte Zeile muss
+   `ERFOLG: Deploy-Controller <Zielrevision> installiert.` lauten. Bei Abweichung stoppen.
+2. **Mac-Terminal.** Die Zielrevision nach [Ausliefern](#ausliefern) ausliefern. Das Protokoll muss
+   `applied=082,083,084,085` und am Ende `[7/7] Auslieferung abgeschlossen: 2123eca -> <Zielrevision>.` zeigen.
+3. **Hetzner-Konsole als root.** Nacheinander prüfen:
 
-### 1. Betrieb und Sicherheit
+   ```bash
+   docker exec -u postgres taptime-prod-database-1 psql -d taptime -Atc 'SHOW server_version' -c 'SHOW max_connections'
+   docker exec -u postgres taptime-prod-database-1 psql -d taptime -c "SELECT slot_name,active FROM pg_replication_slots;"
+   taptime-setting einladung portal.taptura.de
+   ```
 
-**Voraussetzungen.** T-162, T-153 und die Website aus `main` bis `a450b2d` mit T-180
-zusammenstellen. Noch keine Migration ab 082 einspielen. Die CI muss Caddy, physische
-Wiederherstellung und Zeitpunkt-Restore mit den neuen Images bestanden haben.
-Die Nachbesserung aus `engineering/t180` muss enthalten sein. Externe Images mit Tag
-und Index-Digest prüfen. Das gilt auch für Node 24.24.0, PostgreSQL 17.12 und Caddy 2.11.9.
+   Erwartet werden `17.12 …` und `100`, ein aktiver Slot (`t`) und
+   `Einladungsadresse unverändert: https://portal.taptura.de/willkommen`.
+   Danach `RESTORE_IMAGE` an das laufende Abbild angleichen. Der Befehl übernimmt die Abbildangabe
+   aus der installierten Compose-Datei, ohne die Konfiguration anzuzeigen:
 
-**Wartungsfenster ohne Stempeln.** Vorschlag Sonntag nach 20 Uhr. Vorläufig 60 Minuten
-einplanen, **offen, vom TL zu bestätigen**. Rechenannahme ohne Produktionsmessung.
-Je 15 Minuten für Sicherung samt Wiederherstellungsprobe vor und nach der Migration
-und für das abschließende Paar. Weitere 15 Minuten für Wechsel und Kontrollen.
-Der TL gleicht das vorab mit den letzten Laufzeiten ab. Bei Verzögerung erst nach
-erfolgreicher Prüfung öffnen. Offline erfasste Vorgänge bleiben auf dem Gerät.
-Die Apps übertragen sie nach dem Wiederanlauf mit Netz.
+   ```bash
+   img="$(sed -n 's/^    image: \(postgres:17[^ ]*\)$/\1/p' /opt/taptime/source/infrastructure/docker-compose.server.yml)"; [ -n "$img" ] && sed -i "s|^RESTORE_IMAGE=.*|RESTORE_IMAGE='$img'|" /etc/taptime-backup/config
+   grep '^RESTORE_IMAGE=' /etc/taptime-backup/config; stat -c '%U:%G:%a' /etc/taptime-backup/config
+   systemctl start taptime-restore-verify.service
+   taptime-status
+   ```
 
-1. **Root an der Serverkonsole** erneuert den [Controller](#deploy-controller-installieren-oder-aktualisieren)
-   aus `operations-<Zielrevision>`. Erfolgsmeldung und `operations-version` müssen die
-   Freigabe nennen. Bei Fehler stoppen. Der normale Deploy ersetzt den Controller nie.
-2. **Root** prüft Version, Verbindungen, Erweiterungen, Slots, Volume, Sicherung und WAL
-   nach [Vor dem ersten Wechsel](#vor-dem-ersten-wechsel). Die [Nacharbeiten](#nacharbeiten-laut-postgresql)
-   anhand des Bestands klären. Das vollständige Image aus Compose laden. Die Zeile
-   `RESTORE_IMAGE` aus dem freigegebenen Backup-Beispiel samt Digest in
-   `/etc/taptime-backup/config` übernehmen. Eigentümer root, Modus 0600 und getrennte
-   Kopie prüfen. `taptime-restore-verify` vor dem Wechsel ausführen. Bei Fehler den
-   bisherigen Wert zurücksetzen und abbrechen.
-3. **PO und root** unterbrechen Schreibzugriffe. Das Verfahren dafür ist **offen, vom TL zu bestätigen**.
-   Keine parallele Sicherung oder Probe starten. **PO** startet den Deploy wie oben.
-   Der Migrationsdienst kann `database` bereits neu erstellen. **Root** prüft den laufenden
-   Dienst und erstellt ihn nur bei Bedarf nach [Wechsel und Prüfung](#wechsel-und-prüfung)
-   mit derselben Volume-Auswahl und der Zielrevision neu.
-4. **Root** bestätigt vor der Freigabe mit `SHOW server_version` die 17.12 und mit
-   `SHOW max_connections` den Compose-Wert. Volume unverändert, physischer Slot aktiv,
-   WAL fortgeschritten, Timer und Sofortmonitor fehlerfrei. Vollsicherung und Restore-Probe
-   nacheinander starten. Beide müssen einen frischen Erfolgsstatus liefern.
-   `taptime-setting einladung portal.taptura.de` muss die unveränderte Adresse melden.
-   Die nächste Wochenprobe mit `taptime-status` prüfen.
-5. **PO** prüft die Versionen wie oben, die Startseite mit Preisrechner und die
-   Kompression nach „Wechsel und Prüfung“. Zum Abschluss mit zwei Testkonten im selben
-   WLAN gleichzeitig stempeln. Beide Einträge müssen im Portal erscheinen.
+   Erwartet werden die Zeile mit `postgres:17.12-bookworm@sha256:…`, `root:root:600`, eine Probe
+   ohne Fehler und ein frischer Erfolg in `taptime-status`. Bei einem Fehler den alten Wert
+   `postgres:17.10-bookworm` zurückschreiben und dem TL melden.
+4. **Browser und Handy (PO).** Versionen nach [Ausliefern](#ausliefern) prüfen. Startseite mit
+   Preisrechner öffnen. Im Portal steht unter „Einrichtung → Kunden und Projekte“ die strenge
+   Zuordnung auf aus. Mit zwei Testkonten gleichzeitig stempeln, beide Einträge im Portal prüfen.
+   Den [Monatsabschluss](#monatsabschluss-prüfen-t-152-migration-082) nur in einem Testbetrieb proben.
 
-**Rücknahme.** Bei reinem Anwendungsfehler spielt der PO nach
-[Rücknahme und Unterbrechung](#rücknahme-und-unterbrechung) `2123eca` ein und wiederholt
-die Versionsprüfungen. Betriebsstand, Controller, Restore-Konfiguration und PostgreSQL
-bleiben auf dem neuen Stand. Bei Datenbankabweichungen Schreibpause halten und nach
-`infrastructure/RESTORE.md`, „Voraussetzungen vor dem Restore“, vorgehen.
+Die strenge Zuordnung bleibt in Produktion aus, bis frogs die Frage zur Vertretung beantwortet hat und
+die Geräteprüfung nach den App-Builds bestanden ist (D-213).
 
-Quellen sind hier „Betriebspaket ausliefern“ und „Sicherheitsupdates und Wechsel auf
-PostgreSQL 17.12“, auf `engineering/t180` zusätzlich `infrastructure/DEPLOY.md` „Vor dem
-ersten Wechsel“, `infrastructure/docker-compose.server.yml` (`database`, `caddy`),
-`infrastructure/backend-api/Dockerfile` (`FROM`) und `infrastructure/backup/backup.conf.example`
-(`RESTORE_IMAGE`). Zum Zeitansatz siehe `infrastructure/deploy` (`run_backup` und
-`run_restore_verification`). Zum Abgleich siehe `ADO/ARCHITECTURE.md` „Mobile-Erfassung und Abgleich“.
+**Rücknahme.** Bei einem Anwendungsfehler spielt der PO nach
+[Rücknahme und Unterbrechung](#rücknahme-und-unterbrechung) `2123eca` ein. Das ist nur sicher, solange
+kein Betrieb die strenge Zuordnung je eingeschaltet und kein Betrieb einen Monat abgeschlossen hat
+(siehe [Strenge Zuordnung einspielen](#strenge-zuordnung-einspielen-t-150-migration-085)).
+Migrationen, PostgreSQL 17.12 und der neue Controller bleiben. Bei Datenbankabweichungen nicht
+weiter schreiben und nach `infrastructure/RESTORE.md`, „Voraussetzungen vor dem Restore“, vorgehen.
 
-### 2. Server-Funktionen und Migrationen 082 bis 085
+### Danach: App-Builds für Android und iOS
 
-**Voraussetzungen.** Schritt 1 ist geprüft. Der TL prüft die Serveranteile von T-179,
-T-181 und T-184 sowie die nachgebesserten Migrationen. Insbesondere muss der Stand
-aus `engineering/t150` mit der Geräteprüfung enthalten sein. Die strenge Zuordnung bleibt aus.
+Vor dem Build blockiert der TL nach D-199 auch sichtbare P2 in der App. Offen sind die Beschriftung
+„Grund (freiwillig)“ nach der Pflichtmeldung und die Geräteprüfung der abgewiesenen Kartenmitteilung (T-181).
 
-1. **CI** prüft auch die Verträglichkeit mit den historischen Ständen und veröffentlicht
-   die Images wie oben. **PO** liefert API, Portal und Betriebsdateien gemeinsam aus.
-   Der Controller führt die Migrationen in Reihenfolge aus. Im Protokoll 082
-   (Monatsabschluss, T-152), 083 (Änderungskonflikte, T-182), 084 (Personalnummer,
-   T-183) und 085 (strenge Zuordnung, T-150) sowie anschließend die Versionsprüfungen belegen.
-2. **Root** prüft den Betriebsstand. Nach jeder Wiederherstellung müssen vor der ersten
-   Anfrage alle Migrationen des installierten Betriebsstands erfolgreich durchlaufen.
-   `taptime-restore-activate` migriert den Kandidaten vor dem Wiederanlauf. Bei Fehler
-   gestoppt lassen. Kein manueller Backend-Start. Auch die Rotation des Betreiber-Zugangs
-   (`taptime-operator-db-login`, Nachbesserung T-184) hält die Deploy-Sperre bis nach
-   Neustart und Sitzungsprüfung. Bei belegter Sperre bleibt der Zugang unverändert.
-   Erst nach Deploy oder Aktivierung erneut versuchen.
-3. **PO im Testsystem** prüft den [Monatsabschluss](#monatsabschluss-prüfen-t-152-migration-082).
-   In zwei Fenstern denselben Kunden ändern. Der zweite Speicherversuch muss den neuen
-   Stand zeigen. Im Archiv eine fehlende Personalnummer nachtragen. Danach muss sie
-   unveränderlich sein. Unter „Einrichtung → Kunden und Projekte“ müssen der ausgeschaltete
-   Schalter und bei gültigen alten Freigaben die betroffenen Geräte erkennbar sein.
-
-**Rücknahme auf den Stand aus Schritt 1 oder auf `2123eca`.** Änderungen während
-Prüfung und Rücknahme ausschließen. Der TL muss für alle Betriebe lückenlos belegen,
-dass keiner die strenge Zuordnung je eingeschaltet hat. Alle Schalter stehen aus.
-Kein Protokolleintrag `StrictAssignmentsChanged` enthält `enabled=true`. Es gibt weder
-maskierte Freigaben (`target_masked`) noch Entscheidungen mit `target_not_assigned`.
-Ausschalten oder Fristablauf genügt nicht. Bei fehlendem Nachweis oder nach der ersten
-Aktivierung nur eine kompatible Serverfassung einsetzen. Geräte können noch Belege halten.
-
-Nur wenn auch die übrigen Rücknahmebedingungen erfüllt sind, spielt der PO die frühere
-Anwendung wie in Schritt 1 ein. Migrationen lassen sich nicht zurückspielen.
-Schema, Warteschlangen und abgeschlossene Monate bleiben bestehen. Für späte Belege
-nach einem Abschluss ist eine API mit Unterstützung für 082 nötig.
-Nach irrtümlicher Rücknahme zuerst den kompatiblen Server einspielen. Dann in der App
-unter „Übertragung“ auf „Jetzt senden“ tippen und den Prüffall kontrollieren.
-
-Quellen sind `ADO/PLAN.md` „Bis zum Pilot“, `CHANGELOG.md` „Unveröffentlicht“,
-hier „Monatsabschluss prüfen“ und „Rücknahme und Unterbrechung“ sowie auf `engineering/t150`
-`infrastructure/DEPLOY.md` „Strenge Zuordnung einspielen“, Punkte 1 und 2.
-Zum Wiederanlauf siehe `infrastructure/RESTORE.md` „Geprüften Stand materialisieren und aktivieren“,
-`infrastructure/backup/taptime-restore-activate` (`migrate_candidate_database`) und
-`infrastructure/operations/taptime-operator-db-login` (`deploy_lock`).
-
-### 3. App-Builds für Android und iOS
-
-**Voraussetzungen.** Schritt 2 ist geprüft. Vor dem Build blockiert der TL nach D-199
-auch sichtbare P2 in der App, die in einer kurzen Runde behebbar sind.
-Sauberen freigegebenen Git-Stand, App-Kennungen und fortlaufende Buildnummern prüfen.
-
-1. **CI** prüft „Android native release“ und den Android-Export. **PO** startet in
-   `apps/mobile` zuerst `npm run android:production-validation:build` und dann
-   `eas build -p ios --profile production-validation`. Nach erfolgreichem EAS-Bau
-   Revision prüfen und genau diesen iOS-Build mit `eas submit -p ios` an TestFlight
-   übergeben. Prüf-APK und TestFlight-Build auf echten Geräten installieren.
-2. **PO** prüft auf beiden Geräten den Stopp aus der Pause und zwei rasch aufeinanderfolgende
-   Karten. Stoppzeit und zweite Erfassung müssen erhalten bleiben. Offline erfassen,
-   mit Netz öffnen und den Abgleich prüfen. Mindest-Builds erst nach Geräteabnahme
-   separat ausliefern. Keine automatische Store-Freigabe.
-3. **PO im separaten Testsystem** prüft beide Richtungen mit erfundenen Daten.
-   Alte Apps erhalten am neuen Server bei ausgeschalteter Zuordnung weiter Freigaben.
-   Jede gültige alte Freigabe eines aktiven Zugangs sperrt das Einschalten bis zum Ablauf,
-   auch nach einem Update. Bei eingeschalteter Zuordnung verlangt der Server ein Update
-   von alten Apps (HTTP 426). Neue Apps fordern über `Accept` Freigaben mit `assignmentReview` an.
-   Nach Ablauf alter Freigaben Gerätezahl erneut prüfen, einschalten und alle Geräte
-   mit Netz neu öffnen. Ohne Netz eine nicht zugeordnete Karte antippen. Erwartet wird
-   „Zur Prüfung erfasst“. Vor dem Abgleich ausschalten. Danach muss genau ein Prüffall
-   vorliegen und keine neue Arbeitszeit.
-4. **Neue App am alten Server.** Vor der ersten Aktivierung verarbeitet `2123eca`
-   einen normalen Beleg auch bei Wiederholung genau einmal. Maskierte Belege lehnt
-   er ab. Die App hält die Übertragung sichtbar an und bewahrt den Beleg.
-   Dann gilt der Wiederanlauf aus Schritt 2.
-
-**Rücknahme.** Der PO stoppt die weitere Verteilung. Ab Schema 12 der Gerätedatenbank
-keine ältere App darüber installieren. Lokale Daten erhalten und einen korrigierten
-Build mit kompatiblem Schema erneut prüfen. Ein Serverwechsel unterliegt Schritt 2.
-
-Quellen sind `ADO/DECISIONS.md` D-199, `ADO/STATUS.md` „Jetzt“, `ADO/PLAN.md` „Bis zum Pilot“
-(T-179 und T-181), `.github/workflows/ci.yml` „Android native release“ und „Bundle Android
-product graph“ sowie `apps/mobile/README.md` „Android-Builds mit den neuen Kennungen“
-und „Erster TestFlight-Build“. Zur Verträglichkeit siehe auf `engineering/t150`
-`infrastructure/DEPLOY.md` „Strenge Zuordnung einspielen“, Punkte 1 bis 4,
-`apps/backend-api/src/BackendHttpServer.ts` (`ASSIGNMENT_REVIEW_ACCEPT`) und
-`apps/backend-api/tests/T150StrictAssignmentsPostgres.test.ts` („T150 preflight“,
-„T150 installed transport“ und „T150 rollback“, einschließlich des erwarteten Fehlers F4).
+1. **CI** prüft „Android native release“ und den Android-Export. **PO** startet in `apps/mobile` zuerst
+   `npm run android:production-validation:build` und dann `eas build -p ios --profile production-validation`.
+   Genau diesen iOS-Build mit `eas submit -p ios` an TestFlight übergeben. Beide Builds auf echten Geräten installieren.
+2. **PO** prüft auf beiden Geräten den Stopp aus der Pause und zwei rasch aufeinanderfolgende Karten.
+   Stoppzeit und zweite Erfassung müssen erhalten bleiben. Offline erfassen, mit Netz öffnen, Abgleich prüfen.
+   Mindest-Builds erst nach der Geräteabnahme separat ausliefern. Keine automatische Store-Freigabe.
+3. Ab Schema 12 der Gerätedatenbank keine ältere App darüber installieren. Bei einem Fehler die Verteilung
+   stoppen, lokale Daten erhalten und einen korrigierten Build mit kompatiblem Schema prüfen.
 
 ## Sicherheitsupdates und Wechsel auf PostgreSQL 17.12
+
+Für den ersten Wechsel von 17.10 auf 17.12 gilt der kürzere Weg aus
+[Einspielung von T-179 bis T-184 in einem Deploy](#einspielung-von-t-179-bis-t-184-in-einem-deploy).
 
 Dependabot bündelt wöchentlich Vorschläge für Actions, npm, Dockerfiles und Compose.
 Der separate [Audit](../.github/workflows/audit.yml) prüft dienstags das Lockfile und
