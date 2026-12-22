@@ -78,6 +78,20 @@ test('weekly update groups cover the workspaces, Actions and container definitio
   }
 });
 
+test('weekly proposals leave major upgrades and the Expo release set to manual updates', () => {
+  const { updates } = parse(read('.github/dependabot.yml'));
+  for (const ecosystem of ['npm', 'docker', 'docker-compose']) {
+    const { ignore } = updates.find(entry => entry['package-ecosystem'] === ecosystem);
+    assert.deepEqual(ignore.find(rule => rule['dependency-name'] === '*')?.['update-types'],
+      ['version-update:semver-major'], ecosystem);
+    if (ecosystem === 'npm') {
+      const excluded = ignore.filter(rule => !rule.versions && !rule['update-types']);
+      assert.deepEqual(excluded.map(rule => rule['dependency-name']).sort(),
+        ['expo', 'expo-*', 'react', 'react-dom', 'react-native*']);
+    }
+  }
+});
+
 test('the weekly audit is separate from delivery and checks npm and images', () => {
   const workflow = parse(read('.github/workflows/audit.yml'));
   assert.ok(workflow.on.schedule[0].cron);

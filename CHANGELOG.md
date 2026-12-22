@@ -5,7 +5,9 @@
 ### Geändert
 
 - Wenn du die App normal schließt, wartet sie, bis dein Stopp aus der Pause gespeichert ist.
-- Schließt du auf Android den Kartenleser, sagt dir die App, wie viele Karten du noch einmal ans Handy halten musst.
+- Verlässt du auf Android „Erfassen“, speichert die App bereits gelesene Karten mit der Uhrzeit des ersten Kontakts, solange du im selben Betrieb angemeldet bleibst. Sie meldet dir das Ergebnis.
+- Vor dem endgültigen Monatsabschluss zeigt das Portal den Monat, die Folgen für den Betrieb und mögliche Überschneidungen an und fragt nach deiner Bestätigung.
+- Verlangt die App beim Ändern, Nachtragen oder Löschen einer Zeit einen Grund, kannst du ihn direkt ergänzen. Deine Eingaben bleiben erhalten.
 - „Zeit beenden“ funktioniert auch, wenn sich währenddessen der Name deines Arbeitsziels ändert.
 - Erkennt die App ohne Netz einen Stopp direkt nach Pausenbeginn als doppelte Erfassung, zeigt sie „Schon erfasst.“ an. Die Pause läuft weiter.
 - Der Betrieb kann die geprüften Basis- und Dienstimages auch dann erneut verwenden, wenn der Anbieter dieselbe Versionsnummer neu vergibt.
