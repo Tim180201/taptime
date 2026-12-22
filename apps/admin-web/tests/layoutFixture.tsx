@@ -419,7 +419,7 @@ if (variant.startsWith('t184-month-')) {
 }
 if (variant==='t184-customer-stale') capability.manageCustomer=async()=>({status:'stale'});
 if (variant==='t184-quota-stale') capability.setCustomerQuota=async()=>({status:'stale'});
-if (variant==='t184-strict') capability.strictAssignments=async(enabled=false)=>({enabled,unassignedCount:2});
+if (variant==='t184-strict') capability.strictAssignments=async(enabled=false)=>({enabled,unassignedCount:2,updateRequiredCount:0});
 if(variant==='t138')Object.assign(capability,{manageCustomer:async()=>{
   const probe=window as unknown as {t138Mutations:number};probe.t138Mutations=(probe.t138Mutations??0)+1;
   return {status:'unavailable' as const};
