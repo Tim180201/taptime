@@ -87,14 +87,17 @@ weiter schreiben und nach `infrastructure/RESTORE.md`, „Voraussetzungen vor de
 
 ### Danach: App-Builds für Android und iOS
 
-Vor dem Build blockiert der TL nach D-199 auch sichtbare P2 in der App. Offen sind die Beschriftung
-„Grund (freiwillig)“ nach der Pflichtmeldung und die Geräteprüfung der abgewiesenen Kartenmitteilung (T-181).
+Vor dem Build blockiert der TL nach D-199 auch sichtbare P2 in der App. Offen ist die Geräteprüfung
+der abgewiesenen Kartenmitteilung (T-181).
 
 1. **CI** prüft „Android native release“ und den Android-Export. **PO** startet in `apps/mobile` zuerst
    `npm run android:production-validation:build` und dann `eas build -p ios --profile production-validation`.
    Genau diesen iOS-Build mit `eas submit -p ios` an TestFlight übergeben. Beide Builds auf echten Geräten installieren.
 2. **PO** prüft auf beiden Geräten den Stopp aus der Pause und zwei rasch aufeinanderfolgende Karten.
-   Stoppzeit und zweite Erfassung müssen erhalten bleiben. Offline erfassen, mit Netz öffnen, Abgleich prüfen.
+   Stoppzeit und zweite Erfassung müssen erhalten bleiben. Auf Android zwei verschiedene Karten schnell
+   nacheinander anhalten und sofort auf „Zeiten“ wechseln. Der Hinweis über die nachträgliche Erfassung
+   muss erscheinen. Beide Erfassungen mit der jeweiligen Uhrzeit des ersten Kontakts prüfen.
+   Offline erfassen, mit Netz öffnen, Abgleich prüfen.
    Mindest-Builds erst nach der Geräteabnahme separat ausliefern. Keine automatische Store-Freigabe.
 3. Ab Schema 12 der Gerätedatenbank keine ältere App darüber installieren. Bei einem Fehler die Verteilung
    stoppen, lokale Daten erhalten und einen korrigierten Build mit kompatiblem Schema prüfen.
@@ -104,7 +107,8 @@ Vor dem Build blockiert der TL nach D-199 auch sichtbare P2 in der App. Offen si
 Für den ersten Wechsel von 17.10 auf 17.12 gilt der kürzere Weg aus
 [Einspielung von T-179 bis T-184 in einem Deploy](#einspielung-von-t-179-bis-t-184-in-einem-deploy).
 
-Dependabot bündelt wöchentlich Vorschläge für Actions, npm, Dockerfiles und Compose.
+Dependabot bündelt wöchentlich Vorschläge für Actions, npm, Dockerfiles und Compose. Bei npm, Dockerfiles
+und Compose bleiben Wechsel der Hauptversion außen vor. Expo und die zugehörigen React-Pakete werden gemeinsam aktualisiert.
 Der separate [Audit](../.github/workflows/audit.yml) prüft dienstags das Lockfile und
 die öffentlichen Basis- und Server-Images. Er baut keine Anwendungsimages. Auch bei
 npm-Funden läuft die Imageprüfung. Ein roter Lauf erscheint in GitHub Actions und
@@ -335,7 +339,10 @@ und zur Bearbeitung später Belege wieder eine API mit Unterstützung für 082 v
 1. Im Portal als Administrator „Lohnexport“ öffnen. Bei einem vergangenen Testmonat die Namen und Links für
    laufende Zeiten und offene Fälle prüfen. Erst nach Klärung darf der Knopf erscheinen. Überschneidungen
    müssen vor dem Abschluss und vor dem Download sichtbar bleiben.
-2. Abschließen, neu laden und Zeitpunkt, Person, Stundensumme und Nutzungszahl prüfen. Im nächsten Monat
+2. „Monat abschließen“ öffnet eine Rückfrage. Monat, Geltung für den ganzen Betrieb, frühere Monate beim
+   ersten Abschluss und Namen bei Überschneidungen prüfen. „Abbrechen“ hat den Fokus und lässt den Monat
+   offen. Erneut öffnen und „Endgültig abschließen“ wählen. Geänderte Überschneidungen erfordern eine neue
+   Bestätigung. Nach dem Abschluss neu laden und Zeitpunkt, Person, Stundensumme und Nutzungszahl prüfen. Im nächsten Monat
    darf kein Monat übersprungen werden. Standortleitung und Beschäftigte dürfen geschlossene Zeiten nicht ändern.
 3. Einen zurückgehaltenen Offline-Beleg übertragen und unter „Zeiten prüfen“ entscheiden. Eine Zeit mit Grund
    korrigieren. Vorher, nachher und Differenz mit Korrekturliste, CSV und neuem Lohnexport vergleichen. Der

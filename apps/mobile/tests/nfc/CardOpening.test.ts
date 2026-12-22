@@ -560,6 +560,18 @@ it.each(['SUN link','restart'])('forgets a pending physical read after a new %s'
   h.stop();
 });
 
+it('closes a manual Android reader on background and navigation when automatic scans are disabled',async () => {
+  const h = fixture('android',null,'administrator');
+  await h.start();
+  expect(h.capture.listenForCards).not.toHaveBeenCalled();
+  h.app('background');
+  expect(h.capture.stopListening).toHaveBeenCalledOnce();
+  h.app('active');
+  h.cards.setVisible(false);
+  expect(h.capture.stopListening).toHaveBeenCalledTimes(2);
+  h.stop();
+});
+
 it('listens on Android only in the visible capture view, stopping in setup, background and on disable',async () => {
   const h = fixture('android');
   await h.start(false);

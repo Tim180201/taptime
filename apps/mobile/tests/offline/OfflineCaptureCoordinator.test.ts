@@ -33,7 +33,7 @@ import type {
   MobileSessionState,
   ProductSessionContext,
 } from '../../src/auth/contracts';
-import type { NfcCaptureLifecyclePort } from '../../src/nfc/RnNfcScanAdapter';
+import type { Discovery, NfcCaptureLifecyclePort } from '../../src/nfc/RnNfcScanAdapter';
 import type { ProductScanSessionSnapshot, ProductScanState } from '../../src/scan/contracts';
 import type { LifecycleEvidenceOutbox } from '../../src/scan/LifecycleEvidenceOutbox';
 import { ScanFeedbackCoordinator } from '../../src/feedback/ScanFeedbackCoordinator';
@@ -661,6 +661,317 @@ describe('OfflineCaptureCoordinator', () => {
       expect(capture.getState()).toMatchObject({pending:true});
       expect(h.sent).toHaveLength(0);
     }finally{capture.dispose();await h.close();}
+  });
+
+  function openReader(h: Awaited<ReturnType<typeof accountHarness>>) {
+    let deliver!: Discovery;
+    let visible = true;
+    const closed = deferred<void>();
+    Object.assign(h.lifecycle, { listen: async (callback: Discovery) => {
+      deliver = callback;
+      await closed.promise;
+    } });
+    const listening = h.coordinator.listenForCards(() => visible);
+    const card = (uid: string) => ({
+      status: 'captured' as const, payload: createCanonicalNfcUidPayload(uid), capturedAt: createTimestamp(h.now()),
+    });
+    const first = card('04AABBCC');
+    h.tick(250);
+    const second = { ...card('04DDEEFF'), sunProof: proof };
+    return {
+      first, second, deliver,
+      leave: async () => {
+        visible = false;
+        await h.coordinator.stopListening();
+        closed.resolve();
+        await listening;
+      },
+    };
+  }
+
+  it.each([
+    ['B', { ...session, userId: ids.event, membershipId: ids.receipt }],
+    ['another business', { ...session, organizationId: ids.item, membershipId: ids.receipt }],
+    ['A again', session],
+  ] as const)('never saves the second card for A or %s after signing out during the first write', async (_, next) => {
+    const h = await accountHarness();
+    const gate = deferred<void>();
+    try {
+      const reader = openReader(h);
+      const old = vi.spyOn(h.database(), 'appendEvent');
+      h.sampleGate = gate.promise;
+      const saving = reader.deliver(reader.first);
+      await vi.waitFor(() => expect(h.sampleWaiting).toBe(true));
+      await reader.leave();
+      h.logout();
+      h.change(next);
+      gate.resolve();
+      expect(await saving).toBe(false);
+      await h.coordinator.refreshOfflineGrant();
+      await h.coordinator.waitForCaptureGrant();
+      expect(h.coordinator.canReadCard()).toBe(true);
+      expect(h.coordinator.cardOwner()).toEqual(next);
+      const current = vi.spyOn(h.database(), 'appendEvent');
+      const lookup = vi.spyOn(h.database(), 'lookupActiveItem');
+      expect(await reader.deliver(reader.second)).toBe(false);
+      expect(lookup).not.toHaveBeenCalled();
+      expect(current).not.toHaveBeenCalled();
+      expect(old).not.toHaveBeenCalled();
+      expect(await h.database().queueCount()).toBe(0);
+      expect(h.sent).toEqual([]);
+    } finally { gate.resolve(); await h.close(); }
+  });
+
+  it.each(['stop', 'revoke', 'sign out'] as const)('does not revive a closed reader after %s with unchanged login', async action => {
+    const h = await accountHarness();
+    try {
+      const reader = openReader(h);
+      await reader.leave();
+      if (action === 'stop') {
+        await h.coordinator.stop();
+        await h.coordinator.start();
+      } else if (action === 'revoke') {
+        await h.coordinator.rejectOfflineCapture();
+        await h.coordinator.refreshOfflineGrant();
+      } else {
+        h.mode = 'unarchived';
+        await h.coordinator.scan();
+        await h.scheduler().whenIdle();
+        expect(await h.coordinator.prepareSignOut()).toMatchObject({wait:true});
+        await h.coordinator.cancelSignOut();
+      }
+      expect(h.coordinator.canReadCard()).toBe(true);
+      const append = vi.spyOn(h.database(), 'appendEvent');
+      expect(await reader.deliver(reader.second)).toBe(false);
+      expect(append).not.toHaveBeenCalled();
+    } finally { await h.close(); }
+  });
+
+  it('checks the live session before lookup even before notification of its loss', async () => {
+    const h = await accountHarness();
+    try {
+      const reader = openReader(h);
+      await reader.leave();
+      const lookup = vi.spyOn(h.database(),'lookupActiveItem');
+      h.initializing(true);
+      expect(await reader.deliver(reader.second)).toBe(false);
+      expect(lookup).not.toHaveBeenCalled();
+      expect(h.coordinator.getState().status).not.toBe('scanning');
+    } finally { h.initializing(false); await h.close(); }
+  });
+
+  it('revokes an in-flight reader write as soon as sign-out begins, before the owner read resolves', async () => {
+    const h = await accountHarness();
+    const gate = deferred<void>(), owner = deferred<void>();
+    try {
+      const reader = openReader(h);
+      const append = vi.spyOn(h.database(),'appendEvent');
+      h.sampleGate = gate.promise;
+      const saving = reader.deliver(reader.first);
+      await vi.waitFor(() => expect(h.sampleWaiting).toBe(true));
+      await reader.leave();
+      const read = h.database().readOwner.bind(h.database());
+      vi.spyOn(h.database(), 'readOwner').mockImplementationOnce(async () => { await owner.promise; return read(); });
+      const leaving = h.coordinator.prepareSignOut();
+      gate.resolve();
+      const outcome = await saving;
+      owner.resolve();
+      await leaving;
+      expect(outcome).toBe(false);
+      expect(append).not.toHaveBeenCalled();
+    } finally { gate.resolve(); owner.resolve(); await h.close(); }
+  });
+
+  it.each(['single','continuous'])('rolls back the SQLite write and device sequence if the login ends during insert (%s)', async mode => {
+    const h = await accountHarness();
+    const reader = openReader(h);
+    const run = NodeSqliteOfflineConnection.prototype.runAsync;
+    const write = vi.spyOn(NodeSqliteOfflineConnection.prototype, 'runAsync').mockImplementation(
+      async function(this: NodeSqliteOfflineConnection, sql, params) {
+        const result = await run.call(this, sql, params);
+        if (sql.includes('INSERT INTO offline_event_queue')) h.logout();
+        return result;
+      },
+    );
+    try {
+      await reader.leave();
+      if (mode==='single') await h.coordinator.scan();
+      else expect(await reader.deliver(reader.first)).toBe(false);
+      expect(write.mock.calls.some(([sql]) => sql.includes('INSERT INTO offline_event_queue'))).toBe(true);
+      write.mockRestore();
+      await h.coordinator.waitForCaptureGrant();
+      expect(await h.database().queueCount()).toBe(0);
+      h.change(session);
+      await h.coordinator.waitForCaptureGrant();
+      await h.coordinator.scan();
+      await h.scheduler().whenIdle();
+      expect(h.sent.map(event=>event.deviceSequence)).toEqual([1]);
+    } finally { write.mockRestore(); await h.close(); }
+  });
+
+  it('does not ask to repeat an already committed write after a display failure', async () => {
+    const h = await accountHarness();
+    try {
+      const reader = openReader(h);
+      await reader.leave();
+      const db = h.database();
+      const append = db.appendEvent.bind(db);
+      vi.spyOn(db,'appendEvent').mockImplementationOnce(async (...args) => {
+        const result = await append(...args);
+        vi.spyOn(db,'queueCount').mockRejectedValueOnce(new Error('synthetic'));
+        return result;
+      });
+      expect(await reader.deliver(reader.first)).toBe(true);
+      expect(h.coordinator.getState().status).toBe('protected_pending');
+      expect(await reader.deliver(reader.second)).toBe(false);
+      expect(await db.queueCount()).toBe(1);
+    } finally { await h.close(); }
+  });
+
+  it('stops the closed reader when the server requires an update', async () => {
+    const h = await accountHarness();
+    try {
+      const reader = openReader(h);
+      h.mode = 'update_required';
+      await reader.leave();
+      expect(await reader.deliver(reader.first)).toBe(true);
+      await h.scheduler().whenIdle();
+      expect(h.coordinator.getState().updateRequired).toBe(true);
+      expect(await reader.deliver(reader.second)).toBe(false);
+      expect(await h.database().queueCount()).toBe(1);
+    } finally { await h.close(); }
+  });
+
+  it('retains the original proof and contact time offline after closing, including a review on upload', async () => {
+    const h = await accountHarness();
+    try {
+      h.suspend();
+      await h.coordinator.waitForCaptureGrant();
+      const reader = openReader(h);
+      await reader.leave();
+      h.tick();
+      expect(await reader.deliver(reader.second)).toBe(true);
+      const [row] = await h.database().readOwnTimeEvidence();
+      expect(row?.command).toMatchObject({sunProof:proof,workEvent:{occurredAt:reader.second.capturedAt}});
+      h.mode = 'review_pending';
+      h.change(session);
+      await h.coordinator.waitForCaptureGrant();
+      await h.scheduler().whenIdle();
+      expect(h.sent).toEqual([row!.command]);
+      expect(h.coordinator.getState().status).toBe('server_review_pending');
+    } finally { await h.close(); }
+  });
+
+  it.each([true,false])('reports a completed single Android scan once after leaving (saved=%s)', async saved => {
+    const h = await accountHarness();
+    const gate = deferred<void>();
+    const reportClosedCard = vi.fn();
+    Object.assign(h.lifecycle,{reportClosedCard});
+    try {
+      if (!saved) vi.spyOn(h.database(),'appendEvent').mockResolvedValueOnce({status:'full'});
+      h.sampleGate = gate.promise;
+      const reading = h.coordinator.scan();
+      await vi.waitFor(() => expect(h.sampleWaiting).toBe(true));
+      await h.coordinator.cancel();
+      await h.coordinator.stopListening();
+      expect(reportClosedCard).not.toHaveBeenCalled();
+      gate.resolve();
+      await reading;
+      expect(reportClosedCard).toHaveBeenCalledExactlyOnceWith(saved);
+    } finally { gate.resolve(); await h.close(); }
+  });
+
+  it('reports the missed single scan when logout revokes the reader before navigation', async () => {
+    const h = await accountHarness();
+    const gate = deferred<void>();
+    const reportClosedCard = vi.fn();
+    Object.assign(h.lifecycle,{reportClosedCard});
+    try {
+      h.sampleGate = gate.promise;
+      const reading = h.coordinator.scan();
+      await vi.waitFor(() => expect(h.sampleWaiting).toBe(true));
+      h.logout();
+      gate.resolve();
+      await reading;
+      expect(reportClosedCard).toHaveBeenCalledExactlyOnceWith(false);
+    } finally { gate.resolve(); await h.close(); }
+  });
+
+  it('stores the completed single scan after closing the iPhone reader during local processing', async () => {
+    const h = await accountHarness();
+    const gate = deferred<void>();
+    try {
+      h.sampleGate = gate.promise;
+      const at = h.now();
+      const reading = h.coordinator.scan();
+      await vi.waitFor(() => expect(h.sampleWaiting).toBe(true));
+      await h.coordinator.stopListening();
+      h.tick();
+      gate.resolve();
+      await reading;
+      await h.scheduler().whenIdle();
+      expect(h.sent.map(event=>event.workEvent.occurredAt)).toEqual([at]);
+    } finally { gate.resolve(); await h.close(); }
+  });
+
+  it('persists the reader handoff behind a system intent after leaving, in contact order', async () => {
+    const h = await accountHarness();
+    const gate = deferred<void>(), upload = deferred<void>();
+    try {
+      h.sampleGate = gate.promise;
+      h.ingestGate = upload.promise;
+      const at = h.now();
+      const intent = h.coordinator.scanNativeNfcIngress();
+      await vi.waitFor(() => expect(h.sampleWaiting).toBe(true));
+      const reader = openReader(h);
+      const saving = reader.deliver(reader.second);
+      await reader.leave();
+      h.tick();
+      gate.resolve();
+      await intent;
+      expect(await saving).toBe(true);
+      const saved = (await h.database().readOwnTimeEvidence()).map(row=>row.command);
+      expect(saved).toMatchObject([
+        {deviceSequence:1,workEvent:{occurredAt:at,trigger:{nfcTagId:ids.tag}}},
+        {deviceSequence:2,workEvent:{occurredAt:reader.second.capturedAt,trigger:{nfcTagId:ids.event}},sunProof:proof},
+      ]);
+    } finally { gate.resolve(); upload.resolve(); await h.close(); }
+  });
+
+  it('rechecks the original login after a system intent while the view is closed', async () => {
+    const h = await accountHarness();
+    const gate = deferred<void>();
+    try {
+      const reader = openReader(h);
+      h.sampleGate = gate.promise;
+      const intent = h.coordinator.scanNativeNfcIngress();
+      await vi.waitFor(() => expect(h.sampleWaiting).toBe(true));
+      const saving = reader.deliver(reader.second);
+      await reader.leave();
+      h.change(session);
+      gate.resolve();
+      await intent;
+      expect(await saving).toBe(false);
+      expect(await h.database().queueCount()).toBe(0);
+    } finally { gate.resolve(); await h.close(); }
+  });
+
+  it('keeps the original timestamp through foreground grant renewal and reports a failed append', async () => {
+    const h = await accountHarness();
+    try {
+      const reader = openReader(h);
+      await reader.leave();
+      h.tick();
+      const renewal = h.coordinator.refreshOfflineGrant();
+      const saving = reader.deliver(reader.first);
+      await renewal;
+      expect(await saving).toBe(true);
+      await h.scheduler().whenIdle();
+      expect(h.sent[0]?.workEvent.occurredAt).toBe(reader.first.capturedAt);
+      vi.spyOn(h.database(),'appendEvent').mockResolvedValueOnce({status:'full'});
+      expect(await reader.deliver(reader.second)).toBe(false);
+      expect(h.sent).toHaveLength(1);
+    } finally { await h.close(); }
   });
 
   it('T179 keeps the reader blocked after a protected write', async () => {
@@ -2771,7 +3082,7 @@ async function accountHarness(newBusiness=false,withBreak=false,decide?:(command
     logout:()=>{signedOut=true;for(const l of listeners)l();},
     suspend:()=>{offline=true;for(const l of listeners)l();},
     initializing:(value:boolean)=>{initializing=value;if(!value)for(const l of listeners)l();},
-    change: (next: ProductSessionContext) => { offline=false;active = { generation: active.generation + 1, session: next }; for (const l of listeners) l(); },
+    change: (next: ProductSessionContext) => { signedOut=false;offline=false;active = { generation: active.generation + 1, session: next }; for (const l of listeners) l(); },
     database: () => currentDb, scheduler: () => scheduler };
   const decision = { status: 'time_entry_started' as const, timeEntryId: ids.event };
   const client = {
@@ -2791,6 +3102,7 @@ async function accountHarness(newBusiness=false,withBreak=false,decide?:(command
           },
         }).ingest(command);
       }
+      if (h.mode === 'update_required') return { status: 'update_required' as const };
       if (h.mode === 'authority_rejected') return { status: 'authority_rejected' as const };
       if (h.mode === 'server_delay') return { status:'unavailable' as const, retryAfterSeconds:90 };
       if (h.mode === 'unconfirmed') return { status: 'unavailable' as const };

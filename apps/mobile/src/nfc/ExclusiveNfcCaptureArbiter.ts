@@ -22,7 +22,7 @@ export class ExclusiveNfcCaptureArbiter {
   private activeReader: { owner: NfcCaptureOwner; listening?: boolean; card?: AdministrationCardOperation } | null = null;
 
   constructor(
-    private readonly native: ScopedNfcCapturePort,
+    private readonly native: NfcCaptureLifecyclePort & { scan(owner: NfcCaptureOwner): Promise<NfcScanCaptureResult> },
     private readonly ingress: NativeNfcIngressCapturePort | null = null,
   ) {}
 
@@ -59,6 +59,8 @@ export class ExclusiveNfcCaptureArbiter {
           finally { if (this.activeReader === active) this.activeReader = null; }
         },
       } : {}),
+      ...(owner === 'lifecycle' && this.native.reportClosedCard
+        ? { reportClosedCard: this.native.reportClosedCard } : {}),
       checkCapability: () => this.native.checkCapability(),
       cancelCapture: cancel,
       stop: cancel,
@@ -101,7 +103,7 @@ export class ExclusiveNfcCaptureArbiter {
         });
       }
       const capture = secondTap && this.native.readAgain
-        ? await this.native.readAgain() : await this.native.scan();
+        ? await this.native.readAgain() : await this.native.scan(owner);
       if (capture.status === 'captured') card?.claim(capture.payload);
       return capture;
     } finally {

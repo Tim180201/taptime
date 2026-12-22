@@ -167,8 +167,10 @@ function TimeEditForm({kind,day,record:initialRecord,currentMonth,personMembersh
   }
   const enteredAccess=changeAccess(context,personMembershipId,lastValidDate,currentMonth);
   const originalOlder=kind==='correct' && record && businessDay(record.startedAt).slice(0,7)!==currentMonth;
-  const reasonRequired=own ? (kind==='correct' || kind==='backfill') && (enteredAccess==='older_self' || !!originalOlder)
-    : changingMode || context.role==='standortleitung';
+  const [serverReason,setServerReason]=useState<'required'|'rejected'|null>(null);
+  const serverRequiresReason=serverReason!==null;
+  const reasonRequired=serverRequiresReason || (own ? (kind==='correct' || kind==='backfill') && (enteredAccess==='older_self' || !!originalOlder)
+    : changingMode || context.role==='standortleitung');
   const [endDate,setEndDate]=useState(()=>originalEnd?toZonedMinuteInput(originalEnd).slice(0,10):day??'');
   const [start,setStart]=useState(record?toZonedMinuteInput(record.startedAt).slice(11):'08:00');
   const [end,setEnd]=useState(()=>originalEnd?toZonedMinuteInput(originalEnd).slice(11):'17:00');
@@ -198,7 +200,9 @@ function TimeEditForm({kind,day,record:initialRecord,currentMonth,personMembersh
   const timeError = 'Bitte Datum und Uhrzeit in deutscher Ortszeit prüfen (Zeitumstellung).';
   const chooseHour = 'Zeitumstellung. Bitte wähle die Stunde.';
   const save=async()=>{
-    if(saving || !form.validate() || kind === 'backfill' && context.workModeEnabled && !workMode) return;
+    if(saving) return;
+    if(serverReason==='rejected') setServerReason('required');
+    if(!form.validate() || kind === 'backfill' && context.workModeEnabled && !workMode) return;
     if(!context.online) {setNotice({ kind: 'error', text: timeEditMessages.offline });return;}
     const input:Record<string,unknown>={};
     if(kind==='comment') {input.timeRecordId=record!.timeRecordId;input.comment=comment;}
@@ -229,6 +233,11 @@ function TimeEditForm({kind,day,record:initialRecord,currentMonth,personMembersh
         if(isCurrent()) {pendingInput.current=stableInput;setArchivePending(true);setNotice({ kind: 'info', text: ADMINISTRATION_ARCHIVE_PENDING });}
       }):initial;
       if(!isCurrent()) return;
+      if(result.status==='reason_required' && (kind==='correct' || kind==='backfill')) {
+        setServerReason(hasVisibleText(reason) ? 'rejected' : 'required');
+        setNotice(null);
+        return;
+      }
       if(kind==='stop' && result.status==='committed') {
         if(!isAdministrationStopResult(result) || !result.offsiteArchived) {setNotice({ kind: 'info', text: ADMINISTRATION_ARCHIVE_TIMEOUT });return;}
       }
@@ -277,7 +286,11 @@ function TimeEditForm({kind,day,record:initialRecord,currentMonth,personMembersh
       {field(kind==='comment'?'Kommentar':'Kommentar (optional)',comment,setComment,true)}
       <Text>Dein Büro sieht diesen Kommentar. Er steht auch in der Datei mit den Einzelzeiten.</Text>
     </>:null}
-    {kind!=='comment'&&(!own || reasonRequired)?field(reasonRequired?'Grund der Änderung (Pflicht)':'Grund (freiwillig)',reason,setReason,true,false,null,!reasonRequired):null}
+    {kind!=='comment'&&(!own || reasonRequired)?field(reasonRequired?'Grund der Änderung (Pflicht)':'Grund (freiwillig)',reason,setReason,true,false,
+      serverRequiresReason && !hasVisibleText(reason) ? timeEditMessages.reason_required : null,!reasonRequired):null}
+    {serverReason==='rejected'?<Text accessibilityRole="alert">{kind==='backfill'
+      ? 'Dieser Grund reicht nicht. Bitte beschreibe kurz, warum du die Zeit nachträgst.'
+      : 'Dieser Grund reicht nicht. Bitte beschreibe kurz, warum du die Zeit änderst.'}</Text>:null}
     {notice?<Text accessibilityRole={notice.kind==='error'?'alert':'text'}>{notice.text}</Text>:null}
     {!context.online?<Text>Nur online möglich. Deine Eingaben bleiben erhalten.</Text>:null}
     <ActionButton title={saving?(archivePending?ADMINISTRATION_ARCHIVE_PENDING:'Wird gespeichert …'):archivePending?'Erneut prüfen':kind==='stop'?'Zeit beenden':'Speichern'} loading={saving} disabled={saving || !context.online || Boolean(context.workModeEnabled && kind === 'backfill' && !workMode)} onPress={()=>{void save();}} />

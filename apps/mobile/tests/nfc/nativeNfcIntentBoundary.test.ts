@@ -502,7 +502,82 @@ describe('native NFC intent boundary', () => {
       } finally { await h.close(); }
     });
 
-  it.each([true,false])('accepts a hands-free Android delivery only while capture is visible (visible=%s)', async visible => {
+  it.each(['userId','membershipId','organizationId','paused','unchanged'] as const)(
+    'remembers an interrupted login through a refresh back to A (%s)', async field => {
+      let deliver!: Discovery;
+      const h = ingressHarness(true,{listen:async callback=>{deliver=callback;}});
+      try {
+        await h.runtime.start();
+        await vi.waitFor(() => expect(h.capture.canReadCard()).toBe(true));
+        const login = h.auth.captureAuthenticatedSessionSnapshot()!;
+        await h.capture.listenForCards(()=>true);
+        const card = {status:'captured' as const,payload:createCanonicalNfcUidPayload('04AABBCC'),
+          capturedAt:createTimestamp('2026-10-14T10:00:01.000Z')};
+        // Keep SQLite busy until both session notifications have arrived.
+        let release!:()=>void;
+        const gate=new Promise<void>(resolve=>{release=resolve;});
+        const read=h.database.readOwner.bind(h.database);
+        vi.spyOn(h.database,'readOwner').mockImplementationOnce(async()=>{await gate;return read();});
+        try {
+          if (field==='paused') {
+            h.auth.organizationPaused('synthetic-access');
+            expect(h.auth.captureAuthenticatedSessionSnapshot()).toBeNull();
+            await h.auth.refresh();
+          } else if (field !== 'unchanged') {
+            await h.changeSession({[field]:uuid(81)});
+            expect(h.auth.isAuthenticatedSessionSnapshotCurrent(login)).toBe(false);
+            await h.changeSession({[field]:login.session[field]});
+          } else await h.auth.refresh();
+        } finally { release(); }
+        await h.capture.waitForCaptureGrant();
+        expect(h.auth.isAuthenticatedSessionSnapshotCurrent(login)).toBe(true);
+        expect(h.capture.canReadCard()).toBe(true);
+        expect(await deliver(card)).toBe(field==='unchanged');
+        await h.scheduler().whenIdle();
+        expect(h.appendEvent).toHaveBeenCalledTimes(field==='unchanged'?1:0);
+      } finally { await h.close(); }
+    });
+
+  it.each(['waiting','writing','changed membership'] as const)(
+    'continues a closed offline reader only for the same restored login (%s)', async mode => {
+      const folder = mkdtempSync(join(tmpdir(), 'closed-reader-'));
+      const filename = join(folder, 'capture.db');
+      const online = ingressHarness(true,{filename});
+      let deliver!: Discovery;
+      try {
+        await online.runtime.start();
+        await vi.waitFor(()=>expect(online.capture.canReadCard()).toBe(true));
+        await online.close();
+        const h = ingressHarness(true,{filename,offline:true,processStart:900,elapsed:1000,listen:async callback=>{deliver=callback;}});
+        let release!:()=>void;
+        const gate=new Promise<void>(resolve=>{release=resolve;});
+        try {
+          await h.runtime.start();
+          await vi.waitFor(()=>expect(h.capture.getState().status).toBe('offline_ready'));
+          await h.capture.listenForCards(()=>true);
+          const card = {status:'captured' as const,payload:createCanonicalNfcUidPayload('04AABBCC'),
+            capturedAt:createTimestamp('2026-10-14T10:00:01.000Z'),sunProof:proof};
+          const lookup=h.database.lookupActiveItem.bind(h.database);
+          const read=vi.spyOn(h.database,'lookupActiveItem').mockImplementationOnce(async key=>{await gate;return lookup(key);});
+          const writing=mode==='writing' ? deliver(card) : null;
+          if (writing) await vi.waitFor(()=>expect(read).toHaveBeenCalled());
+          h.setOnline();
+          if (mode==='changed membership') await h.changeSession({membershipId:uuid(81)});
+          else await h.auth.refresh();
+          release();
+          expect(await (writing ?? deliver(card))).toBe(mode!=='changed membership');
+          await h.capture.waitForCaptureGrant();
+          await h.scheduler().whenIdle();
+          if (mode==='changed membership') expect(h.appendEvent).not.toHaveBeenCalled();
+          else {
+            expect(h.appendEvent).toHaveBeenCalledOnce();
+            expect(h.appendEvent.mock.calls[0]![0]).toMatchObject({sunProof:proof,workEvent:{occurredAt:card.capturedAt}});
+          }
+        } finally { release(); await h.close(); }
+      } finally { await online.close(); rmSync(folder,{recursive:true,force:true}); }
+    });
+
+  it.each([true,false])('stores an already read hands-free Android delivery even after leaving capture (visible=%s)', async visible => {
     let onCapture = true;
     const h = ingressHarness(false,{listen:async deliver => {
       onCapture = visible;
@@ -514,8 +589,8 @@ describe('native NFC intent boundary', () => {
       await h.ready();
       await h.capture.listenForCards(() => onCapture);
       await h.scheduler().whenIdle();
-      expect(h.appendEvent).toHaveBeenCalledTimes(visible ? 1 : 0);
-      expect(h.sent).toHaveLength(visible ? 1 : 0);
+      expect(h.appendEvent).toHaveBeenCalledOnce();
+      expect(h.sent).toHaveLength(1);
     } finally { await h.close(); }
   });
 

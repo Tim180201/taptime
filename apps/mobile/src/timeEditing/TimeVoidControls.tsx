@@ -9,15 +9,19 @@ import {TimeEditingContext,timeEditMessages} from './TimeEditingControls';
 import {ActionButton,AppText as Text,Card} from '../design/primitives';
 import { useMobileTokens } from '../design/useMobileTheme';
 
-export function VoidTimeForm({record,onSaved,onClose,triggerY,reasonRequired}:{reasonRequired:boolean;triggerY?:number;record:SafeOwnTimeRecord;onSaved:()=>Promise<void>;onClose:()=>void}) {
+export function VoidTimeForm({record,onSaved,onClose,triggerY,reasonRequired:initiallyRequired}:{reasonRequired:boolean;triggerY?:number;record:SafeOwnTimeRecord;onSaved:()=>Promise<void>;onClose:()=>void}) {
   const form = useRequiredForm();
+  const [serverReason,setServerReason]=useState<'required'|'rejected'|null>(null);
+  const reasonRequired=initiallyRequired || serverReason!==null;
   const context=useContext(TimeEditingContext)!;
   const [code,setCode]=useState<VoidReasonCode|null>(null),[text,setText]=useState(''),[error,setError]=useState(''),[saving,setSaving]=useState(false);
   useSubviewBack(()=>{if(!saving)onClose();},2);
   const mounted=useRef(true);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const save=async()=>{
-    if(saving || !form.validate())return;
+    if(saving)return;
+    if(serverReason==='rejected') setServerReason('required');
+    if(!form.validate())return;
     if(!context.online){setError('Löschen geht nur online. Deine Eingaben bleiben erhalten.');return;}
     const reasonText=code==='other'?text:null;
     if(!isVoidReason(code,reasonText)){setError('Bei „Sonstiges“ sind 1 bis 500 Zeichen erforderlich.');return;}
@@ -26,16 +30,20 @@ export function VoidTimeForm({record,onSaved,onClose,triggerY,reasonRequired}:{r
       const result=await context.capability.save('void',{timeRecordId:record.timeRecordId,reasonCode:code,reasonText});
       if(!mounted.current)return;
       if(result.status==='committed'){await onSaved();if(mounted.current)onClose();}
-      else setError(result.status === 'reason_required' ? 'Bitte wähle einen Grund aus.' : timeEditMessages[result.status]);
+      else if(result.status==='reason_required'){
+        setServerReason(reasonText && hasVisibleText(reasonText) ? 'rejected' : 'required');
+      }
+      else setError(timeEditMessages[result.status]);
     }catch{if(mounted.current)setError(timeEditMessages.unavailable);}
     finally{if(mounted.current)setSaving(false);}
   };
   return <DestructiveDialog title="Zeiteintrag löschen?" triggerY={triggerY} confirmLabel={saving?'Wird gelöscht …':'Löschen bestätigen'} busy={saving} onConfirm={()=>void save()} onCancel={onClose}>
     <Text>Der Eintrag zählt danach nicht mehr. Er bleibt in der Historie sichtbar. Du kannst das Löschen nicht rückgängig machen.</Text>
-    <RequiredField form={form} error={reasonRequired && !code ? 'Bitte wähle einen Grund.' : null}><Text>{reasonRequired?'Grund (Pflicht)':'Grund (freiwillig)'}</Text>
+    <RequiredField form={form} error={reasonRequired && !code ? 'Bitte wähle einen Grund aus.' : null}><Text>{reasonRequired?'Grund (Pflicht)':'Grund (freiwillig)'}</Text>
     {Object.entries(VOID_REASONS).map(([value,label])=><ActionButton key={value} title={`${code===value?'✓ ':''}${label}`} tone="quiet" disabled={saving}
       onPress={()=>setCode(code===value?null:value as VoidReasonCode)}/>)}</RequiredField>
     {code==='other'?<><Text>Kurze Begründung (1 bis 500 Zeichen)</Text><RequiredTextField form={form} error={!hasVisibleText(text) || Array.from(text).length>500 ? "Bitte gib eine Begründung mit 1 bis 500 Zeichen ein." : null} accessibilityLabel="Kurze Begründung" value={text} onChangeText={setText} editable={!saving} multiline/></>:null}
+    {serverReason==='rejected'?<Text accessibilityRole="alert">Dieser Grund reicht nicht. Bitte beschreibe kurz, warum du die Zeit löschst.</Text>:null}
     {error?<Text accessibilityRole="alert">{error}</Text>:null}
     {!context.online?<Text>Löschen geht nur online. Deine Eingaben bleiben erhalten.</Text>:null}
   </DestructiveDialog>;

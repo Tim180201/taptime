@@ -294,7 +294,10 @@ describe('T-077 own times through the product navigation', () => {
     expect(container.textContent).toContain('Bitte gib einen Grund mit 1 bis 500 Zeichen ein.');
     expect((container.querySelector('input[aria-label="Kommentar (optional)"]') as HTMLInputElement).value).toBe('Vergessen');
     await press('Speichern');
-    expect(h.save).toHaveBeenLastCalledWith('backfill', expect.objectContaining({ targetMembershipId: membershipId, reason: null, comment: 'Vergessen' }));
+    expect(h.save).toHaveBeenCalledOnce();
+    await fill('Grund der Änderung (Pflicht)', 'Dienst nachgetragen');
+    await press('Speichern');
+    expect(h.save).toHaveBeenLastCalledWith('backfill', expect.objectContaining({ targetMembershipId: membershipId, reason: 'Dienst nachgetragen', comment: 'Vergessen' }));
     await press('Ändern'); await press('Speichern');
     expect(h.save).toHaveBeenLastCalledWith('correct', expect.objectContaining({ timeRecordId: value.records[0]!.timeRecordId,
       expectedBaseRowVersion: 2, expectedRevisionNumber: 1, reason: null }));

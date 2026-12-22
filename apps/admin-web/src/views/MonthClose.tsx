@@ -6,6 +6,7 @@ import {canonicalRoutePath, defaultRoute, monthLabel, type AdminRoute} from '../
 import {formatExactZonedDateTime,formatZonedDateTime} from '../timeZone';
 import {navigateFromLink} from '../viewHelpers';
 import {DataTable} from '../ui';
+import {MobileSheet} from '../MobileSheet';
 
 const hours = (seconds:number) => (seconds/3600).toLocaleString('de-DE',{
   useGrouping:false,minimumFractionDigits:2,maximumFractionDigits:4,
@@ -46,13 +47,14 @@ type Props={
 
 export function MonthClose({month,administration,refreshKey,navigate,exportAction}:Props) {
   const [page,setPage]=useState<MonthClosePage|null>(null);
+  const [confirmation,setConfirmation]=useState<{page:MonthClosePage;trigger:HTMLButtonElement}|null>(null);
   const [busy,setBusy]=useState(true);
   const [error,setError]=useState('');
   const current=useRef(0);
   const [reload,setReload]=useState(0);
   useEffect(()=>{
     const generation=++current.current;
-    setPage(null); setBusy(true); setError('');
+    setConfirmation(null); setPage(null); setBusy(true); setError('');
     void administration.monthClose!(month,'query').then(result=>{
       if (current.current!==generation) return;
       if (!result) throw new Error();
@@ -97,8 +99,8 @@ export function MonthClose({month,administration,refreshKey,navigate,exportActio
       }
       if (action==='export') { await send!(); return; }
       if (!fresh.eligible) return;
-      const result=fresh.overlapVersion
-        ? await administration.monthClose!(month,'close',null,fresh.overlapVersion)
+      const result=page.overlapVersion
+        ? await administration.monthClose!(month,'close',null,page.overlapVersion)
         : await administration.monthClose!(month,'close');
       if (current.current!==generation) return;
       if (!result) throw new Error();
@@ -142,8 +144,23 @@ export function MonthClose({month,administration,refreshKey,navigate,exportActio
         Überschneidende Zeiten bei {page.overlaps.join(', ')}. {!page.closedThrough && 'Der Hinweis umfasst auch frühere Monate. '}Bitte vor der Abrechnung prüfen. Beide Zeiten zählen mit.
       </p>}
       {page?.eligible && <div><p>Für den ganzen Betrieb. Danach können nur Administratoren Zeiten mit Grund korrigieren. Der Monat bleibt geschlossen.</p>
-        <button className="primary-action" type="button" disabled={busy} onClick={()=>void run('close')}>Monat abschließen</button></div>}
+        <button className="primary-action" type="button" disabled={busy} onClick={event=>setConfirmation({page,trigger:event.currentTarget})}>Monat abschließen</button></div>}
     </section>
+    {confirmation && confirmation.page===page && page.month===month &&
+      <MobileSheet safeConfirmation trigger={confirmation.trigger} role="alertdialog" className="confirmation"
+        label={monthLabel(month)+' abschließen?'} onCancel={()=>setConfirmation(null)}>
+        <h2>{monthLabel(month)} abschließen?</h2>
+        <p>Der Abschluss gilt für den ganzen Betrieb. Danach können nur Administratoren Zeiten ändern und müssen dafür einen Grund angeben. Der Monat lässt sich nicht wieder öffnen.</p>
+        {!page.closedThrough && <p>Der erste Abschluss gilt auch für alle früheren Monate.</p>}
+        {page.overlaps.length>0 && <p className="access-notice">Überschneidende Zeiten bei {page.overlaps.join(', ')}. Beide Zeiten zählen mit.</p>}
+        <div className="confirmation-actions" data-confirm-actions>
+          <button type="button" className="primary-action" data-cancel onClick={()=>setConfirmation(null)}>Abbrechen</button>
+          <button type="button" className="warning-action" onClick={()=>{
+            setConfirmation(null);
+            void run('close');
+          }}>Endgültig abschließen</button>
+        </div>
+      </MobileSheet>}
     {exportAction(!page||busy,send=>void run('export',send))}
     {page?.closed && <section className="month-close" aria-label="Korrekturliste">
       <h2>Korrekturen seit dem Abschluss</h2>

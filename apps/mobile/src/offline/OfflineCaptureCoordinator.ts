@@ -126,6 +126,13 @@ interface SessionTransitionFlight {
   readonly promise: Promise<void>;
 }
 
+interface ReaderDelivery {
+  readonly authorized: () => boolean;
+  saved: boolean;
+  detected?: boolean;
+  hidden?: boolean;
+}
+
 type NativeNfcSessionBinding =
   | { readonly authenticated: ProductScanSessionSnapshot }
   | { readonly restoration: InternalOfflineRestorationSnapshot;
@@ -525,6 +532,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       this.drainingPausedStopGeneration = this.generation;
     }
     this.started = false;
+    this.readerLogin = null;
     this.bindPresentation(null);
     this.unsubscribeReviewSession?.();
     this.unsubscribeReviewSession = null;
@@ -567,9 +575,34 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
   }
 
   private listeningForCards = false;
+  private singleReader: ReaderDelivery | null = null;
+  private readerLogin: { session: NativeNfcSessionBinding } | null = null;
+
+  // Keep the same identity across reader reopenings and lease renewals. A login
+  // interruption retires this object permanently, even if the same IDs return.
+  private readerAuthorization(): (() => boolean) | null {
+    const session = this.readNativeNfcSession();
+    if (!session) return null;
+    const login = this.readerLogin ??= { session };
+    return () => this.readerLogin === login && !this.updateRequired
+      && this.isNativeNfcSessionCurrent(login.session);
+  }
 
   async scan(): Promise<void> {
-    if (!this.listeningForCards) await this.startScan(false);
+    if (this.listeningForCards) return;
+    if (this.operationFlight) { await this.operationFlight; return; }
+    const authorized = this.readerAuthorization();
+    if (!authorized) return;
+    const reader: ReaderDelivery = { authorized, saved: false };
+    this.singleReader = reader;
+    try {
+      await this.startScan(false, undefined, reader);
+    } finally {
+      this.singleReader = null;
+      if (reader.detected && (reader.hidden || !authorized())) {
+        this.nfcLifecycle.reportClosedCard?.(reader.saved);
+      }
+    }
   }
 
   async scanNativeNfcIngress(): Promise<void> {
@@ -615,32 +648,49 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
   }
 
   async listenForCards(visible: () => boolean, started?: () => void): Promise<void> {
-    const binding = this.readNativeNfcSession();
-    if (!binding || !this.nfcLifecycle.listen || !visible()) return;
+    if (!this.nfcLifecycle.listen || !visible()) return;
+    const authorized = this.readerAuthorization();
+    if (!authorized) return;
     this.listeningForCards = true;
     try {
       await this.nfcLifecycle.listen(async capture => {
-        // A system intent can still own the local write. Recheck the reader's
-        // session after it drains, without waiting for any network response.
-        while (this.operationFlight) await this.operationFlight.catch(() => undefined);
-        if (!visible() || !this.isNativeNfcSessionCurrent(binding) || !this.captureMode || this.logoutOwner) return;
-        await this.startScan(false, capture, true);
+        // A completed discovery belongs to the original login, even after the
+        // view closes. A system intent or foreground renewal may still be busy.
+        while (this.operationFlight || this.sessionTransitionFlight || this.grantRefreshFlight) {
+          const busy = this.operationFlight ?? this.sessionTransitionFlight?.promise ?? this.grantRefreshFlight;
+          await busy?.catch(() => undefined);
+        }
+        if (!authorized()) return false;
+        const delivery = { authorized, saved: false };
+        try {
+          const outcome = await this.startScan(false, capture, delivery);
+          // The open scan view already explains an unreadable or unassigned card.
+          if ((outcome === 'unassigned' || outcome === 'not_saved') && visible()) return;
+        } catch {
+          if (authorized()) this.setState(protectedScanState(
+            'local_evidence_protected', PRODUCT_SCAN_PROTECTION_CLASS.schedulerDurableState,
+          ));
+        }
+        return delivery.saved;
       }, started);
     } finally { this.listeningForCards = false; }
   }
 
-  stopListening() { return this.nfcLifecycle.cancelCapture(); }
+  stopListening() {
+    if (this.singleReader) this.singleReader.hidden = true;
+    return this.nfcLifecycle.cancelCapture();
+  }
 
-  private startScan(nativeIngress: boolean, link?: LinkCapture | NfcScanCaptureResult | 'second_tap', readerDelivery = false): Promise<LinkCaptureResult | void> {
+  private startScan(nativeIngress: boolean, link?: LinkCapture | NfcScanCaptureResult | 'second_tap', reader?: ReaderDelivery): Promise<LinkCaptureResult | void> {
     // The active Android reader already has the next card. Synchronization
     // of earlier events does not own the reader or prevent another append.
-    const queued = readerDelivery && this.state.status === 'synchronizing';
+    const queued = reader && link && this.state.status === 'synchronizing';
     if (this.operationFlight !== null || (!queued && !canStartScan(this.state))) {
       return this.operationFlight ?? Promise.resolve();
     }
     this.nativeNfcRetryRequired = false;
-    this.nativeNfcScanSession = nativeIngress ? this.readNativeNfcSession() : null;
-    const operation = this.performScan(this.generation, nativeIngress, link);
+    this.nativeNfcScanSession = nativeIngress || reader ? this.readNativeNfcSession() : null;
+    const operation = this.performScan(this.generation, nativeIngress, link, reader);
     let flight!: typeof operation;
     flight = operation.finally(() => {
       if (this.operationFlight === flight) this.operationFlight = null;
@@ -734,7 +784,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
   }
 
   async cancel(): Promise<void> {
-    if (this.state.status === 'scanning') await this.nfcLifecycle.cancelCapture();
+    if (this.state.status === 'scanning') await this.stopListening();
   }
 
   async retry(): Promise<void> {
@@ -746,6 +796,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
   }
 
   async prepareSignOut(): Promise<OfflineSignOutPreparation> {
+    this.readerLogin = null;
     const database = this.database, generation = this.generation;
     if (!database) return {wait: false};
     const owner = await database.readOwner();
@@ -1322,7 +1373,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
       : classifiedScanState({ status: 'unavailable' }, readinessProtection));
   }
 
-  private async performScan(generation: number, nativeIngress = false, link?: LinkCapture | NfcScanCaptureResult | 'second_tap'): Promise<LinkCaptureResult | void> {
+  private async performScan(generation: number, nativeIngress = false, link?: LinkCapture | NfcScanCaptureResult | 'second_tap', reader?: ReaderDelivery): Promise<LinkCaptureResult | void> {
     this.ownTimeRevision++;
     const database = this.database;
     const secrets = this.secrets;
@@ -1349,8 +1400,9 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
     } catch {
       capture = { status: 'unavailable' };
     }
+    if (reader) reader.detected = capture.status === 'captured' || capture.status === 'unreadable';
     const isCurrentCapture = () => {
-      const current = nativeIngress
+      const current = nativeIngress || reader
         ? this.isCurrent(generation) && this.captureMode === mode && this.logoutOwner === null
           && this.nativeNfcScanSession !== null && this.isNativeNfcSessionCurrent(this.nativeNfcScanSession)
         : this.isCaptureCurrent(generation, mode, restorationSnapshot);
@@ -1465,8 +1517,12 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
         }),
       }),
     });
-    if (!isCurrentCapture()) return;
-    const appended = await database.appendEvent(draft);
+    if (!isCurrentCapture() || (reader && !reader.authorized())) return;
+    const appended = reader
+      ? await database.appendEvent(draft, undefined, reader.authorized)
+      : await database.appendEvent(draft);
+    // A committed card needs no retry even when the display has since gone away.
+    if (reader) reader.saved = appended.status === 'ready';
     if (!this.isCurrent(generation)) return;
     if (appended.status === 'full') {
       await this.publishReady(mode, { status: 'queue_full' });
@@ -1993,6 +2049,7 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
   }
 
   private async invalidateCapture(removeLookupKey: boolean): Promise<void> {
+    this.readerLogin = null;
     this.drainingPausedStopGeneration = null;
     this.bindPresentation(null);
     this.clearOwnTimeMemory();
@@ -2150,6 +2207,11 @@ export class OfflineCaptureCoordinator implements ProductScanCapability {
   }
 
   private revokeChangedNativeNfcSession(): void {
+    if (this.readerLogin) {
+      const next = this.continueNativeNfcSession(this.readerLogin.session);
+      if (next) this.readerLogin.session = next;
+      else this.readerLogin = null;
+    }
     this.nativeNfcIngressRuntimeStartSession = this.continueNativeNfcSession(this.nativeNfcIngressRuntimeStartSession);
     this.nativeNfcScanSession = this.continueNativeNfcSession(this.nativeNfcScanSession);
     if (this.nativeNfcIngressWindow !== null) {

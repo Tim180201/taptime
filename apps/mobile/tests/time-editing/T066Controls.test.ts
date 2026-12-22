@@ -509,6 +509,55 @@ it.each(['correct', 'backfill'])('T158 keeps the reason for the last valid date 
   expect(reason()).toBeNull();
 });
 
+it.each([true,false])('requires a reason after server rejection, preserves the correction and saves (own=%s)', async own => {
+  await render('administrator',true,record,own?id:undefined);
+  await press('Ändern');
+  await fill('Beginn','09:15');
+  save.mockResolvedValueOnce({status:'reason_required'});
+  await press('Speichern');
+  expect(inputFor('Grund (freiwillig)')).toBeNull();
+  const label='Grund der Änderung (Pflicht)';
+  expect(inputFor(label)).toBeTruthy();
+  await fill(label,'  ');
+  await press('Speichern');
+  expect(save).toHaveBeenCalledOnce();
+  await fill(label,'Dienstbeginn berichtigt');
+  await press('Speichern');
+  expect(save.mock.calls).toHaveLength(2);
+  expect(save.mock.calls[1]).toEqual(['correct',{...save.mock.calls[0]![1],reason:'Dienstbeginn berichtigt'}]);
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
+it('keeps the selected target and requires the reason on a managed backfill', async () => {
+  await render('administrator');
+  await press('Zeit hinzufügen');
+  await press('Zielperson C2');
+  save.mockResolvedValueOnce({status:'reason_required'});
+  await press('Speichern');
+  expect(inputFor('Grund (freiwillig)')).toBeNull();
+  await press('Speichern');
+  expect(save).toHaveBeenCalledOnce();
+  await fill('Grund der Änderung (Pflicht)','Dienst nachgetragen');
+  await press('Speichern');
+  expect(save.mock.calls[1]).toEqual(['backfill',{...save.mock.calls[0]![1],reason:'Dienst nachgetragen'}]);
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
+it.each([true,false])('requires a selection after a rejected deletion and saves on retry (own=%s)', async own => {
+  await render('administrator',true,record,own?id:undefined);
+  await press('Zeiteintrag löschen');
+  save.mockResolvedValueOnce({status:'reason_required'});
+  await press('Löschen bestätigen');
+  expect(container.textContent).toContain('Grund (Pflicht)');
+  expect(container.textContent).not.toContain('Grund (freiwillig)');
+  await press('Löschen bestätigen');
+  expect(save).toHaveBeenCalledOnce();
+  await press('Fehlscan');
+  await press('Löschen bestätigen');
+  expect(save).toHaveBeenLastCalledWith('void',{timeRecordId:id,reasonCode:'misscan',reasonText:null});
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
 it('T158 asks for a choice when deletion returns reason_required', async () => {
   await render('employee');
   await press('Zeiteintrag löschen');
@@ -749,4 +798,50 @@ it('T181 administrator backfill does not offer a personal comment on another per
   expect(button('Zielperson C2')).toBeDefined();
   expect(container.textContent).not.toContain('Dein Büro');
   expect(inputFor('Kommentar (optional)')).toBeNull();
+});
+
+it('explains a rejected reason that was already filled in when correcting', async () => {
+  await render('administrator');
+  await press('Ändern');
+  await fill('Beginn','09:15');
+  await fill('Grund (freiwillig)','Selbst geändert');
+  save.mockResolvedValueOnce({status:'reason_required'});
+  await press('Speichern');
+  expect(save).toHaveBeenCalledOnce();
+  expect(inputFor('Grund der Änderung (Pflicht)').value).toBe('Selbst geändert');
+  expect([...container.querySelectorAll('[role=alert]')].some(alert=>alert.textContent?.includes('Dieser Grund reicht nicht'))).toBe(true);
+});
+
+it('explains a rejected justification that was already filled in when deleting', async () => {
+  await render('administrator');
+  await press('Zeiteintrag löschen');
+  await press('Sonstiges');
+  await fill('Kurze Begründung','Selbst geändert');
+  save.mockResolvedValueOnce({status:'reason_required'});
+  await press('Löschen bestätigen');
+  expect(save).toHaveBeenCalledOnce();
+  expect(inputFor('Kurze Begründung').value).toBe('Selbst geändert');
+  expect([...container.querySelectorAll('[role=alert]')].some(alert=>alert.textContent?.includes('Dieser Grund reicht nicht'))).toBe(true);
+});
+
+it('explains a rejected backfill reason until the next save attempt and keeps the entry', async () => {
+  await render('administrator');
+  await press('Zeit hinzufügen');
+  await press('Zielperson C2');
+  await fill('Beginn','09:15');
+  await fill('Grund (freiwillig)','Selbst geändert');
+  save.mockResolvedValueOnce({status:'reason_required'});
+  await press('Speichern');
+  const message='Dieser Grund reicht nicht. Bitte beschreibe kurz, warum du die Zeit nachträgst.';
+  expect(within(container).getAllByRole('alert').map(alert=>alert.textContent)).toContain(message);
+  const label='Grund der Änderung (Pflicht)';
+  expect(inputFor(label).value).toBe('Selbst geändert');
+  await fill(label,'');
+  await press('Speichern');
+  expect(container.textContent).not.toContain(message);
+  expect(save).toHaveBeenCalledOnce();
+  await fill(label,'Dienst am Montag vergessen');
+  await press('Speichern');
+  expect(save.mock.calls[1]).toEqual(['backfill',{...save.mock.calls[0]![1],reason:'Dienst am Montag vergessen'}]);
+  expect(refresh).toHaveBeenCalledOnce();
 });

@@ -85,6 +85,7 @@ export class CardOpening {
     setSetupVisible: (visible: boolean) => { this.setupVisible = visible; },
     setVisible: (visible: boolean) => {
       if (this.visible && !visible) {
+        if (this.platform === 'android' && !this.listening) void this.capture.stopListening();
         this.endRead('discarded');
         if (!this.processing && !this.pending.length) this.opened = false;
       }
@@ -106,6 +107,7 @@ export class CardOpening {
     this.active = this.app.currentState === 'active';
     const app = this.app.addEventListener('change', state => {
       if (state === 'background') {
+        if (this.platform === 'android' && this.visible && !this.listening) void this.capture.stopListening();
         this.endRead('discarded');
         this.dropPendingStamp('discarded');
         this.opened = this.pending.length > 0 || this.processing > 0;
