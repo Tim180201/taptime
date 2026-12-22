@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs';
-import { parse } from 'yaml';
 import { get as httpGet } from 'node:http';
 import { get as httpsGet } from 'node:https';
 
-export const caddyImage: string = parse(readFileSync(
-  new URL('../../docker-compose.server.yml', import.meta.url), 'utf8',
-)).services.caddy.image;
+// Node built-ins only: the Ubuntu 26.04 operations job runs these helpers without npm packages.
+const serverCompose = readFileSync(new URL('../../docker-compose.server.yml', import.meta.url), 'utf8');
+const caddyService = /^  caddy:\r?\n((?:(?:    [^\r\n]*)?\r?\n)*)/m.exec(serverCompose)?.[1] ?? '';
+const caddyImageLine = /^    image: (\S+)\r?$/m.exec(caddyService);
+if (!caddyImageLine) throw new Error('docker-compose.server.yml: caddy image missing');
+export const caddyImage: string = caddyImageLine[1]!;
 
 // Production site addresses select the routes in tests too. Only the transport and ports change.
 export function localListeners(source: string): string {
