@@ -18,15 +18,15 @@
     "@taptime/administration-contract": "*",
     "@taptime/backend-identity": "*",
     "@taptime/core": "*",
-    "pg": "^8.22.0",
+    "pg": "^8.23.1",
     "@taptime/mobile-work-contract": "*"
   },
   "devDependencies": {
     "@taptime/backend-lifecycle": "*",
     "@taptime/backend-schema": "*",
-    "@types/node": "^24.10.13",
-    "@types/pg": "^8.20.0",
-    "esbuild": "^0.28.1",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "esbuild": "^0.28.2",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12"
   }
